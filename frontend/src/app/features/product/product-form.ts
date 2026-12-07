@@ -85,6 +85,19 @@ interface Options { categories: Category[]; units: Choice[]; taxes: Choice[]; ac
             </div>
           </fieldset>
 
+          @if (form.productType === 'GOODS') {
+            <fieldset class="section" [disabled]="!canSave">
+              <h2>Stock</h2>
+              <div class="grid items-end gap-4 md:grid-cols-2">
+                <label class="flex items-center gap-2 pb-2"><input type="checkbox" name="trackStock" [(ngModel)]="form.trackStock" /> Track stock quantities and cost</label>
+                @if (form.trackStock) {
+                  <label><span class="label">Reorder level</span><input type="number" min="0" step="any" class="input" name="reorderLevel" [(ngModel)]="form.reorderLevel" /></label>
+                }
+              </div>
+              <p class="hint">Stocked goods are added by receipts and bills and taken out by invoices. Enter what you already have under Stock Adjustments.</p>
+            </fieldset>
+          }
+
           <fieldset class="section" [disabled]="!canSave">
             <h2>Barcode &amp; status</h2>
             <div class="grid items-end gap-4 md:grid-cols-2">
@@ -117,6 +130,7 @@ export class ProductForm implements OnInit {
   form = {
     code: '', name: '', description: '', productType: 'GOODS', unitId: null as number | null, taxCodeId: null as number | null, hsCode: '', countryOfOrigin: '',
     salesPrice: 0, purchasePrice: 0, salesAccountId: null as number | null, purchaseAccountId: null as number | null, barcode: '', active: true,
+    trackStock: false, reorderLevel: null as number | null,
   };
 
   async ngOnInit(): Promise<void> {

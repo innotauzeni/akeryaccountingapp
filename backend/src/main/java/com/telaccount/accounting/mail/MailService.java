@@ -6,7 +6,6 @@ import com.telaccount.accounting.platform.logging.LogService;
 import com.telaccount.accounting.platform.web.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.security.crypto.encrypt.Encryptors;
@@ -69,6 +68,10 @@ class MailService {
     }
 
     void send(Config c, Collection<String> to, String subject, String text) {
+        send(c, to, subject, text, null, null);
+    }
+
+    void send(Config c, Collection<String> to, String subject, String text, String html, String replyTo) {
         requireAllowed(c.host(), c.port());
         JavaMailSenderImpl sender = new JavaMailSenderImpl();
         sender.setHost(c.host());
@@ -89,14 +92,27 @@ class MailService {
             sender.setPassword(Encryptors.delux(key(), parts[0]).decrypt(parts[1]));
             p.put("mail.smtp.auth", "true");
         }
+        String from = c.fromName() == null || c.fromName().isBlank() ? c.fromAddress()
+                : "\"" + c.fromName().replaceAll("[\"\r\n]", "") + "\" <" + c.fromAddress() + ">";
         for (String address : to) {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(c.fromName() == null || c.fromName().isBlank() ? c.fromAddress()
-                    : "\"" + c.fromName().replaceAll("[\"\r\n]", "") + "\" <" + c.fromAddress() + ">");
-            message.setTo(address);
-            message.setSubject(subject.replaceAll("[\r\n]", " "));
-            message.setText(text);
-            sender.send(message);
+            try {
+                var message = sender.createMimeMessage();
+                var helper = new org.springframework.mail.javamail.MimeMessageHelper(message, html != null, "UTF-8");
+                helper.setFrom(from);
+                helper.setTo(address);
+                if (replyTo != null) {
+                    helper.setReplyTo(replyTo);
+                }
+                helper.setSubject(subject.replaceAll("[\r\n]", " "));
+                if (html != null) {
+                    helper.setText(text, html);
+                } else {
+                    helper.setText(text);
+                }
+                sender.send(message);
+            } catch (jakarta.mail.MessagingException e) {
+                throw new org.springframework.mail.MailPreparationException(e);
+            }
         }
     }
 

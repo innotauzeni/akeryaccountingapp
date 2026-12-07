@@ -5,12 +5,11 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
+import { Lookups, Signup } from './signup';
 
-interface Choice { id: string | number; name: string }
-interface Lookups { currencies: Choice[]; categories: Choice[]; branding: Record<string, string> }
 
 @Component({
-  imports: [FormsModule, Icon],
+  imports: [FormsModule, Icon, Signup],
   template: `
     <div class="grid min-h-screen lg:grid-cols-2">
       <section class="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style="background: linear-gradient(160deg, var(--sidebar), var(--sidebar-end))">
@@ -39,60 +38,45 @@ interface Lookups { currencies: Choice[]; categories: Choice[]; branding: Record
       </section>
 
       <section class="flex items-center justify-center bg-white p-6 dark:bg-slate-950">
-        <form class="w-full max-w-sm space-y-4" (ngSubmit)="submit()">
-          <div class="flex justify-center lg:hidden">
+        <div class="w-full" [class]="register() ? 'max-w-md' : 'max-w-sm'">
+          <div class="mb-4 flex justify-center lg:hidden">
             <img [src]="brand()['brand.logo'] || 'logo-full.png'" [alt]="brand()['brand.name']" class="max-h-28 w-auto max-w-full object-contain dark:rounded-xl dark:bg-white dark:p-2" />
           </div>
-          <div>
-            <h1 class="text-2xl font-bold">{{ register() ? 'Create your organisation' : 'Welcome back' }}</h1>
-            <p class="mt-1 text-slate-500">{{ register() ? 'Your first company and head office are set up for you.' : 'Sign in to continue.' }}</p>
-          </div>
-          @if (error()) { <div class="error" role="alert">{{ error() }}</div> }
           @if (register()) {
-            <label class="block"><span class="label">Organisation name</span>
-              <input class="input" name="organisationName" [(ngModel)]="form.organisationName" required /></label>
-            <label class="block"><span class="label">First company name</span>
-              <input class="input" name="companyName" [(ngModel)]="form.companyName" required /></label>
-            <div class="grid grid-cols-2 gap-3">
-              <label class="block"><span class="label">Business type</span>
-                <select class="input" name="businessCategoryId" [(ngModel)]="form.businessCategoryId">
-                  <option [ngValue]="null">Choose…</option>
-                  @for (c of lookups()?.categories; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }
-                </select></label>
-              <label class="block"><span class="label">Base currency</span>
-                <select class="input" name="baseCurrency" [(ngModel)]="form.baseCurrency" required>
-                  @for (c of lookups()?.currencies; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }
-                </select></label>
-            </div>
-            <label class="block"><span class="label">Your full name</span>
-              <input class="input" name="fullName" [(ngModel)]="form.fullName" required /></label>
+            <h1 class="mb-6 text-center text-2xl font-bold">Create your organisation</h1>
+            @if (error()) { <div class="error mb-4" role="alert">{{ error() }}</div> }
+            <app-signup [lookups]="lookups()" (created)="registered($event)" />
+          } @else {
+            <form class="space-y-4" (ngSubmit)="submit()">
+              <div>
+                <h1 class="text-2xl font-bold">Welcome back</h1>
+                <p class="mt-1 text-slate-500">Sign in to continue.</p>
+              </div>
+              @if (error()) { <div class="error" role="alert">{{ error() }}</div> }
+              <label class="block"><span class="label">Email or username</span>
+                <input class="input !py-2.5" name="email" [(ngModel)]="form.email" required autocomplete="username" autofocus /></label>
+              <div>
+                <label class="label" for="password">Password</label>
+                <div class="relative">
+                  <input id="password" class="input !py-2.5 !pr-11" name="password" [type]="reveal() ? 'text' : 'password'"
+                    [(ngModel)]="form.password" required autocomplete="current-password" />
+                  <button type="button" class="btn-icon absolute top-1 right-1" (click)="reveal.set(!reveal())" aria-label="Show password">
+                    <app-icon name="eye" /></button>
+                </div>
+              </div>
+              <label class="flex items-center gap-2 text-slate-500">
+                <input type="checkbox" name="shareLocation" [(ngModel)]="shareLocation" /> Record my location in the audit trail
+              </label>
+              <button class="btn w-full !py-2.5" [disabled]="busy()">{{ busy() ? 'Please wait…' : 'Sign in' }}</button>
+            </form>
           }
-          <label class="block"><span class="label">{{ register() ? 'Email' : 'Email or username' }}</span>
-            <input class="input !py-2.5" name="email" [type]="register() ? 'email' : 'text'" [(ngModel)]="form.email"
-              required autocomplete="username" autofocus /></label>
-          <div>
-            <label class="label" for="password">Password</label>
-            <div class="relative">
-              <input id="password" class="input !py-2.5 !pr-11" name="password" [type]="reveal() ? 'text' : 'password'"
-                [(ngModel)]="form.password" required [autocomplete]="register() ? 'new-password' : 'current-password'" />
-              <button type="button" class="btn-icon absolute top-1 right-1" (click)="reveal.set(!reveal())" aria-label="Show password">
-                <app-icon name="eye" /></button>
-            </div>
-            @if (register()) { <p class="mt-1 text-xs text-slate-400">10 characters or more.</p> }
-          </div>
-          <label class="flex items-center gap-2 text-slate-500">
-            <input type="checkbox" name="shareLocation" [(ngModel)]="shareLocation" /> Record my location in the audit trail
-          </label>
-          <button class="btn w-full !py-2.5" [disabled]="busy()">
-            {{ busy() ? 'Please wait…' : register() ? 'Create account' : 'Sign in' }}
-          </button>
-          <p class="text-center text-slate-500">
+          <p class="mt-4 text-center text-slate-500">
             {{ register() ? 'Already registered?' : 'New here?' }}
             <button type="button" class="cursor-pointer font-medium text-[var(--primary)]" (click)="register.set(!register()); error.set('')">
               {{ register() ? 'Sign in' : 'Create a new organisation' }}
             </button>
           </p>
-        </form>
+        </div>
       </section>
     </div>
   `,
@@ -114,10 +98,7 @@ export class Login implements OnInit {
   readonly lookups = signal<Lookups | null>(null);
   readonly brand = signal<Record<string, string>>({});
   shareLocation = false;
-  form = {
-    organisationName: '', companyName: '', baseCurrency: 'USD', businessCategoryId: null as number | null,
-    fullName: '', email: '', password: '',
-  };
+  form = { email: '', password: '' };
 
   async ngOnInit(): Promise<void> {
     try {
@@ -135,7 +116,6 @@ export class Login implements OnInit {
     this.error.set('');
     try {
       await this.locate();
-      if (this.register()) await firstValueFrom(this.http.post('/api/public/signup', this.form));
       await this.session.signIn(this.form.email, this.form.password);
       await this.router.navigateByUrl(this.session.landingPage);
     } catch (e) {
@@ -143,6 +123,13 @@ export class Login implements OnInit {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** The organisation now exists: sign the new administrator in. */
+  registered(account: { email: string; password: string; shareLocation: boolean }): Promise<void> {
+    this.form = { email: account.email, password: account.password };
+    this.shareLocation = account.shareLocation;
+    return this.submit();
   }
 
   private locate(): Promise<void> {

@@ -94,3 +94,14 @@ body { @apply bg-slate-100 text-slate-800 text-sm antialiased dark:bg-slate-950 
   /* Navy text and rings disappear on dark backgrounds, so dark mode leans on the gold. */
   .dark .btn-light:focus-visible, .dark .input:focus { border-color: var(--accent); }
 }
+
+/* Password fields have their own show button; hide the one Edge adds. */
+input::-ms-reveal { display: none; }
+
+/* Printing a document sheet prints the sheet and nothing else. */
+@media print {
+  body:has(.sheet) * { visibility: hidden; }
+  body:has(.sheet) .sheet, body:has(.sheet) .sheet * { visibility: visible; }
+  .sheet-backdrop { position: static !important; background: none !important; padding: 0 !important; display: block !important; backdrop-filter: none !important; overflow: visible !important; }
+  .sheet { position: absolute; inset: 0 0 auto 0; box-shadow: none !important; }
+}

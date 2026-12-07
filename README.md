@@ -22,14 +22,15 @@ npm start
 
 Open http://localhost:4200, choose "Create a new organisation", and sign in.
 
-API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
+API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true` and `MAIL_API_OVERRIDE=http://localhost:8097`), `node tests/inventory-smoke.mjs`, `node tests/sales-smoke.mjs`, `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
 
 ## Before production
 
 - Set `JWT_SECRET` (32+ characters), `DB_URL`, `DB_USER`, `DB_PASSWORD`.
 - Set `APP_SECRET_KEY` (24+ characters) to encrypt FiscalHub tokens. Changing it later makes saved tokens unreadable.
 - Serve over HTTPS.
-- Add email verification and rate limiting to the public sign-up and sign-in endpoints.
+- Set up a default email provider so sign-up asks for an email code, and add rate limiting to the public sign-up and sign-in endpoints.
+- Never set `MAIL_API_OVERRIDE` in production: it is for tests and redirects every provider call.
 - If behind a reverse proxy, configure forwarded headers so logs show the real client IP.
 
 ## Adding a screen

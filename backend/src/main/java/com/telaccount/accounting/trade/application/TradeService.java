@@ -56,12 +56,15 @@ public class TradeService {
     private final LogService logs;
     private final com.telaccount.accounting.product.ProductRepository products;
     private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final com.telaccount.accounting.inventory.StockService stock;
 
     TradeService(TradeDocumentRepository documents, PartyRepository parties, TaxCodeRepository taxes,
                  AccountRepository accounts, CompanyRepository companies, ExchangeRateRepository rates,
                  PostingService posting, JournalService journals, NumberingService numbering,
                  ApprovalService approvals, LogService logs,
-                 com.telaccount.accounting.product.ProductRepository products, org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+                 com.telaccount.accounting.product.ProductRepository products, org.springframework.jdbc.core.simple.JdbcClient jdbc,
+                 com.telaccount.accounting.inventory.StockService stock) {
+        this.stock = stock;
         this.documents = documents;
         this.parties = parties;
         this.taxes = taxes;
@@ -180,6 +183,9 @@ public class TradeService {
         Map<Long, BigDecimal> byAccount = new LinkedHashMap<>();
         Map<Long, TaxCode> codes = taxCodes(d.getCompanyId());
         for (TradeLine line : d.getLines()) {
+            if (!kind.sales && d.getGoodsReceiptId() == null && stock.tracked(line.getProductId())) {
+                line.setAccountId(posting.account("INVENTORY"));
+            }
             byAccount.merge(line.getAccountId(), line.getNet(), BigDecimal::add);
             if (line.getTax().signum() != 0) {
                 TaxCode code = codes.get(line.getTaxCodeId());
@@ -205,6 +211,7 @@ public class TradeService {
         d.setJournalId(journals.postSystem(kind.sales ? "AR" : "AP", d.getBranchId(), d.getDocumentDate(),
                 d.getCurrencyCode(), d.getExchangeRate(), text, d.getReference(), entries).getId());
         d.setStatus("POSTED");
+        moveStock(kind, d, text, baseScale);
         logs.audit("POST", kind.documentType, id, null, summary(d));
     }
 
@@ -220,9 +227,72 @@ public class TradeService {
                 .param(id).query(Boolean.class).single()) {
             throw ApiException.bad("A fiscalised document cannot be cancelled. Raise a credit note instead");
         }
+        stock.reverse(d.getDocumentType(), id, date);
+        if (d.getStockJournalId() != null) {
+            journals.reverseSystem(d.getStockJournalId(), date);
+        }
         journals.reverseSystem(d.getJournalId(), date);
         d.setStatus("CANCELLED");
         logs.audit("REVERSE", kind.documentType, id, null, summary(d));
+    }
+
+    /** Moves the stock behind a posted document and posts what that does to cost of sales. */
+    private void moveStock(Kind kind, TradeDocument d, String text, int baseScale) {
+        if (d.getDeliveryNoteId() != null) {
+            return;
+        }
+        if (d.getGoodsReceiptId() != null) {
+            clearReceived(d, text, baseScale);
+            return;
+        }
+        var source = new com.telaccount.accounting.inventory.StockService.Source(d.getDocumentType(), d.getId(),
+                d.getDocumentNumber(), d.getDocumentDate());
+        BigDecimal cost = BigDecimal.ZERO, billed = BigDecimal.ZERO;
+        for (TradeLine line : d.getLines()) {
+            if (!stock.tracked(line.getProductId())) {
+                continue;
+            }
+            BigDecimal base = line.getNet().multiply(d.getExchangeRate()).setScale(baseScale, RoundingMode.HALF_UP);
+            billed = billed.add(base);
+            cost = cost.add(switch (kind) {
+                case BILL -> stock.receive(d.getBranchId(), line.getProductId(), line.getQuantity(), base, source);
+                case CREDIT_NOTE -> stock.receive(d.getBranchId(), line.getProductId(), line.getQuantity(), null, source);
+                case INVOICE, DEBIT_NOTE -> stock.issue(d.getBranchId(), line.getProductId(), line.getQuantity(), source);
+            });
+        }
+        switch (kind) {
+            case INVOICE -> d.setStockJournalId(stockJournal(d, text, "COGS", "INVENTORY", cost));
+            case CREDIT_NOTE -> d.setStockJournalId(stockJournal(d, text, "INVENTORY", "COGS", cost));
+            // The supplier credits the price, stock leaves at cost: the difference is a price variance.
+            case DEBIT_NOTE -> d.setStockJournalId(stockJournal(d, text, "INVENTORY", "STOCK_ADJUSTMENT", billed.subtract(cost)));
+            case BILL -> {
+            }
+        }
+    }
+
+    /** A bill for goods already received: anything it charges differently from the receipt is a price variance. */
+    private void clearReceived(TradeDocument d, String text, int baseScale) {
+        if (d.getStatus().equals("POSTED")) {
+            Long grni = posting.account("GRNI");
+            BigDecimal billed = d.getLines().stream().filter(l -> l.getAccountId().equals(grni))
+                    .map(l -> l.getNet().multiply(d.getExchangeRate()).setScale(baseScale, RoundingMode.HALF_UP))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal received = jdbc.sql("select base_total from goods_receipt where id = ? and tenant_id = ?")
+                    .params(d.getGoodsReceiptId(), RequestContext.get().tenantId()).query(BigDecimal.class).single();
+            d.setStockJournalId(stockJournal(d, text, "STOCK_ADJUSTMENT", "GRNI", billed.subtract(received)));
+        }
+    }
+
+    /** Debit one account and credit another in base currency; a negative amount goes the other way. */
+    private Long stockJournal(TradeDocument d, String text, String debit, String credit, BigDecimal amount) {
+        if (amount.signum() == 0) {
+            return null;
+        }
+        BigDecimal value = amount.abs();
+        String currency = companies.findById(d.getCompanyId()).orElseThrow().getBaseCurrency();
+        return journals.postSystem("INV", d.getBranchId(), d.getDocumentDate(), currency, BigDecimal.ONE, text, d.getReference(),
+                List.of(side(posting.account(amount.signum() > 0 ? debit : credit), text, true, value, value),
+                        side(posting.account(amount.signum() > 0 ? credit : debit), text, false, value, value))).getId();
     }
 
     static SystemLine side(Long account, String text, boolean debit, BigDecimal amount, BigDecimal base) {

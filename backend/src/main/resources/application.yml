@@ -43,5 +43,7 @@ app:
   mail:
     # Subscribers choose their SMTP server; private network addresses are refused unless this is on.
     allow-private-hosts: ${MAIL_ALLOW_PRIVATE:false}
+    # Testing only: send every provider API call to this address instead.
+    override-url: ${MAIL_API_OVERRIDE:}
   fiscal:
     base-url: ${FISCAL_BASE_URL:https://fiscalapi.daraerp.co.zw}

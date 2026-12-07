@@ -227,4 +227,6 @@ This is a large product. Phases 1 and 2 are the base everything else depends on,
 - **Added:** full-page product and approval rule forms, unlimited approval steps by role or named user, priority and fallback rules, organisation-wide rules, SMTP email configuration with approval notices.
 - **Added:** customer and supplier profiles, customer and opening balance CSV import, view buttons on tables, Fiscalisation menu.
 - **Added:** system errors and all-organisation audit for the owner, plain-English role editor with per-company roles, bank reconciliation, asset register and depreciation, user guide.
-- **Next:** inventory (stock), purchase orders and goods received, then sales orders, cost centres, payroll, loans, bureau de change, rentals, investments.
+- **Added:** stock per branch at average cost, adjustments, transfers, purchase orders with approval, goods received and bills from receipts.
+- **Added:** purchase receipts without an order, quotations, sales orders, delivery notes, printable documents.
+- **Next:** cost centres, payroll, loans, bureau de change, rentals, investments.

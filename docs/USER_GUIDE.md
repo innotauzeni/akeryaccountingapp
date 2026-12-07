@@ -167,3 +167,82 @@ Changes preview immediately. Nothing is kept until you press **Save changes**; *
 | Security | Minutes of inactivity before sign-out (0 = never) |
 
 Printed documents use the browser's print window; choose *Save as PDF* for a file. Light or dark mode is each user's own choice (the moon button).
+
+## 17. Creating an organisation (sign-up)
+
+On the sign-in page choose **Create a new organisation**. The steps are:
+
+1. **Organisation**: its name, the first company, business type and base currency.
+2. **About you**: your name and email. You become the administrator.
+3. **Verify** (only when the system owner has set up email): enter the 6-digit code sent to you.
+4. **Secure**: choose a password (10 characters or more), check the details and create the account.
+
+A code lasts 10 minutes and allows five tries. A new one can be asked for after a minute, up to five an hour. If the address already has an account, the email says so instead of giving a code.
+
+## 18. Platform email (system owner)
+
+**Platform Control > Email Providers.** Choose a provider, enter the sending address and the key from that provider, and save. Mark one as **Default sender**, then press **Send test**.
+
+- Providers: Nhume, SendGrid, Resend, Postmark, Brevo, Mailgun, Mailjet, MailerSend, SparkPost, SMTP2GO, Zoho ZeptoMail, Elastic Email, Mailchimp Transactional, Mailtrap, Amazon SES, Gmail, Microsoft 365, Zoho Mail, any SMTP server, or a **Custom API**.
+- The sending address or domain must first be verified with the provider (usually SPF and DKIM records on your domain).
+- Keys are stored encrypted and never shown again. Leave a key box empty to keep the stored one.
+- **Nhume**: create a key on its *API keys* page, and use a sender address you have verified there. Each email, including each bulk recipient, spends one of your Nhume transactional credits; going over your allowance is billed by Nhume as overage, so allow for that when pricing credits.
+- **Custom API** is for a service not listed: enter its https address, the header that carries your key, and the JSON it expects, using `{{to}}`, `{{from}}`, `{{fromName}}`, `{{subject}}`, `{{text}}` and `{{html}}`. It does not pass a reply-to address.
+- **Verify email addresses at sign-up** applies only while there is an active default provider. If that provider stops working, nobody can sign up: untick *Required* or change the default.
+
+## 19. Selling email to organisations and bulk email
+
+**System owner: Platform Control > Email Reselling.** Press **Manage** beside an organisation, allow bulk email, choose which provider carries it, and add credits (one credit sends one email). Record the amount charged and a payment reference; every change is kept in the history. Payment itself is collected outside the system.
+
+**Organisation: Customer > Bulk Email** (users whose role has this menu). Send to all customers, all suppliers or typed addresses. `{name}` in the message becomes the customer's or supplier's name.
+
+- Up to 5,000 recipients a message. Credits are taken when it is sent; anything not delivered to the provider is returned.
+- "Sent" means the provider accepted the message. Bounces and opens are not tracked.
+- When someone replies asking to stop, enter the address under **Unsubscribe someone**. This applies to customers and suppliers, not to typed address lists.
+- Send only to people who agreed to receive your messages; providers close accounts that send spam.
+
+## 20. Stock, purchase orders and goods received
+
+Choose a branch at the top before entering anything: each branch holds its own stock, and *All branches* is for viewing.
+
+### Setting up
+1. Open a product, tick **Track stock** and, if you like, set a reorder level. Services cannot be stocked.
+2. Enter what you already hold under **Product > Stock Adjustments**, tick *This is opening stock* and give each line a unit cost.
+3. The accounts used are under **Accounting > Posting Accounts**: stock, cost of goods sold, goods received not invoiced, stock adjustments and inter-branch stock clearing.
+
+### Buying
+1. **Procurement > Purchase Orders > New order**. An order posts nothing.
+2. If an approval rule for *Purchase order* applies, submit it; otherwise **Issue to supplier**.
+3. When goods arrive, open the order, **Receive goods** and enter what came (part deliveries are fine). This adds the stock and records it as received but not yet invoiced.
+4. **Procurement > Purchase Receipts > Create invoice** makes a draft purchase invoice. Correct it to match the supplier's invoice and post it. A price different from the order is posted to *Stock adjustments and price differences*.
+5. A part-received order can be closed when nothing more is coming.
+
+Goods that arrive without an order can be entered with **Purchase Receipts > New purchase receipt**, unless your approval rules require an order for that amount. You can also enter a purchase invoice on its own: stocked products on it are added to stock when it is posted. Do not do this for goods you already received against an order, or they are counted twice.
+
+### Selling
+Posting an invoice takes stocked products out at their average cost and posts the cost of sale. A credit note puts them back. A debit note returns goods to the supplier.
+
+### Rules
+- Stock cannot go below zero. An invoice for more than the branch holds is refused.
+- Cost is the weighted average at the moment of posting, so a back-dated document uses today's average.
+- A receipt or bill cannot be cancelled once its stock has been sold; use a debit note or an adjustment.
+- **Transfers** move stock between branches at cost. For one branch the clearing account shows its side; across all branches it comes to zero.
+- **Stock on Hand** lists quantity, average cost and value, with each product's movement history.
+
+## 21. Quotations, sales orders and delivery notes
+
+All under **Sales**, with a branch selected.
+
+1. **Quotations**: enter the items, prices and any discount, then **Mark as sent**. When the customer agrees, **Accepted: make a sales order**; otherwise mark it *Declined*.
+2. **Sales Orders**: check the draft and **Confirm order**. If an approval rule for *Sales order* applies, submit it first. An order can also be entered without a quotation.
+3. **Deliver goods** from the order, all at once or in parts. This makes a delivery note, takes stocked goods out of stock and posts their cost.
+4. **Delivery Notes > Create invoice** makes a draft invoice for what was delivered. Post it as usual, and fiscalise it if you use FiscalHub. It does not take the stock out a second time.
+
+- Quotations and orders post nothing and do not reserve stock.
+- Cost of sale is posted on the delivery date and the sale on the invoice date, so invoice in the same month where you can.
+- A delivery with an invoice cannot be cancelled until the invoice is deleted or cancelled.
+- An invoice entered directly, without a delivery note, takes the stock out when posted. Do not do both for the same goods.
+
+## 22. Printing documents
+
+Quotations, sales orders and purchase orders have a **Print** button when opened. Delivery notes and purchase receipts have a printer icon on each row. In the print window choose *Save as PDF* for a file to email. The heading, logo and footer come from **General Settings > Printing**.

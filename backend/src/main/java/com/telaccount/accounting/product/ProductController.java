@@ -32,7 +32,7 @@ class ProductController {
                           @Size(max = 60) String barcode, @Pattern(regexp = "|\\d{4}|\\d{6}|\\d{8}", message = "must be 4, 6 or 8 digits") String hsCode,
                           @NotNull @PositiveOrZero BigDecimal salesPrice, @NotNull @PositiveOrZero BigDecimal purchasePrice,
                           Long taxCodeId, Long salesAccountId, Long purchaseAccountId, boolean active,
-                          @Size(max = 60) String countryOfOrigin) {
+                          @Size(max = 60) String countryOfOrigin, Boolean trackStock, @PositiveOrZero BigDecimal reorderLevel) {
     }
 
     record CategoryRequest(@NotBlank @Size(max = 100) String name, @Size(max = 250) String description, Long parentId, boolean active) {
@@ -129,6 +129,13 @@ class ProductController {
         p.setTaxCodeId(r.taxCodeId());
         p.setSalesAccountId(r.salesAccountId());
         p.setPurchaseAccountId(r.purchaseAccountId());
+        boolean track = Boolean.TRUE.equals(r.trackStock()) && "GOODS".equals(r.productType());
+        if (!track && p.isTrackStock() && jdbc.sql("select exists(select 1 from stock_balance where product_id = ? and quantity <> 0)")
+                .param(p.getId()).query(Boolean.class).single()) {
+            throw ApiException.bad("Bring the stock of this product to zero before you stop tracking it");
+        }
+        p.setTrackStock(track);
+        p.setReorderLevel(r.reorderLevel());
         p.setActive(r.active());
         products.save(p);
         logs.audit("SAVE", "Product", p.getId(), null, r);

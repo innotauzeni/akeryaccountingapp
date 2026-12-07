@@ -30,5 +30,8 @@ public class Product extends TenantEntity {
     private Long taxCodeId;
     private Long salesAccountId;
     private Long purchaseAccountId;
+    private boolean trackStock;
+    @Column(precision = 19, scale = 4)
+    private BigDecimal reorderLevel;
     private boolean active = true;
 }

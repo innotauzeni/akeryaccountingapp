@@ -36,7 +36,7 @@ class AuthController {
     record SignupRequest(@NotBlank @Size(max = 150) String organisationName, @NotBlank @Size(max = 150) String companyName,
                          @NotBlank String baseCurrency, Long businessCategoryId,
                          @NotBlank @Size(max = 150) String fullName, @NotBlank @Email @Size(max = 190) String email,
-                         @NotBlank String password) {
+                         @NotBlank String password, String verificationToken) {
     }
 
     record Profile(@NotBlank @Size(max = 150) String fullName, String username) {
@@ -89,8 +89,12 @@ class AuthController {
     @org.springframework.beans.factory.annotation.Value("${app.idle-minutes}")
     private int idleMinutes;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.telaccount.accounting.mail.SignupVerificationController verification;
+
     @PostMapping("/public/signup")
     void signup(@Valid @RequestBody SignupRequest r) {
+        verification.consume(r.email(), r.verificationToken());
         signups.signup(new SignupService.Signup(r.organisationName(), r.companyName(), r.baseCurrency(),
                 r.businessCategoryId(), r.fullName(), null, r.email(), r.password(), false));
     }
