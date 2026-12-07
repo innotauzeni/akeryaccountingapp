@@ -35,4 +35,5 @@ public class JournalLine  {
     @Column(precision = 19, scale = 4)
     private BigDecimal baseCredit;
     private Long reconciliationId;
+    private Long costCentreId;
 }

@@ -13,7 +13,7 @@ import { today } from '../ledger/journals';
 import { TradeOptions } from '../trade/kinds';
 
 interface Row { id: number; documentNumber: string; documentDate: string; payee: string; description: string; currencyCode: string; total: number; status: string }
-interface Line { accountId: number | null; description: string; amount: number | null; taxCodeId: number | null }
+interface Line { accountId: number | null; description: string; amount: number | null; taxCodeId: number | null; costCentreId: number | null }
 
 const SCREENS: Record<string, { title: string; add: string; account: string; lines: string }> = {
   spend: { title: 'Spend money', add: 'Record payment', account: 'Paid from', lines: 'What the money was spent on' },
@@ -69,7 +69,7 @@ const SCREENS: Record<string, { title: string; add: string; account: string; lin
           <div class="card overflow-x-auto !p-0">
             <h2 class="px-4 py-3 font-bold">{{ screen.lines }}</h2>
             <table class="w-full min-w-[46rem] text-left">
-              <thead class="grid-head text-xs uppercase"><tr><th class="w-1/3 px-3 py-3">GL account</th><th class="px-3 py-3">Description</th><th class="w-40 px-3 py-3">Tax</th><th class="w-40 px-3 py-3 text-right">Amount (incl. tax)</th><th class="w-12"></th></tr></thead>
+              <thead class="grid-head text-xs uppercase"><tr><th class="w-1/3 px-3 py-3">GL account</th><th class="px-3 py-3">Description</th><th class="w-40 px-3 py-3">Tax</th>@if (options()?.costCentres?.length) { <th class="w-40 px-3 py-3">Cost centre</th> }<th class="w-40 px-3 py-3 text-right">Amount (incl. tax)</th><th class="w-12"></th></tr></thead>
               <tbody>
                 @for (l of lines; track l; let i = $index) {
                   <tr class="border-t border-slate-100 dark:border-slate-800">
@@ -82,6 +82,12 @@ const SCREENS: Record<string, { title: string; add: string; account: string; lin
                       <option [ngValue]="null">No tax</option>
                       @for (t of options()?.taxes; track t.id) { <option [ngValue]="t.id">{{ t.name }}</option> }
                     </select></td>
+                    @if (options()?.costCentres?.length) {
+                    <td class="px-2 py-1.5"><select class="input min-w-36" [name]="'centre' + i" [attr.name]="'centre' + i" [(ngModel)]="l.costCentreId">
+                      <option [ngValue]="null">—</option>
+                      @for (k of options()?.costCentres; track k.id) { <option [ngValue]="k.id">{{ k.name }}</option> }
+                    </select></td>
+                    }
                     <td class="px-3 py-1.5"><input type="number" step="any" min="0" class="input text-right" [name]="'amount' + i" [attr.name]="'amount' + i" [(ngModel)]="l.amount" required /></td>
                     <td>@if (lines.length > 1) { <button type="button" class="btn-icon" aria-label="Remove line" (click)="lines.splice(i, 1)"><app-icon name="trash" /></button> }</td>
                   </tr>
@@ -158,7 +164,7 @@ export class Cash implements OnInit {
   }
 
   blank(): Line {
-    return { accountId: null, description: '', amount: null, taxCodeId: null };
+    return { accountId: null, description: '', amount: null, taxCodeId: null, costCentreId: null };
   }
 
   start(): void {

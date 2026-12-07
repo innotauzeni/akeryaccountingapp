@@ -22,7 +22,7 @@ npm start
 
 Open http://localhost:4200, choose "Create a new organisation", and sign in.
 
-API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true` and `MAIL_API_OVERRIDE=http://localhost:8097`), `node tests/inventory-smoke.mjs`, `node tests/sales-smoke.mjs`, `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
+API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true` and `MAIL_API_OVERRIDE=http://localhost:8097`), `node tests/inventory-smoke.mjs`, `node tests/sales-smoke.mjs`, `node tests/costcentre-smoke.mjs`, `node tests/bank-smoke.mjs`, `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
 
 ## Before production
 

@@ -12,9 +12,9 @@ import { Icon } from '../../shared/icon';
 import { Toast } from '../../shared/toast';
 
 interface Row { id: number; journalNumber: string | null; journalDate: string; description: string; reference: string; currencyCode: string; total: number; baseTotal: number; status: string }
-interface Line { accountId: number | null; description: string; debit: number | null; credit: number | null }
+interface Line { accountId: number | null; description: string; debit: number | null; credit: number | null; costCentreId: number | null }
 interface Detail { journal: Row; exchangeRate: number; needsApproval: boolean; createdBy: string; postedBy: string | null; lines: Line[]; history: { level: number; user: string; action: string; comment: string; at: string }[] }
-interface Options { baseCurrency: string; currencies: { id: string; name: string }[]; accounts: { id: number; name: string }[] }
+interface Options { baseCurrency: string; currencies: { id: string; name: string }[]; accounts: { id: number; name: string }[]; costCentres: { id: number; name: string }[] }
 interface Form { id?: number; journalDate: string; currencyCode: string; exchangeRate: number | null; description: string; reference: string; lines: Line[] }
 
 export const BADGES: Record<string, string> = {
@@ -123,7 +123,7 @@ export function today(): string {
           <fieldset class="card overflow-x-auto !p-0" [disabled]="!editable()">
             <table class="w-full min-w-[46rem] text-left">
               <thead class="grid-head text-xs uppercase">
-                <tr><th class="px-3 py-3 w-1/3">Account</th><th class="px-3 py-3">Line description</th><th class="px-3 py-3 w-40 text-right">Debit</th><th class="px-3 py-3 w-40 text-right">Credit</th><th class="w-12"></th></tr>
+                <tr><th class="px-3 py-3 w-1/3">Account</th><th class="px-3 py-3">Line description</th>@if (options()?.costCentres?.length) { <th class="w-44 px-3 py-3">Cost centre</th> }<th class="px-3 py-3 w-40 text-right">Debit</th><th class="px-3 py-3 w-40 text-right">Credit</th><th class="w-12"></th></tr>
               </thead>
               <tbody>
                 @for (l of f.lines; track l; let i = $index) {
@@ -133,6 +133,12 @@ export function today(): string {
                       @for (a of options()?.accounts; track a.id) { <option [ngValue]="a.id">{{ a.name }}</option> }
                     </select></td>
                     <td class="px-3 py-1.5"><input class="input" [name]="'text' + i" [(ngModel)]="l.description" maxlength="250" /></td>
+                    @if (options()?.costCentres?.length) {
+                    <td class="px-2 py-1.5"><select class="input min-w-36" [name]="'centre' + i" [attr.name]="'centre' + i" [(ngModel)]="l.costCentreId">
+                      <option [ngValue]="null">—</option>
+                      @for (k of options()?.costCentres; track k.id) { <option [ngValue]="k.id">{{ k.name }}</option> }
+                    </select></td>
+                    }
                     <td class="px-3 py-1.5"><input type="number" min="0" step="any" class="input text-right" [name]="'debit' + i" [attr.name]="'debit' + i" [ngModel]="l.debit" (ngModelChange)="amount(l, 'debit', $event)" /></td>
                     <td class="px-3 py-1.5"><input type="number" min="0" step="any" class="input text-right" [name]="'credit' + i" [attr.name]="'credit' + i" [ngModel]="l.credit" (ngModelChange)="amount(l, 'credit', $event)" /></td>
                     <td>@if (editable() && f.lines.length > 2) { <button type="button" class="btn-icon" aria-label="Remove line" (click)="f.lines.splice(i, 1)"><app-icon name="x" /></button> }</td>
@@ -141,7 +147,7 @@ export function today(): string {
               </tbody>
               <tfoot class="border-t-2 border-slate-200 font-semibold dark:border-slate-700">
                 <tr>
-                  <td class="px-3 py-3" colspan="2">
+                  <td class="px-3 py-3" [attr.colspan]="options()?.costCentres?.length ? 3 : 2">
                     @if (editable()) { <button type="button" class="btn-light font-normal" (click)="f.lines.push(blank())"><app-icon name="plus" /> Add line</button> }
                   </td>
                   <td class="px-3 text-right tabular-nums">{{ sum('debit') | number: '1.2-2' }}</td>
@@ -232,7 +238,7 @@ export class Journals implements OnInit {
   }
 
   blank(): Line {
-    return { accountId: null, description: '', debit: null, credit: null };
+    return { accountId: null, description: '', debit: null, credit: null, costCentreId: null };
   }
 
   create(): void {
@@ -250,7 +256,7 @@ export class Journals implements OnInit {
       this.form.set({
         id, journalDate: d.journal.journalDate, currencyCode: d.journal.currencyCode, exchangeRate: d.exchangeRate,
         description: d.journal.description, reference: d.journal.reference,
-        lines: d.lines.map(l => ({ accountId: l.accountId, description: l.description, debit: l.debit || null, credit: l.credit || null })),
+        lines: d.lines.map(l => ({ accountId: l.accountId, description: l.description, debit: l.debit || null, credit: l.credit || null, costCentreId: l.costCentreId })),
       });
     });
   }

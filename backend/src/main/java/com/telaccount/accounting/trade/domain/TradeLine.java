@@ -36,4 +36,5 @@ public class TradeLine  {
     private BigDecimal net;
     @Column(precision = 19, scale = 4)
     private BigDecimal tax;
+    private Long costCentreId;
 }

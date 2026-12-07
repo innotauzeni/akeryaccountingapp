@@ -36,7 +36,7 @@ class CashController {
     private static final Listing LIST = Listing.of("documentNumber,payee,reference,description", "status", "documentNumber,documentDate,total");
     private static final Map<String, String> KINDS = Map.of("spend", "SPEND", "receive", "RECEIVE", "transfer", "TRANSFER");
 
-    record LineRequest(@NotNull Long accountId, @Size(max = 250) String description, @NotNull @Positive BigDecimal amount, Long taxCodeId) {
+    record LineRequest(@NotNull Long accountId, @Size(max = 250) String description, @NotNull @Positive BigDecimal amount, Long taxCodeId, Long costCentreId) {
     }
 
     record CashRequest(@NotNull Long accountId, Long toAccountId, @NotNull LocalDate documentDate, @NotBlank String currencyCode,
@@ -184,7 +184,10 @@ class CashController {
                 }
                 String note = in.description() == null || in.description().isBlank() ? text : in.description();
                 BigDecimal net = gross.subtract(tax), netBase = net.multiply(rate).setScale(baseScale, RoundingMode.HALF_UP);
-                lines.add(side(account.getId(), note, spending, net, netBase));
+                journals.requireCentre(c.companyId(), in.costCentreId());
+                SystemLine entry = side(account.getId(), note, spending, net, netBase);
+                lines.add(new SystemLine(entry.accountId(), entry.description(), entry.debit(), entry.credit(), entry.baseDebit(),
+                        entry.baseCredit(), in.costCentreId()));
                 baseTotal = baseTotal.add(netBase);
                 if (tax.signum() > 0) {
                     Long own = spending ? code.getInputAccountId() : code.getOutputAccountId();

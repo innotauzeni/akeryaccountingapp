@@ -30,7 +30,7 @@ import java.util.*;
 public class JournalService {
     private static final String TYPE = "JOURNAL";
 
-    public record Line(Long accountId, String description, BigDecimal debit, BigDecimal credit) {
+    public record Line(Long accountId, String description, BigDecimal debit, BigDecimal credit, Long costCentreId) {
     }
 
     public record Draft(LocalDate journalDate, String currencyCode, BigDecimal exchangeRate, String description,
@@ -165,7 +165,11 @@ public class JournalService {
 
     /** A line of an automatic posting, with both currencies already worked out. */
     public record SystemLine(Long accountId, String description, BigDecimal debit, BigDecimal credit,
-                             BigDecimal baseDebit, BigDecimal baseCredit) {
+                             BigDecimal baseDebit, BigDecimal baseCredit, Long costCentreId) {
+        public SystemLine(Long accountId, String description, BigDecimal debit, BigDecimal credit,
+                          BigDecimal baseDebit, BigDecimal baseCredit) {
+            this(accountId, description, debit, credit, baseDebit, baseCredit, null);
+        }
     }
 
     /** Posts for another module, whose own document has already been approved. Must run inside its transaction. */
@@ -191,6 +195,7 @@ public class JournalService {
             line.setCredit(in.credit());
             line.setBaseDebit(in.baseDebit());
             line.setBaseCredit(in.baseCredit());
+            line.setCostCentreId(in.costCentreId());
             journal.getLines().add(line);
             difference = difference.add(in.baseDebit()).subtract(in.baseCredit());
             total = total.add(in.debit());
@@ -211,7 +216,7 @@ public class JournalService {
     public void reverseSystem(Long journalId, LocalDate date) {
         Journal original = journals.findById(journalId).orElseThrow(ApiException::notFound);
         List<SystemLine> mirrored = original.getLines().stream().map(l -> new SystemLine(l.getAccountId(),
-                l.getDescription(), l.getCredit(), l.getDebit(), l.getBaseCredit(), l.getBaseDebit())).toList();
+                l.getDescription(), l.getCredit(), l.getDebit(), l.getBaseCredit(), l.getBaseDebit(), l.getCostCentreId())).toList();
         Journal reversal = postSystem(original.getSource(), original.getBranchId(), date, original.getCurrencyCode(),
                 original.getExchangeRate(), "Reversal of " + original.getJournalNumber() + ": " + original.getDescription(),
                 original.getReference(), mirrored);
@@ -246,6 +251,7 @@ public class JournalService {
             to.setLineNo(from.getLineNo());
             to.setAccountId(from.getAccountId());
             to.setDescription(from.getDescription());
+            to.setCostCentreId(from.getCostCentreId());
             to.setDebit(from.getCredit());
             to.setCredit(from.getDebit());
             to.setBaseDebit(from.getBaseCredit());
@@ -273,6 +279,14 @@ public class JournalService {
         return approvals.ruleFor(TYPE, j.getCompanyId(), j.getBranchId(), j.getBaseTotal());
     }
 
+    /** A centre named on a document must be one of the company's, and still in use. */
+    public void requireCentre(Long companyId, Long costCentreId) {
+        if (costCentreId != null && jdbc.sql("select count(*) from cost_centre where id = ? and company_id = ? and tenant_id = ? and active")
+                .params(costCentreId, companyId, RequestContext.get().tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Unknown or inactive cost centre");
+        }
+    }
+
     private void fill(Journal journal, Draft draft) {
         Company company = companies.findById(journal.getCompanyId()).orElseThrow(ApiException::notFound);
         String currency = draft.currencyCode();
@@ -297,6 +311,7 @@ public class JournalService {
         BigDecimal debit = BigDecimal.ZERO, credit = BigDecimal.ZERO, baseDebit = BigDecimal.ZERO, baseCredit = BigDecimal.ZERO;
         for (Line in : draft.lines()) {
             usable(chart.get(in.accountId()), currency);
+            requireCentre(company.getId(), in.costCentreId());
             BigDecimal dr = amount(in.debit(), scale), cr = amount(in.credit(), scale);
             if (dr.signum() > 0 == cr.signum() > 0) {
                 throw ApiException.bad("Each line needs either a debit or a credit");
@@ -304,6 +319,7 @@ public class JournalService {
             JournalLine line = new JournalLine();
             line.setLineNo(lines.size() + 1);
             line.setAccountId(in.accountId());
+            line.setCostCentreId(in.costCentreId());
             line.setDescription(in.description());
             line.setDebit(dr);
             line.setCredit(cr);

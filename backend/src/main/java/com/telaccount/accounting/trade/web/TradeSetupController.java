@@ -97,6 +97,9 @@ class TradeSetupController {
         this.validator = validator;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.telaccount.accounting.banking.BankAccounts banks;
+
     /** Choices for the invoice and payment screens. */
     @GetMapping("/trade-options")
     @Transactional(readOnly = true)
@@ -104,23 +107,25 @@ class TradeSetupController {
         Long company = company();
         List<Account> chart = accounts.findByCompanyIdOrderByCode(company).stream()
                 .filter(a -> a.isActive() && a.isPostable()).toList();
-        return Map.of(
-                "products", jdbc.sql("""
+        return Map.ofEntries(
+                Map.entry("products", jdbc.sql("""
                         select id, concat(code, ' ', name) name, coalesce(description, name) description, sales_price, purchase_price,
                                tax_code_id, sales_account_id, purchase_account_id from product
                         where company_id = ? and tenant_id = ? and active and not is_deleted order by name""")
-                        .params(company, RequestContext.get().tenantId()).query(ProductChoice.class).list(),
-                "baseCurrency", companies.findById(company).map(Company::getBaseCurrency).orElseThrow(ApiException::notFound),
-                "currencies", currencies.findByActiveTrueOrderByCode().stream()
-                        .map(c -> new Choice(c.getCode(), c.getCode())).toList(),
-                "accounts", chart.stream().map(a -> new Choice(a.getId(), a.getCode() + " " + a.getName())).toList(),
-                "moneyAccounts", chart.stream().filter(a -> a.getAccountType().equals("ASSET"))
-                        .map(a -> new Choice(a.getId(), a.getCode() + " " + a.getName())).toList(),
-                "taxes", taxes.findByCompanyIdOrderByCode(company).stream().filter(TaxCode::isActive)
+                        .params(company, RequestContext.get().tenantId()).query(ProductChoice.class).list()),
+                Map.entry("baseCurrency", companies.findById(company).map(Company::getBaseCurrency).orElseThrow(ApiException::notFound)),
+                Map.entry("currencies", currencies.findByActiveTrueOrderByCode().stream()
+                        .map(c -> new Choice(c.getCode(), c.getCode())).toList()),
+                Map.entry("accounts", chart.stream().map(a -> new Choice(a.getId(), a.getCode() + " " + a.getName())).toList()),
+                Map.entry("moneyAccounts", banks.moneyAccounts()),
+                Map.entry("invoiceBanks", banks.onInvoices()),
+                Map.entry("taxes", taxes.findByCompanyIdOrderByCode(company).stream().filter(TaxCode::isActive)
                         .map(t -> new TaxChoice(t.getId(), t.getCode() + " (" + t.getRate().stripTrailingZeros().toPlainString() + "%)", t.getRate()))
-                        .toList(),
-                "customers", choices(company, "CUSTOMER"),
-                "suppliers", choices(company, "SUPPLIER"));
+                        .toList()),
+                Map.entry("costCentres", jdbc.sql("select id, concat(code, ' ', name) name from cost_centre where company_id = ? and tenant_id = ? and active order by code")
+                        .params(company, RequestContext.get().tenantId()).query().listOfRows()),
+                Map.entry("customers", choices(company, "CUSTOMER")),
+                Map.entry("suppliers", choices(company, "SUPPLIER")));
     }
 
     private List<PartyChoice> choices(Long company, String kind) {

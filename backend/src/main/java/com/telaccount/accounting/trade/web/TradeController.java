@@ -31,7 +31,7 @@ class TradeController {
     record LineRequest(Long productId, Long accountId, @NotBlank @Size(max = 250) String description,
                        @NotNull @Digits(integer = 10, fraction = 4) BigDecimal quantity,
                        @NotNull @Digits(integer = 12, fraction = 4) BigDecimal unitPrice,
-                       @Digits(integer = 3, fraction = 4) BigDecimal discountPercent, Long taxCodeId) {
+                       @Digits(integer = 3, fraction = 4) BigDecimal discountPercent, Long taxCodeId, Long costCentreId) {
     }
 
     record DocumentRequest(@NotNull Long partyId, @NotNull LocalDate documentDate, LocalDate dueDate,
@@ -41,7 +41,7 @@ class TradeController {
         TradeService.Draft draft() {
             return new TradeService.Draft(partyId, documentDate, dueDate, currencyCode, exchangeRate, taxInclusive,
                     reference, notes, originalDocumentId, lines.stream().map(l -> new TradeService.Line(l.productId(), l.accountId(), l.description(),
-                            l.quantity(), l.unitPrice(), l.discountPercent(), l.taxCodeId())).toList());
+                            l.quantity(), l.unitPrice(), l.discountPercent(), l.taxCodeId(), l.costCentreId())).toList());
         }
     }
 
@@ -50,7 +50,7 @@ class TradeController {
     }
 
     record LineView(Long productId, Long accountId, String description, BigDecimal quantity, BigDecimal unitPrice,
-                    BigDecimal discountPercent, Long taxCodeId, BigDecimal net, BigDecimal tax) {
+                    BigDecimal discountPercent, Long taxCodeId, BigDecimal net, BigDecimal tax, Long costCentreId) {
     }
 
     record Detail(Row document, BigDecimal exchangeRate, boolean taxInclusive, String reference, String notes,
@@ -129,7 +129,7 @@ class TradeController {
                 d.isTaxInclusive(), d.getReference(), d.getNotes(), d.getNetTotal(), d.getTaxTotal(), d.getBaseTotal(),
                 open && trade.rule(d).isPresent(), d.getJournalId(), d.getOriginalDocumentId(),
                 d.getLines().stream().map(l -> new LineView(l.getProductId(), l.getAccountId(), l.getDescription(), l.getQuantity(),
-                        l.getUnitPrice(), l.getDiscountPercent(), l.getTaxCodeId(), l.getNet(), l.getTax())).toList());
+                        l.getUnitPrice(), l.getDiscountPercent(), l.getTaxCodeId(), l.getNet(), l.getTax(), l.getCostCentreId())).toList());
     }
 
     @PostMapping("/trade/{slug}")

@@ -275,3 +275,30 @@ Quotations, sales orders and purchase orders have a **Print** button when opened
 Across all branches the clearing accounts show only what is still in transit. The accounts are set under Accounting > Posting Accounts. Money received uses the exchange rate it was sent at.
 
 **Reports & Analytics > Transfer Report** lists all three kinds for a period, with value moved, value still in transit and journal numbers, and can be printed or downloaded. The eye button shows each ledger entry.
+
+## 24. Cost centres
+
+A cost centre is a department, project or activity you want a separate profit and loss for.
+
+1. **Accounting > Ledger Setup > Cost Centres**: add a code and name. Once one exists, a *Cost centre* column appears on journals, invoices, credit notes, bills (purchase invoices), debit notes, and spend and receive money.
+2. Choose a centre on each line that belongs to one. It is optional.
+3. **Reports & Analytics > Cost Centre Report**: income, expenses and profit per centre for a period; click a centre for its accounts. It can be printed or downloaded.
+
+- Amounts with no centre appear as *Not allocated*, so the total agrees with profit and loss.
+- Stock sold on an invoice carries the line's centre to cost of sales.
+- Cost of sales posted by a **delivery note**, purchase receipts not yet invoiced, journals you leave untagged, depreciation and exchange differences are *Not allocated*.
+- An invoice or bill made from a delivery note or purchase receipt starts without centres: choose them on the draft before posting.
+- Make a centre inactive to stop using it; its history stays in reports.
+
+## 25. Bank accounts
+
+**Accounting > Cashbook Management > Bank Accounts** is the list of your banks, cash boxes and mobile wallets.
+
+1. **Add** one: type (bank, cash or mobile), name, account name and number, currency.
+2. Leave *Ledger account* empty and one is created for it in the chart (1111, 1112 …). Or choose an asset account used for this bank only, to keep its history.
+3. Optionally limit it to one branch, and tick *Print these details on invoices*.
+
+- Once the register has an entry, receipts, payments, spend and receive money, transfers and bank reconciliation offer **only registered accounts**. Register all of them, including petty cash.
+- *Balance* is in the account's own currency; *Balance (base)* is what the ledger carries it at. If other-currency amounts were posted to the same ledger account, only the base figure includes them.
+- The ledger account and currency cannot be changed. To replace an account, make it inactive and add another. Reconcile it first: inactive accounts are not offered.
+- Invoices print the marked accounts in the invoice's currency (all marked ones if none matches), instead of the bank details text in General Settings.

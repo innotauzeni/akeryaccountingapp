@@ -14,6 +14,8 @@ export const TRADE: Record<string, TradeKind> = {
 
 export interface TradeOptions {
   baseCurrency: string;
+  invoiceBanks: import('../../shared/print-letterhead').InvoiceBank[];
+  costCentres: { id: number; name: string }[];
   currencies: { id: string; name: string }[];
   accounts: { id: number; name: string }[];
   moneyAccounts: { id: number; name: string }[];

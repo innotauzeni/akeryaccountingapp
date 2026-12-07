@@ -81,6 +81,8 @@ class TransferController {
     private final NumberingService numbering;
     private final LogService logs;
     private final jakarta.persistence.EntityManager entities;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.telaccount.accounting.banking.BankAccounts banks;
 
     TransferController(JdbcClient jdbc, StockService stock, JournalService journals, PostingService posting,
                        NumberingService numbering, LogService logs, jakarta.persistence.EntityManager entities) {
@@ -106,10 +108,8 @@ class TransferController {
                                 select id, concat(code, ' ', name) name from product
                                 where company_id = ? and tenant_id = ? and track_stock and active and not is_deleted order by name""")
                         .params(c.companyId(), c.tenantId()).query().listOfRows(),
-                "accounts", jdbc.sql("""
-                                select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ?
-                                and account_type = 'ASSET' and postable and active and not is_deleted order by code""")
-                        .params(c.companyId(), c.tenantId()).query().listOfRows());
+                // The receiving branch picks from the same list, so branch-only accounts of others are not offered.
+                "accounts", banks.moneyAccounts());
     }
 
     /** direction: out = sent by the selected branch, in = coming to it, empty = both. */

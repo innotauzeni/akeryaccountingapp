@@ -14,7 +14,7 @@ import { BADGES, today } from '../ledger/journals';
 import { TRADE, TradeKind, TradeOptions } from './kinds';
 
 interface Row { id: number; number: string | null; date: string; dueDate: string; partyId: number; party: string; currencyCode: string; total: number; outstanding: number; status: string; fiscal: string | null }
-interface Line { productId: number | null; accountId: number | null; description: string; quantity: number | null; unitPrice: number | null; discountPercent: number | null; taxCodeId: number | null }
+interface Line { productId: number | null; accountId: number | null; description: string; quantity: number | null; unitPrice: number | null; discountPercent: number | null; taxCodeId: number | null; costCentreId: number | null }
 interface Detail { document: Row; exchangeRate: number; taxInclusive: boolean; reference: string; notes: string; netTotal: number; taxTotal: number; baseTotal: number; needsApproval: boolean; originalDocumentId: number | null; lines: Line[] }
 interface Fiscal { configured: boolean; auto: boolean; receipt: { status: string; receiptGlobalNo: number | null; qrUrl: string | null; errorMessage: string | null; gatewayId: string | null } | null }
 interface Form { id?: number; partyId: number | null; documentDate: string; dueDate: string | null; currencyCode: string; exchangeRate: number | null; taxInclusive: boolean; reference: string; notes: string; originalDocumentId: number | null; lines: Line[] }
@@ -148,10 +148,10 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
             }
           </fieldset>
 
-          <fieldset class="card overflow-x-auto !p-0" [disabled]="!editable()">
-            <table class="w-full min-w-[74rem] text-left">
+          <fieldset class="card min-w-0 overflow-x-auto !p-0" [disabled]="!editable()">
+            <table class="w-full text-left" [class]="options()?.costCentres?.length ? 'min-w-[86rem]' : 'min-w-[74rem]'">
               <thead class="grid-head text-xs uppercase">
-                <tr><th class="w-48 px-2 py-3">Product</th><th class="px-2 py-3">Description</th><th class="w-52 px-2 py-3">Account</th><th class="w-24 px-2 py-3 text-right">Qty</th><th class="w-32 px-2 py-3 text-right">Price</th><th class="w-20 px-2 py-3 text-right">Disc %</th><th class="w-40 px-2 py-3">Tax</th><th class="w-28 px-2 py-3 text-right">Amount</th><th class="w-10"></th></tr>
+                <tr><th class="w-40 px-2 py-3">Product</th><th class="min-w-48 px-2 py-3">Description</th><th class="w-40 px-2 py-3">Account</th>@if (options()?.costCentres?.length) { <th class="w-36 px-2 py-3">Cost centre</th> }<th class="w-20 px-2 py-3 text-right">Qty</th><th class="w-28 px-2 py-3 text-right">Price</th><th class="w-20 px-2 py-3 text-right">Disc %</th><th class="w-40 px-2 py-3">Tax</th><th class="w-28 px-2 py-3 text-right">Amount</th><th class="w-10"></th></tr>
               </thead>
               <tbody>
                 @for (l of f.lines; track l; let i = $index) {
@@ -165,6 +165,12 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
                       <option [ngValue]="null">Default</option>
                       @for (a of options()?.accounts; track a.id) { <option [ngValue]="a.id">{{ a.name }}</option> }
                     </select></td>
+                    @if (options()?.costCentres?.length) {
+                    <td class="px-2 py-1.5"><select class="input" [name]="'centre' + i" [attr.name]="'centre' + i" [(ngModel)]="l.costCentreId">
+                      <option [ngValue]="null">—</option>
+                      @for (k of options()?.costCentres; track k.id) { <option [ngValue]="k.id">{{ k.name }}</option> }
+                    </select></td>
+                    }
                     <td class="px-2 py-1.5"><input type="number" step="any" min="0" class="input text-right" [name]="'quantity' + i" [attr.name]="'quantity' + i" [(ngModel)]="l.quantity" required /></td>
                     <td class="px-2 py-1.5"><input type="number" step="any" min="0" class="input text-right" [name]="'price' + i" [attr.name]="'price' + i" [(ngModel)]="l.unitPrice" required /></td>
                     <td class="px-2 py-1.5"><input type="number" step="any" min="0" max="100" class="input text-right" [name]="'discount' + i" [(ngModel)]="l.discountPercent" /></td>
@@ -194,7 +200,7 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
         </form>
       }
     }
-    <app-letterhead part="foot" [invoice]="slug === 'invoices'" />
+    <app-letterhead part="foot" [invoice]="slug === 'invoices'" [banks]="banks()" />
   `,
 })
 export class Documents implements OnInit {
@@ -268,8 +274,15 @@ export class Documents implements OnInit {
     });
   }
 
+  /** Accounts in the invoice's currency; if there are none, every account marked for invoices. */
+  banks() {
+    const all = this.options()?.invoiceBanks ?? [];
+    const same = all.filter(b => b.currencyCode === this.form()?.currencyCode);
+    return same.length ? same : all;
+  }
+
   blank(): Line {
-    return { productId: null, accountId: null, description: '', quantity: 1, unitPrice: null, discountPercent: null, taxCodeId: null };
+    return { productId: null, accountId: null, description: '', quantity: 1, unitPrice: null, discountPercent: null, taxCodeId: null, costCentreId: null };
   }
 
   create(): void {

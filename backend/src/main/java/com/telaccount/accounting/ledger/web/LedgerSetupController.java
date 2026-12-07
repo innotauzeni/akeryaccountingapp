@@ -127,6 +127,8 @@ class LedgerSetupController {
                         .map(a -> new Choice(a.getId(), a.getCode() + " " + a.getName())).toList(),
                 "branches", branches.findByCompanyIdOrderByName(company).stream()
                         .map(b -> new Choice(b.getId(), b.getName())).toList(),
+                "costCentres", jdbc.sql("select id, concat(code, ' ', name) name from cost_centre where company_id = ? and tenant_id = ? and active order by code")
+                        .params(company, RequestContext.get().tenantId()).query().listOfRows(),
                 "roles", roles.findAllByOrderByName().stream().map(r -> new Choice(r.getId(), r.getName())).toList(),
                 "numberedTypes", jdbc.sql("select code id, name from document_type order by name")
                         .query((rs, i) -> new Choice(rs.getString("id"), rs.getString("name"))).list(),

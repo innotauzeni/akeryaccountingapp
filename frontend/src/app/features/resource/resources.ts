@@ -278,6 +278,28 @@ export const RESOURCES: Resource[] = [
       { key: 'parentId', label: 'Under category', type: 'select', options: 'categories' }, active],
   },
   {
+    key: 'bank-accounts', code: 'CSH.BANK', title: 'Bank accounts', subtitle: 'Your banks, cash boxes and mobile wallets, with what each holds', url: '/api/bank-accounts',
+    create: true, edit: true, search: 'Search bank, account name, number or currency', optionsUrl: LEDGER,
+    columns: [col('bankName', 'Bank'), col('accountType', 'Type'), col('accountName', 'Account name'), col('accountNumber', 'Number'), col('currencyCode', 'Currency'), col('balance', 'Balance'), col('baseBalance', 'Balance (base)'),
+      col('ledgerAccount', 'Ledger account'), col('branch', 'Branch'), col('showOnInvoices', 'On invoices', { type: 'checkbox' }), activeColumn],
+    fields: [
+      { key: 'accountType', label: 'Type', type: 'select', options: ['BANK', 'CASH', 'MOBILE'], required: true, default: 'BANK' },
+      { key: 'bankName', label: 'Bank or wallet name (e.g. CBZ, EcoCash, Petty cash)', required: true },
+      { key: 'bankBranch', label: 'Bank branch' }, { key: 'accountName', label: 'Account name', required: true },
+      { key: 'accountNumber', label: 'Account or wallet number' }, { key: 'swiftCode', label: 'SWIFT code' },
+      { key: 'currencyCode', label: 'Currency (cannot be changed later)', type: 'select', options: 'currencies', required: true },
+      { key: 'accountId', label: 'Ledger account (leave empty to create one)', type: 'select', options: 'accounts' },
+      { key: 'branchId', label: 'Used by branch (empty = all)', type: 'select', options: 'branches' },
+      { key: 'showOnInvoices', label: 'Print these details on invoices', type: 'checkbox', default: false }, active,
+    ],
+  },
+  {
+    key: 'cost-centres', code: 'FIN.COSTCENTRE', title: 'Cost centres', subtitle: 'Departments, projects or activities you want profit and loss for', url: '/api/cost-centres',
+    create: true, edit: true, search: 'Search code or name',
+    columns: [col('code', 'Code'), col('name', 'Name'), activeColumn],
+    fields: [{ key: 'code', label: 'Code', required: true }, { key: 'name', label: 'Name', required: true }, active],
+  },
+  {
     key: 'units', code: 'PRD.UNIT', title: 'Units of measure', subtitle: 'How products are counted', url: '/api/units',
     create: true, edit: true, search: 'Search code or name', defaultSort: 'code,asc',
     columns: [sorted('code', 'Code'), sorted('name', 'Name'), activeColumn],

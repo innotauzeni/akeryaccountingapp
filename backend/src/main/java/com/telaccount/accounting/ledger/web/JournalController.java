@@ -27,7 +27,7 @@ class JournalController {
     private static final Listing JOURNALS = Listing.of("journalNumber,description,reference", "status,currencyCode",
             "journalNumber,journalDate,baseTotal,status");
 
-    record LineRequest(@NotNull Long accountId, @Size(max = 250) String description, BigDecimal debit, BigDecimal credit) {
+    record LineRequest(@NotNull Long accountId, @Size(max = 250) String description, BigDecimal debit, BigDecimal credit, Long costCentreId) {
     }
 
     record JournalRequest(@NotNull LocalDate journalDate, @NotBlank String currencyCode, BigDecimal exchangeRate,
@@ -35,7 +35,7 @@ class JournalController {
                           @NotNull @Size(max = 500) List<@Valid LineRequest> lines) {
         JournalService.Draft draft() {
             return new JournalService.Draft(journalDate, currencyCode, exchangeRate, description, reference,
-                    lines.stream().map(l -> new JournalService.Line(l.accountId(), l.description(), l.debit(), l.credit())).toList());
+                    lines.stream().map(l -> new JournalService.Line(l.accountId(), l.description(), l.debit(), l.credit(), l.costCentreId())).toList());
         }
     }
 
@@ -48,7 +48,7 @@ class JournalController {
     }
 
     record LineView(Long accountId, String description, BigDecimal debit, BigDecimal credit,
-                    BigDecimal baseDebit, BigDecimal baseCredit) {
+                    BigDecimal baseDebit, BigDecimal baseCredit, Long costCentreId) {
     }
 
     record Step(int level, String user, String action, String comment, Instant at) {
@@ -121,7 +121,7 @@ class JournalController {
         return new Detail(Row.of(j), j.getExchangeRate(), j.getBranchId(), j.getReversalOfId(), j.getCreatedBy(),
                 j.getPostedBy(), open && service.rule(j).isPresent(),
                 j.getLines().stream().map(l -> new LineView(l.getAccountId(), l.getDescription(), l.getDebit(),
-                        l.getCredit(), l.getBaseDebit(), l.getBaseCredit())).toList(),
+                        l.getCredit(), l.getBaseDebit(), l.getBaseCredit(), l.getCostCentreId())).toList(),
                 history);
     }
 

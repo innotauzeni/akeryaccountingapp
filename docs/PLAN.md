@@ -230,4 +230,6 @@ This is a large product. Phases 1 and 2 are the base everything else depends on,
 - **Added:** stock per branch at average cost, adjustments, transfers, purchase orders with approval, goods received and bills from receipts.
 - **Added:** purchase receipts without an order, quotations, sales orders, delivery notes, printable documents.
 - **Added:** two-step branch transfers of stock and money, and the transfer report.
-- **Next:** cost centres, payroll, loans, bureau de change, rentals, investments.
+- **Added:** cost centres on journals, invoices, bills and cash, with a profit and loss report per centre.
+- **Added:** bank account register.
+- **Next:** payroll, loans, bureau de change, rentals, investments.

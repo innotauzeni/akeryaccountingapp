@@ -208,6 +208,12 @@ export const routes: Routes = [
         data: { permission: 'AR.DELIVERY.VIEW', screen: 'deliveries' },
         loadComponent: () => import('./features/inventory/notes-screen').then(m => m.NotesScreen),
       },
+      {
+        path: 'reports/cost-centres',
+        canActivate: [permitted],
+        data: { permission: 'RPT.COSTCENTRE.VIEW' },
+        loadComponent: () => import('./features/ledger/cost-centre-report').then(m => m.CostCentreReport),
+      },
       { path: 'profile', loadComponent: () => import('./features/profile/profile').then(m => m.Profile) },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
     ],

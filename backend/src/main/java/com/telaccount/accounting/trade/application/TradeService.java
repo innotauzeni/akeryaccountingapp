@@ -35,7 +35,11 @@ public class TradeService {
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     public record Line(Long productId, Long accountId, String description, BigDecimal quantity, BigDecimal unitPrice,
-                       BigDecimal discountPercent, Long taxCodeId) {
+                       BigDecimal discountPercent, Long taxCodeId, Long costCentreId) {
+        public Line(Long productId, Long accountId, String description, BigDecimal quantity, BigDecimal unitPrice,
+                    BigDecimal discountPercent, Long taxCodeId) {
+            this(productId, accountId, description, quantity, unitPrice, discountPercent, taxCodeId, null);
+        }
     }
 
     public record Draft(Long partyId, LocalDate documentDate, LocalDate dueDate, String currencyCode,
@@ -179,18 +183,20 @@ public class TradeService {
         String text = party.getName() + " " + label(d);
         int baseScale = posting.decimals(companies.findById(d.getCompanyId()).orElseThrow().getBaseCurrency());
 
-        // Amounts per ledger account, on the side opposite to the control account.
-        Map<Long, BigDecimal> byAccount = new LinkedHashMap<>();
+        // Amounts per ledger account and cost centre, on the side opposite to the control account.
+        record Slot(Long account, Long centre) {
+        }
+        Map<Slot, BigDecimal> byAccount = new LinkedHashMap<>();
         Map<Long, TaxCode> codes = taxCodes(d.getCompanyId());
         for (TradeLine line : d.getLines()) {
             if (!kind.sales && d.getGoodsReceiptId() == null && stock.tracked(line.getProductId())) {
                 line.setAccountId(posting.account("INVENTORY"));
             }
-            byAccount.merge(line.getAccountId(), line.getNet(), BigDecimal::add);
+            byAccount.merge(new Slot(line.getAccountId(), line.getCostCentreId()), line.getNet(), BigDecimal::add);
             if (line.getTax().signum() != 0) {
                 TaxCode code = codes.get(line.getTaxCodeId());
                 Long own = kind.sales ? code.getOutputAccountId() : code.getInputAccountId();
-                byAccount.merge(own != null ? own : posting.account(kind.sales ? "TAX_OUTPUT" : "TAX_INPUT"),
+                byAccount.merge(new Slot(own != null ? own : posting.account(kind.sales ? "TAX_OUTPUT" : "TAX_INPUT"), null),
                         line.getTax(), BigDecimal::add);
             }
         }
@@ -202,7 +208,9 @@ public class TradeService {
             }
             BigDecimal base = e.getValue().multiply(d.getExchangeRate()).setScale(baseScale, RoundingMode.HALF_UP);
             baseTotal = baseTotal.add(base);
-            entries.add(side(e.getKey(), text, !kind.controlDebit, e.getValue(), base));
+            SystemLine entry = side(e.getKey().account(), text, !kind.controlDebit, e.getValue(), base);
+            entries.add(new SystemLine(entry.accountId(), entry.description(), entry.debit(), entry.credit(), entry.baseDebit(),
+                    entry.baseCredit(), e.getKey().centre()));
         }
         // The control line takes the sum of the converted lines, so the journal balances to the cent.
         entries.addFirst(side(posting.account(kind.sales ? "AR_CONTROL" : "AP_CONTROL"), text, kind.controlDebit,
@@ -248,26 +256,51 @@ public class TradeService {
         var source = new com.telaccount.accounting.inventory.StockService.Source(d.getDocumentType(), d.getId(),
                 d.getDocumentNumber(), d.getDocumentDate());
         BigDecimal cost = BigDecimal.ZERO, billed = BigDecimal.ZERO;
+        Map<Long, BigDecimal> costByCentre = new HashMap<>();
         for (TradeLine line : d.getLines()) {
             if (!stock.tracked(line.getProductId())) {
                 continue;
             }
             BigDecimal base = line.getNet().multiply(d.getExchangeRate()).setScale(baseScale, RoundingMode.HALF_UP);
             billed = billed.add(base);
-            cost = cost.add(switch (kind) {
+            BigDecimal moved = switch (kind) {
                 case BILL -> stock.receive(d.getBranchId(), line.getProductId(), line.getQuantity(), base, source);
                 case CREDIT_NOTE -> stock.receive(d.getBranchId(), line.getProductId(), line.getQuantity(), null, source);
                 case INVOICE, DEBIT_NOTE -> stock.issue(d.getBranchId(), line.getProductId(), line.getQuantity(), source);
-            });
+            };
+            cost = cost.add(moved);
+            costByCentre.merge(line.getCostCentreId(), moved, BigDecimal::add);
         }
         switch (kind) {
-            case INVOICE -> d.setStockJournalId(stockJournal(d, text, "COGS", "INVENTORY", cost));
-            case CREDIT_NOTE -> d.setStockJournalId(stockJournal(d, text, "INVENTORY", "COGS", cost));
+            case INVOICE -> d.setStockJournalId(costOfSales(d, text, costByCentre, true));
+            case CREDIT_NOTE -> d.setStockJournalId(costOfSales(d, text, costByCentre, false));
             // The supplier credits the price, stock leaves at cost: the difference is a price variance.
             case DEBIT_NOTE -> d.setStockJournalId(stockJournal(d, text, "INVENTORY", "STOCK_ADJUSTMENT", billed.subtract(cost)));
             case BILL -> {
             }
         }
+    }
+
+    /** Cost of sales leaving (or, for a credit note, returning to) stock, kept against each line's cost centre. */
+    private Long costOfSales(TradeDocument d, String text, Map<Long, BigDecimal> byCentre, boolean sold) {
+        List<SystemLine> entries = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO, zero = BigDecimal.ZERO;
+        for (var e : byCentre.entrySet()) {
+            BigDecimal value = e.getValue();
+            if (value.signum() == 0) {
+                continue;
+            }
+            total = total.add(value);
+            entries.add(new SystemLine(posting.account("COGS"), text, sold ? value : zero, sold ? zero : value,
+                    sold ? value : zero, sold ? zero : value, e.getKey()));
+        }
+        if (total.signum() == 0) {
+            return null;
+        }
+        entries.add(side(posting.account("INVENTORY"), text, !sold, total, total));
+        String currency = companies.findById(d.getCompanyId()).orElseThrow().getBaseCurrency();
+        return journals.postSystem("INV", d.getBranchId(), d.getDocumentDate(), currency, BigDecimal.ONE, text,
+                d.getReference(), entries).getId();
     }
 
     /** A bill for goods already received: anything it charges differently from the receipt is a price variance. */
@@ -374,6 +407,8 @@ public class TradeService {
                 throw ApiException.bad("Unknown product");
             }
             line.setProductId(in.productId());
+            journals.requireCentre(company.getId(), in.costCentreId());
+            line.setCostCentreId(in.costCentreId());
             line.setAccountId(accountId);
             line.setDescription(in.description());
             line.setQuantity(quantity);
