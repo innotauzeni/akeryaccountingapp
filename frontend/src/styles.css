@@ -1,0 +1,96 @@
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Inter, "Segoe UI", system-ui, sans-serif;
+}
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --primary: #4f46e5;
+  --button-text: #ffffff;
+  --sidebar: #667eea;
+  --sidebar-end: #764ba2;
+  --button-radius: 8px;
+}
+.dark { color-scheme: dark; }
+
+body { @apply bg-slate-100 text-slate-800 text-sm antialiased dark:bg-slate-950 dark:text-slate-200; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-1.5 px-4 py-2 font-medium cursor-pointer shadow-sm transition hover:brightness-110 disabled:opacity-50 disabled:cursor-default;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 78%, #60a5fa), var(--primary)); color: var(--button-text); border-radius: var(--button-radius); }
+  .btn-light { @apply inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-300 bg-white cursor-pointer transition hover:bg-slate-50 disabled:opacity-40 disabled:cursor-default dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800;
+    border-radius: var(--button-radius); }
+  .btn-icon { @apply inline-flex items-center justify-center rounded-lg p-2 cursor-pointer text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white; }
+  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900; }
+  .card { @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900; }
+  .error { @apply rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300; }
+  .badge { @apply inline-block rounded-full px-2 py-0.5 text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300; }
+  .badge-green { @apply bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300; }
+  .badge-red { @apply bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300; }
+  .badge-amber { @apply bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300; }
+  .label { @apply mb-1 block text-xs font-medium text-slate-500 dark:text-slate-400; }
+  .menu-item { @apply flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800; }
+}
+
+@layer components {
+  .page-head { @apply mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-6 py-5 shadow-sm dark:border-slate-800 dark:bg-slate-900; }
+  .grid-head { color: white; background: color-mix(in srgb, var(--sidebar) 70%, var(--primary)); }
+}
+
+@layer components {
+  .modal-backdrop { @apply fixed inset-0 z-40 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm; }
+  .modal { @apply flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900; animation: pop 0.16s ease-out; }
+
+  /* Sidebar: one line per entry, a guide line for depth, a white pill for the current screen. */
+  .nav-main { @apply flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-white/90 transition hover:bg-white/10; }
+  .nav-sub { @apply flex w-full cursor-pointer items-center gap-2 truncate rounded-lg px-3 py-2 text-left text-[13px] text-white/75 transition hover:bg-white/10 hover:text-white; }
+  .nav-tree { @apply ml-[1.35rem] border-l border-white/20 pl-2; }
+  .nav-active, .nav-active:hover { @apply bg-white font-semibold shadow-sm; color: color-mix(in srgb, var(--sidebar-end) 85%, black); }
+  .nav-scroll { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.25) transparent; }
+}
+
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+@layer components {
+  .section { @apply rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900; }
+  .section > h2 { @apply mb-4 border-b border-slate-200 pb-3 text-lg font-bold dark:border-slate-700; }
+  .hint { @apply mt-1 block text-xs text-slate-400; }
+}
+
+@layer components {
+  .action { @apply mx-0.5 inline-flex cursor-pointer rounded-lg border border-slate-200 bg-white p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:cursor-default disabled:opacity-30 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800; }
+}
+
+@layer components {
+  .modal-head { @apply flex shrink-0 items-center gap-4 px-6 py-5 text-white;
+    background: linear-gradient(120deg, var(--sidebar), var(--sidebar-end)); }
+  .modal-icon { @apply flex shrink-0 rounded-xl bg-white/20 p-3 ring-1 ring-white/30; }
+  .modal-close { @apply flex shrink-0 cursor-pointer rounded-lg p-1.5 text-white/80 transition hover:bg-white/20 hover:text-white; }
+  .modal-foot { @apply flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-6 py-4 dark:border-slate-800 dark:bg-slate-900; }
+}
+
+/* Choices made under General Settings. */
+:root { --sidebar-text: #ffffff; --table-head: #5b63e6; --card-radius: 12px; --sidebar-width: 17rem; }
+
+@layer components {
+  .card, .section, .page-head { border-radius: var(--card-radius); }
+  .grid-head { color: white; background: var(--table-head); }
+  .solid-buttons .btn { background: var(--primary); }
+  aside .nav-main:not(.nav-active), aside .nav-sub:not(.nav-active) { color: color-mix(in srgb, var(--sidebar-text) 88%, transparent); }
+}
+.compact td { padding-top: 0.3rem !important; padding-bottom: 0.3rem !important; }
+@media print { body { background: white; color: black; } }
+
+/* Akery brand: navy with gold highlights. These are the values before settings load. */
+:root { --primary: #0b2a66; --accent: #e9ab1f; --sidebar: #0f3274; --sidebar-end: #061a45; --table-head: #0b2a66; }
+
+@layer components {
+  .nav-active, .nav-active:hover { background: var(--accent); color: var(--sidebar-end); }
+  /* Navy text and rings disappear on dark backgrounds, so dark mode leans on the gold. */
+  .dark .btn-light:focus-visible, .dark .input:focus { border-color: var(--accent); }
+}

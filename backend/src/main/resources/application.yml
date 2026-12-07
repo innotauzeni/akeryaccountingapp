@@ -1,0 +1,47 @@
+management:
+  health:
+    mail:
+      enabled: false
+spring:
+  application:
+    name: telaccount
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/telaccount?createDatabaseIfNotExist=true}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.batch_size: 50
+      hibernate.default_batch_fetch_size: 50
+      hibernate.jdbc.time_zone: UTC
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=10000,expireAfterWrite=10m
+server:
+  port: ${SERVER_PORT:8095}
+  compression:
+    enabled: true
+app:
+  # Set JWT_SECRET (32+ characters) outside development. When empty, a random key is made at each start.
+  jwt-secret: ${JWT_SECRET:}
+  access-token-minutes: 15
+  refresh-token-days: 7
+  max-failed-logins: 5
+  lock-minutes: 15
+  # Encrypts stored gateway tokens. Set APP_SECRET_KEY, and never change it once tokens are saved.
+  secret-key: ${APP_SECRET_KEY:}
+  # Signs a user out after this long without activity (0 = never).
+  idle-minutes: ${IDLE_MINUTES:30}
+  geoip:
+    # Looks up the town and provider of public IP addresses. The address is sent to this service.
+    enabled: ${GEOIP_ENABLED:true}
+    url: ${GEOIP_URL:https://ipwho.is/{ip}}
+  mail:
+    # Subscribers choose their SMTP server; private network addresses are refused unless this is on.
+    allow-private-hosts: ${MAIL_ALLOW_PRIVATE:false}
+  fiscal:
+    base-url: ${FISCAL_BASE_URL:https://fiscalapi.daraerp.co.zw}

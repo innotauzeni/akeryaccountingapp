@@ -1,0 +1,190 @@
+package com.telaccount.accounting.ledger.web;
+
+import com.telaccount.accounting.ledger.domain.Account;
+import com.telaccount.accounting.ledger.domain.FiscalYear;
+import com.telaccount.accounting.ledger.infrastructure.AccountRepository;
+import com.telaccount.accounting.ledger.infrastructure.FiscalYearRepository;
+import com.telaccount.accounting.platform.context.RequestContext;
+import com.telaccount.accounting.platform.web.ApiException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+
+/**
+ * Reports in company base currency, for the selected branch or consolidated.
+ * Plain SQL, so every query names the tenant itself.
+ */
+@RestController
+@RequestMapping("/api/reports")
+class ReportController {
+    record TrialRow(Long accountId, String code, String name, String accountType,
+                    BigDecimal opening, BigDecimal debit, BigDecimal credit, BigDecimal closing) {
+    }
+
+    record TrialBalance(LocalDate from, LocalDate to, List<TrialRow> rows) {
+    }
+
+    record Entry(Long journalId, LocalDate date, String number, String description, String currency,
+                 BigDecimal amount, BigDecimal debit, BigDecimal credit, BigDecimal balance) {
+    }
+
+    record Ledger(String account, BigDecimal opening, List<Entry> entries, BigDecimal closing, boolean truncated) {
+    }
+
+    private static final int LIMIT = 5000;
+
+    private final JdbcClient jdbc;
+    private final AccountRepository accounts;
+    private final FiscalYearRepository years;
+
+    ReportController(JdbcClient jdbc, AccountRepository accounts, FiscalYearRepository years) {
+        this.jdbc = jdbc;
+        this.accounts = accounts;
+        this.years = years;
+    }
+
+    @GetMapping("/trial-balance")
+    @PreAuthorize("hasAuthority('RPT.TRIAL.VIEW')")
+    TrialBalance trialBalance(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        LocalDate yearStart = yearStart(from, to);
+        record Sum(Long id, String code, String name, String accountType, BigDecimal opening, BigDecimal debit, BigDecimal credit) {
+        }
+        List<TrialRow> rows = new ArrayList<>(scoped("""
+                select a.id, a.code, a.name, a.account_type,
+                  sum(case when b.balance_date < :from
+                             and (a.account_type in ('ASSET','LIABILITY','EQUITY') or b.balance_date >= :yearStart)
+                           then b.debit - b.credit else 0 end) opening,
+                  sum(case when b.balance_date >= :from then b.debit else 0 end) debit,
+                  sum(case when b.balance_date >= :from then b.credit else 0 end) credit
+                from account_daily_balance b join account a on a.id = b.account_id
+                where b.tenant_id = :tenant and b.company_id = :company and b.balance_date <= :to %s
+                group by a.id, a.code, a.name, a.account_type order by a.code""")
+                .param("from", from).param("to", to).param("yearStart", yearStart)
+                .query(Sum.class).list().stream()
+                .map(s -> new TrialRow(s.id(), s.code(), s.name(), s.accountType(), s.opening(), s.debit(), s.credit(),
+                        s.opening().add(s.debit()).subtract(s.credit())))
+                .filter(r -> r.opening().signum() != 0 || r.debit().signum() != 0 || r.credit().signum() != 0)
+                .toList());
+        // Profit or loss of earlier years that has not been closed into retained earnings.
+        BigDecimal prior = scoped("""
+                select coalesce(sum(b.debit - b.credit), 0) from account_daily_balance b join account a on a.id = b.account_id
+                where b.tenant_id = :tenant and b.company_id = :company and b.balance_date < :yearStart
+                  and a.account_type in ('INCOME','EXPENSE') %s""")
+                .param("yearStart", yearStart).query(BigDecimal.class).single();
+        if (prior.signum() != 0) {
+            rows.add(new TrialRow(null, "", "Result of prior years", "EQUITY", prior, BigDecimal.ZERO, BigDecimal.ZERO, prior));
+        }
+        return new TrialBalance(from, to, rows);
+    }
+
+    record Ageing(String party, BigDecimal current, BigDecimal days30, BigDecimal days60, BigDecimal days90,
+                  BigDecimal older, BigDecimal total) {
+    }
+
+    /** Profit and loss and balance sheet are views of the trial balance, with their own permissions. */
+    @GetMapping("/profit-and-loss")
+    @PreAuthorize("hasAuthority('RPT.PL.VIEW')")
+    TrialBalance profitAndLoss(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        return trialBalance(from, to);
+    }
+
+    @GetMapping("/balance-sheet")
+    @PreAuthorize("hasAuthority('RPT.BS.VIEW')")
+    TrialBalance balanceSheet(@RequestParam LocalDate to) {
+        return trialBalance(to, to);
+    }
+
+    @GetMapping("/customer-ageing")
+    @PreAuthorize("hasAuthority('AR.AGEING.VIEW')")
+    List<Ageing> customerAgeing() {
+        return ageing("CUSTOMER", "SALES_CREDIT");
+    }
+
+    @GetMapping("/supplier-ageing")
+    @PreAuthorize("hasAuthority('AP.AGEING.VIEW')")
+    List<Ageing> supplierAgeing() {
+        return ageing("SUPPLIER", "PURCHASE_DEBIT");
+    }
+
+    /** What is open today, by days past the due date, in base currency. Credit and debit notes reduce it. */
+    private List<Ageing> ageing(String kind, String reducing) {
+        String open = "(d.base_total - d.base_settled) * if(d.document_type = '" + reducing + "', -1, 1)";
+        String late = "datediff(:today, d.due_date)";
+        return scoped("select p.name party,"
+                + " sum(if(" + late + " <= 0, " + open + ", 0)) current,"
+                + " sum(if(" + late + " between 1 and 30, " + open + ", 0)) days30,"
+                + " sum(if(" + late + " between 31 and 60, " + open + ", 0)) days60,"
+                + " sum(if(" + late + " between 61 and 90, " + open + ", 0)) days90,"
+                + " sum(if(" + late + " > 90, " + open + ", 0)) older,"
+                + " sum(" + open + ") total"
+                + " from trade_document d join party p on p.id = d.party_id"
+                + " where d.tenant_id = :tenant and d.company_id = :company and d.status = 'POSTED' and not d.is_deleted"
+                + " and d.total <> d.settled and p.kind = :kind %s group by p.id, p.name order by p.name", "d")
+                .param("kind", kind).param("today", LocalDate.now()).query(Ageing.class).list();
+    }
+
+    @GetMapping("/ledger")
+    @PreAuthorize("hasAuthority('RPT.LEDGER.VIEW')")
+    Ledger ledger(@RequestParam long accountId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        Account account = accounts.findById(accountId)
+                .filter(a -> a.getCompanyId().equals(RequestContext.get().companyId()))
+                .orElseThrow(ApiException::notFound);
+        boolean profitAndLoss = account.getAccountType().equals("INCOME") || account.getAccountType().equals("EXPENSE");
+        LocalDate since = profitAndLoss ? yearStart(from, to) : LocalDate.of(1900, 1, 1);
+        BigDecimal opening = scoped("""
+                select coalesce(sum(b.debit - b.credit), 0) from account_daily_balance b
+                where b.tenant_id = :tenant and b.company_id = :company and b.account_id = :account
+                  and b.balance_date >= :since and b.balance_date < :from %s""")
+                .param("account", accountId).param("since", since).param("from", from).query(BigDecimal.class).single();
+        record Raw(Long journalId, LocalDate journalDate, String journalNumber, String description, String currencyCode,
+                   BigDecimal amount, BigDecimal baseDebit, BigDecimal baseCredit) {
+        }
+        List<Raw> raw = scoped("""
+                select j.id journal_id, j.journal_date, j.journal_number, coalesce(l.description, j.description) description,
+                       j.currency_code, l.debit - l.credit amount, l.base_debit, l.base_credit
+                from journal_line l join journal j on j.id = l.journal_id
+                where j.tenant_id = :tenant and j.company_id = :company and l.account_id = :account
+                  and j.status in ('POSTED','REVERSED') and j.journal_date between :from and :to %s
+                order by j.journal_date, j.id, l.line_no limit 5001""", "j")
+                .param("account", accountId).param("from", from).param("to", to).query(Raw.class).list();
+        List<Entry> entries = new ArrayList<>();
+        BigDecimal balance = opening;
+        for (Raw r : raw.subList(0, Math.min(raw.size(), LIMIT))) {
+            balance = balance.add(r.baseDebit()).subtract(r.baseCredit());
+            entries.add(new Entry(r.journalId(), r.journalDate(), r.journalNumber(), r.description(), r.currencyCode(),
+                    r.amount(), r.baseDebit(), r.baseCredit(), balance));
+        }
+        return new Ledger(account.getCode() + " " + account.getName(), opening, entries, balance, raw.size() > LIMIT);
+    }
+
+    private JdbcClient.StatementSpec scoped(String sql) {
+        return scoped(sql, "b");
+    }
+
+    /** Adds the tenant, company and (when one is selected) branch of the caller. */
+    private JdbcClient.StatementSpec scoped(String sql, String alias) {
+        RequestContext c = RequestContext.get();
+        if (c.companyId() == null || c.branchId() == null && !c.companyWide()) {
+            throw ApiException.forbidden("Select a company or branch");
+        }
+        var spec = jdbc.sql(sql.formatted(c.branchId() == null ? "" : "and " + alias + ".branch_id = :branch"))
+                .param("tenant", c.tenantId()).param("company", c.companyId());
+        return c.branchId() == null ? spec : spec.param("branch", c.branchId());
+    }
+
+    private LocalDate yearStart(LocalDate from, LocalDate to) {
+        if (to.isBefore(from)) {
+            throw ApiException.bad("The end date is before the start date");
+        }
+        Optional<FiscalYear> year = years.findByCompanyId(RequestContext.get().companyId()).stream()
+                .filter(y -> !from.isBefore(y.getStartDate()) && !from.isAfter(y.getEndDate())).findFirst();
+        if (year.isPresent() && to.isAfter(year.get().getEndDate())) {
+            throw ApiException.bad("Choose dates within one fiscal year");
+        }
+        return year.map(FiscalYear::getStartDate).orElse(from.withDayOfYear(1));
+    }
+}

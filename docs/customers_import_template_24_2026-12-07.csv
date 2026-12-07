@@ -1,0 +1,4 @@
+"CustomerName","CustomerType","PrimaryContactPhone","PrimaryContactEmail","TradingAs","PrimaryContactName","PrimaryContactTitle","StreetAddress","City","State","PostalCode","Country","TaxIdentificationNumber","BusinessRegistrationNumber","Website","Industry","VatNumber","BpNumber"
+"ABC Corporation","Business","+1234567890","contact@abccorp.com","ABC Corp","John Doe","CEO","123 Main St","New York","NY","10001","USA","12-3456789","BR123456","www.abccorp.com","Technology","VAT123","BP456"
+"Jane Smith","Individual","+1987654321","jane.smith@email.com","","Jane Smith","","456 Oak Ave","Los Angeles","CA","90001","USA","","","","","",""
+"XYZ Limited","Business","","","XYZ Ltd","","","789 Business Park","Chicago","IL","60601","USA","","","","","",""

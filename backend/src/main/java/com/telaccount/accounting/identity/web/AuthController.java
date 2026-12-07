@@ -1,0 +1,181 @@
+package com.telaccount.accounting.identity.web;
+
+import com.telaccount.accounting.identity.application.AuthService;
+import com.telaccount.accounting.identity.application.SignupService;
+import com.telaccount.accounting.identity.domain.AppUser;
+import com.telaccount.accounting.identity.domain.UserBranchAccess;
+import com.telaccount.accounting.identity.infrastructure.AppUserRepository;
+import com.telaccount.accounting.identity.infrastructure.UserBranchAccessRepository;
+import com.telaccount.accounting.menu.MenuCatalogue;
+import com.telaccount.accounting.organisation.domain.Branch;
+import com.telaccount.accounting.organisation.domain.Tenant;
+import com.telaccount.accounting.organisation.infrastructure.BranchRepository;
+import com.telaccount.accounting.organisation.infrastructure.CompanyRepository;
+import com.telaccount.accounting.organisation.infrastructure.TenantRepository;
+import com.telaccount.accounting.platform.context.RequestContext;
+import com.telaccount.accounting.platform.logging.LogService;
+import com.telaccount.accounting.platform.web.ApiException;
+import com.telaccount.accounting.settings.SettingService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+@RestController
+@RequestMapping("/api")
+class AuthController {
+    static final String USERNAME = "[A-Za-z0-9._-]{3,60}";
+
+    record Login(@NotBlank String identifier, @NotBlank String password) {
+    }
+
+    record Refresh(@NotBlank String refreshToken) {
+    }
+
+    record SignupRequest(@NotBlank @Size(max = 150) String organisationName, @NotBlank @Size(max = 150) String companyName,
+                         @NotBlank String baseCurrency, Long businessCategoryId,
+                         @NotBlank @Size(max = 150) String fullName, @NotBlank @Email @Size(max = 190) String email,
+                         @NotBlank String password) {
+    }
+
+    record Profile(@NotBlank @Size(max = 150) String fullName, String username) {
+    }
+
+    record Theme(@NotBlank @Pattern(regexp = "light|dark") String theme) {
+    }
+
+    record PasswordChange(@NotBlank String currentPassword, @NotBlank String newPassword) {
+    }
+
+    record BranchOption(Long id, String name, boolean headOffice) {
+    }
+
+    record CompanyOption(Long id, String name, String baseCurrency, boolean allBranches, List<BranchOption> branches) {
+    }
+
+    record Me(String fullName, String email, String username, String theme,
+              boolean systemOwner, boolean impersonating, Long homeTenantId, Long tenantId, String tenantName,
+              Long companyId, Long branchId, List<CompanyOption> companies,
+              Set<String> permissions, List<MenuCatalogue.Section> menu, Map<String, String> settings, int idleMinutes) {
+    }
+
+    private final AuthService auth;
+    private final SignupService signups;
+    private final AppUserRepository users;
+    private final UserBranchAccessRepository access;
+    private final TenantRepository tenants;
+    private final CompanyRepository companies;
+    private final BranchRepository branches;
+    private final MenuCatalogue catalogue;
+    private final SettingService settings;
+    private final LogService logs;
+
+    AuthController(AuthService auth, SignupService signups, AppUserRepository users, UserBranchAccessRepository access,
+                   TenantRepository tenants, CompanyRepository companies, BranchRepository branches,
+                   MenuCatalogue catalogue, SettingService settings, LogService logs) {
+        this.auth = auth;
+        this.signups = signups;
+        this.users = users;
+        this.access = access;
+        this.tenants = tenants;
+        this.companies = companies;
+        this.branches = branches;
+        this.catalogue = catalogue;
+        this.settings = settings;
+        this.logs = logs;
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${app.idle-minutes}")
+    private int idleMinutes;
+
+    @PostMapping("/public/signup")
+    void signup(@Valid @RequestBody SignupRequest r) {
+        signups.signup(new SignupService.Signup(r.organisationName(), r.companyName(), r.baseCurrency(),
+                r.businessCategoryId(), r.fullName(), null, r.email(), r.password(), false));
+    }
+
+    @PostMapping("/public/login")
+    AuthService.Tokens login(@Valid @RequestBody Login body,
+                             @RequestHeader(value = "X-Forwarded-For", required = false) String forwardedFor) {
+        return auth.login(body.identifier(), body.password(), forwardedFor);
+    }
+
+    @PostMapping("/public/refresh")
+    AuthService.Tokens refresh(@Valid @RequestBody Refresh body) {
+        return auth.refresh(body.refreshToken());
+    }
+
+    @PostMapping("/auth/logout")
+    void logout() {
+        auth.logout();
+    }
+
+    @PostMapping("/auth/password")
+    void changePassword(@Valid @RequestBody PasswordChange body) {
+        auth.changeOwnPassword(body.currentPassword(), body.newPassword());
+    }
+
+    @PutMapping("/auth/theme")
+    void theme(@Valid @RequestBody Theme body) {
+        AppUser user = self();
+        user.setTheme(body.theme());
+        users.save(user);
+    }
+
+    @PutMapping("/auth/profile")
+    void profile(@Valid @RequestBody Profile body) {
+        if (RequestContext.get().impersonatorId() != null) {
+            throw ApiException.forbidden("Not available while signed in as another user");
+        }
+        AppUser user = self();
+        String username = body.username() == null || body.username().isBlank() ? null : body.username().trim();
+        if (username != null) {
+            if (!username.matches(USERNAME)) {
+                throw ApiException.bad("A username has 3 to 60 letters, digits, dots, dashes or underscores");
+            }
+            if (users.findByUsername(username).map(u -> !u.getId().equals(user.getId())).orElse(false)) {
+                throw ApiException.bad("That username is taken");
+            }
+        }
+        user.setFullName(body.fullName());
+        user.setUsername(username);
+        users.save(user);
+        logs.audit("UPDATE", "Profile", user.getId(), null,
+                Map.of("fullName", body.fullName(), "username", username == null ? "" : username));
+    }
+
+    /** Everything the screen needs; called after sign-in and after every switch. */
+    @GetMapping("/me")
+    Me me() {
+        RequestContext c = RequestContext.get();
+        AppUser user = self();
+        List<UserBranchAccess> grants = c.owner() ? List.of() : access.findByUserId(c.userId());
+        List<CompanyOption> options = companies.findAllByOrderByName().stream()
+                .filter(company -> c.owner() || grants.stream().anyMatch(g -> g.getCompanyId().equals(company.getId())))
+                .map(company -> {
+                    List<UserBranchAccess> own = grants.stream().filter(g -> g.getCompanyId().equals(company.getId())).toList();
+                    boolean all = c.owner() || own.stream().anyMatch(g -> g.getBranchId() == null);
+                    return new CompanyOption(company.getId(), company.getName(), company.getBaseCurrency(), all,
+                            branches.findByCompanyIdOrderByName(company.getId()).stream().filter(Branch::isActive)
+                                    .filter(b -> all || own.stream().anyMatch(g -> b.getId().equals(g.getBranchId())))
+                                    .map(b -> new BranchOption(b.getId(), b.getName(), b.isHeadOffice())).toList());
+                }).toList();
+        String tenantName = tenants.findById(c.tenantId()).map(Tenant::getName).orElse("");
+        Map<String, String> effective = settings.effective(c.companyId(), c.branchId());
+        return new Me(user.getFullName(), user.getEmail(), user.getUsername(), user.getTheme(),
+                c.owner(), c.impersonatorId() != null, user.getTenantId(), c.tenantId(), tenantName,
+                c.companyId(), c.branchId(), options, c.permissions(),
+                catalogue.visibleTo(catalogue.sections(), c.permissions()),
+                effective, idle(effective));
+    }
+
+    /** The server setting 0 switches idle sign-out off everywhere. */
+    private int idle(Map<String, String> effective) {
+        return idleMinutes == 0 ? 0 : Integer.parseInt(effective.getOrDefault("security.idleMinutes", String.valueOf(idleMinutes)));
+    }
+
+    private AppUser self() {
+        return users.findById(RequestContext.get().userId()).orElseThrow(ApiException::notFound);
+    }
+}
