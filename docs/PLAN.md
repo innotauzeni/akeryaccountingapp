@@ -229,4 +229,5 @@ This is a large product. Phases 1 and 2 are the base everything else depends on,
 - **Added:** system errors and all-organisation audit for the owner, plain-English role editor with per-company roles, bank reconciliation, asset register and depreciation, user guide.
 - **Added:** stock per branch at average cost, adjustments, transfers, purchase orders with approval, goods received and bills from receipts.
 - **Added:** purchase receipts without an order, quotations, sales orders, delivery notes, printable documents.
+- **Added:** two-step branch transfers of stock and money, and the transfer report.
 - **Next:** cost centres, payroll, loans, bureau de change, rentals, investments.

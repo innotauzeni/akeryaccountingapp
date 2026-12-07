@@ -82,5 +82,20 @@ check('delivery cancelled', (await call('POST', `/api/sales/deliveries/${second.
 check('cancel puts stock and cost back', await held() === 6 && (await bal('5100')) === 40 && (await viewed()).order.status === 'PARTIAL');
 check('printable delivery note', (await call('GET', `/api/sales/deliveries/${first.body.id}`)).body.lines[0].quantity === 4);
 
+// a company's own number format
+const sequence = (await call('GET', '/api/numbering?size=100')).body.items.find(s => s.documentType === 'SALES_INVOICE' && !s.branchId);
+const format = startNumber => call('PUT', `/api/numbering/${sequence.id}`, { documentType: 'SALES_INVOICE', branchId: null, pattern: 'IN-{SEQ:9}', resetPeriod: 'NEVER', assignOn: 'SAVE', startNumber });
+const numbered = async () => {
+  const made = await call('POST', '/api/trade/invoices', { partyId: customer, documentDate: '2026-03-10', currencyCode: 'USD', taxInclusive: false, lines: [{ description: 'Service', quantity: 1, unitPrice: 5 }] });
+  return (await call('GET', `/api/trade/invoices/${made.body.id}`)).body.document.number;
+};
+check('own format saved', (await format(100000001)).status === 200);
+const own = [await numbered(), await numbered()];
+check('numbers follow it', own.join() === 'IN-100000001,IN-100000002', own);
+await format(200000000);
+check('first number can be moved forward', await numbered() === 'IN-200000000');
+await format(1);
+check('numbers never go backwards', await numbered() === 'IN-200000001');
+
 console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
 process.exit(failures ? 1 : 0);

@@ -22,7 +22,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
 
-/** Stock on hand, adjustments, and transfers between branches. */
+/** Stock on hand and adjustments. */
 @RestController
 @RequestMapping("/api/stock")
 @Transactional
@@ -68,7 +68,7 @@ class StockController {
 
     /** Branches and stocked products, for the forms. */
     @GetMapping("/options")
-    @PreAuthorize("hasAnyAuthority('INV.STOCK.VIEW','INV.ADJUST.VIEW','INV.TRANSFER.VIEW')")
+    @PreAuthorize("hasAnyAuthority('INV.STOCK.VIEW','INV.ADJUST.VIEW')")
     public Map<String, Object> options() {
         RequestContext c = RequestContext.get();
         return Map.of(
@@ -121,12 +121,6 @@ class StockController {
         return list("ADJUST", params);
     }
 
-    @GetMapping("/transfers")
-    @PreAuthorize("hasAuthority('INV.TRANSFER.VIEW')")
-    public PageResult<Row> transfers(@RequestParam Map<String, String> params) {
-        return list("TRANSFER", params);
-    }
-
     @PostMapping("/adjustments")
     @PreAuthorize("hasAuthority('INV.ADJUST.CREATE')")
     public void adjust(@Valid @RequestBody Request r) {
@@ -156,47 +150,10 @@ class StockController {
         logs.audit("CREATE", "STOCK_ADJUST", id, null, r);
     }
 
-    @PostMapping("/transfers")
-    @PreAuthorize("hasAuthority('INV.TRANSFER.CREATE')")
-    public void transfer(@Valid @RequestBody Request r) {
-        RequestContext c = RequestContext.get();
-        long from = branch();
-        if (r.toBranchId() == null || r.toBranchId() == from
-                || jdbc.sql("select count(*) from branch where id = ? and company_id = ? and tenant_id = ? and not is_deleted")
-                .params(r.toBranchId(), c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
-            throw ApiException.bad("Choose another branch to send the stock to");
-        }
-        String number = number(from, "STOCK_TRANSFER", r.date());
-        long id = insert("TRANSFER", from, number, r, r.toBranchId(), false);
-        var source = new StockService.Source("STOCK_TRANSFER", id, number, r.date());
-        BigDecimal total = BigDecimal.ZERO;
-        for (Line line : r.lines()) {
-            requireStocked(line.productId());
-            if (line.quantity().signum() <= 0) {
-                throw ApiException.bad("Quantities to transfer must be above zero");
-            }
-            BigDecimal value = stock.issue(from, line.productId(), line.quantity(), source);
-            stock.receive(r.toBranchId(), line.productId(), line.quantity(), value, source);
-            total = total.add(value);
-        }
-        // Each branch gets its own journal, meeting in the in-transit account.
-        Long out = journal(from, r.date(), number + " " + r.reason(), number, "STOCK_TRANSFER", "INVENTORY", total);
-        Long in = journal(r.toBranchId(), r.date(), number + " " + r.reason(), number, "INVENTORY", "STOCK_TRANSFER", total);
-        jdbc.sql("update stock_document set base_total = ?, journal_id = ?, to_journal_id = ? where id = ?")
-                .params(Arrays.asList(total, out, in, id)).update();
-        logs.audit("CREATE", "STOCK_TRANSFER", id, null, r);
-    }
-
     @PostMapping("/adjustments/{id}/cancel")
     @PreAuthorize("hasAuthority('INV.ADJUST.REVERSE')")
     public void cancelAdjustment(@PathVariable long id, @Valid @RequestBody OnDate body) {
         cancel("ADJUST", id, body.date());
-    }
-
-    @PostMapping("/transfers/{id}/cancel")
-    @PreAuthorize("hasAuthority('INV.TRANSFER.REVERSE')")
-    public void cancelTransfer(@PathVariable long id, @Valid @RequestBody OnDate body) {
-        cancel("TRANSFER", id, body.date());
     }
 
     private void cancel(String kind, long id, LocalDate date) {

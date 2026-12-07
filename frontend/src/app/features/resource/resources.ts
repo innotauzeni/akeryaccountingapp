@@ -186,13 +186,13 @@ export const RESOURCES: Resource[] = [
     fields: [{ key: 'name', label: 'Fiscal year name', required: true }, { key: 'startDate', label: 'First day', type: 'date', required: true }],
   },
   {
-    key: 'numbering', code: 'SET.NUMBERING', title: 'Document numbering', subtitle: 'Tokens: {BRANCH} {COMPANY} {YYYY} {YY} {MM} {SEQ:5}', url: '/api/numbering',
+    key: 'numbering', code: 'SET.NUMBERING', title: 'Document numbering', subtitle: 'Write your own format. Example: IN-{SEQ:9} starting at 100000001 gives IN-100000001', url: '/api/numbering',
     create: true, edit: true, search: 'Search document or pattern', optionsUrl: LEDGER,
     columns: [col('documentType', 'Document'), col('branch', 'Branch'), col('pattern', 'Pattern'), col('preview', 'Looks like'), col('resetPeriod', 'Restarts'), col('assignOn', 'Numbered on'), col('startNumber', 'Starts at')],
     fields: [
       { key: 'documentType', label: 'Document', type: 'select', options: 'numberedTypes', required: true },
       { key: 'branchId', label: 'Branch (empty = all branches)', type: 'select', options: 'branches' },
-      { key: 'pattern', label: 'Pattern', required: true },
+      { key: 'pattern', label: 'Your format: any text, plus {SEQ:digits} {YYYY} {YY} {MM} {BRANCH} {COMPANY}', required: true },
       { key: 'resetPeriod', label: 'Restarts', type: 'select', options: ['NEVER', 'YEAR', 'MONTH'], required: true, default: 'YEAR' },
       { key: 'assignOn', label: 'Number given on (POST leaves no gaps)', type: 'select', options: ['SAVE', 'POST'], required: true, default: 'SAVE' },
       { key: 'startNumber', label: 'First number', type: 'number', required: true, default: 1 },

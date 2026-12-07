@@ -98,21 +98,46 @@ check('cancel restores stock and cost', await holds(11, 132) && (await bal('5100
 // adjustments and transfers
 const adjust = await call('POST', '/api/stock/adjustments', { date: '2026-03-12', reason: 'Damaged', lines: [{ productId: widget, quantity: -1 }] });
 check('adjustment', adjust.status === 200 && await holds(10, 120), adjust);
-const transfer = await call('POST', '/api/stock/transfers', { date: '2026-03-13', reason: 'Restock', toBranchId: second, lines: [{ productId: widget, quantity: 4 }] });
-check('transfer', transfer.status === 200 && await holds(6, 72), transfer);
+// branch transfers: dispatched by one branch, confirmed by the other
+const all = async code => { branch = null; const v = await bal(code); branch = head; return v; };
+const send = quantity => call('POST', '/api/transfers/stock', { date: '2026-03-13', toBranchId: second, reason: 'Restock', lines: [{ productId: widget, quantity }] });
+const expensed = await all('5200');
+const sent = await send(4);
+check('transfer dispatched', sent.status === 200 && await holds(6, 72), sent);
+check('in transit until received', (await all('1910')) === 48 && (await all('1300')) === 72);
+const arrive = (id, body = {}) => call('POST', `/api/transfers/stock/${id}/receive`, { date: '2026-03-14', ...body });
+check('sender cannot receive it', (await arrive(sent.body.id)).status === 400);
 branch = second;
-check('other branch received it', await holds(4, 48), await onHand());
+check('appears as incoming', (await call('GET', '/api/transfers/stock?direction=in')).body.total === 1 && (await call('GET', '/api/transfers/stock?direction=out')).body.total === 0);
+const detail = (await call('GET', `/api/transfers/stock/${sent.body.id}`)).body;
+const short = await arrive(sent.body.id, { lines: [{ lineId: detail.lines[0].id, quantity: 3 }] });
+check('received short', short.status === 200 && await holds(3, 36), short);
+check('cannot receive twice', (await arrive(sent.body.id)).status === 400);
 branch = head;
-branch = null;
-check('transfer clears across all branches', (await bal('1910')) === 0 && (await bal('1300')) === 120);
-branch = head;
+check('clearing is empty and the shortage expensed', (await all('1910')) === 0 && (await all('1300')) === 108 && (await all('5200')) === expensed + 12, [await all('1910'), await all('1300'), await all('5200'), expensed]);
+const after = (await call('GET', `/api/transfers/stock/${sent.body.id}`)).body;
+check('ledger entries shown', after.entries.length === 5 && after.entries.reduce((n, e) => n + e.debit - e.credit, 0) === 0, after.entries);
+check('received transfer cannot be cancelled', (await call('POST', `/api/transfers/stock/${sent.body.id}/cancel`, { date: '2026-03-15' })).status === 400);
+const back = await send(2);
+check('transfer cancelled before arrival', (await call('POST', `/api/transfers/stock/${back.body.id}/cancel`, { date: '2026-03-15' })).status === 200 && await holds(6, 72) && (await all('1910')) === 0, await onHand());
 const history = (await call('GET', `/api/stock/${widget}/movements`)).body;
 check('movement history', history[0].balance === 6, history[0]);
-const id = (await call('GET', '/api/stock/transfers')).body.items[0].id;
-check('transfer cancels', (await call('POST', `/api/stock/transfers/${id}/cancel`, { date: '2026-03-14' })).status === 200 && await holds(10, 120), await onHand());
-branch = null;
-check('stock ledger agrees with the general ledger', (await bal('1300')) === 120);
+
+// money between branches
+const accounts = (await call('GET', '/api/transfers/money/options')).body.accounts;
+const bank = accounts.find(x => x.name.startsWith('1110 ')).id, cash = accounts.find(x => x.name.startsWith('1100 ')).id;
+const money = await call('POST', '/api/transfers/money', { date: '2026-03-13', toBranchId: second, reason: 'Float', accountId: bank, currencyCode: 'USD', amount: 50 });
+check('money sent', money.status === 200 && (await all('1900')) === 50, money);
+branch = second;
+const got = await call('POST', `/api/transfers/money/${money.body.id}/receive`, { date: '2026-03-14', accountId: cash });
 branch = head;
+check('money received', got.status === 200 && (await all('1900')) === 0 && (await all('1100')) === 50, got);
+
+// internal transfer between our own accounts, and the report
+const internal = await call('POST', '/api/cash/transfer', { documentDate: '2026-03-14', accountId: bank, toAccountId: cash, currencyCode: 'USD', description: 'Petty cash', amount: 10, lines: [] });
+const report = (await call('GET', '/api/reports/transfers?from=2026-01-01&to=2026-12-31')).body;
+check('report covers all three kinds', internal.status === 200 && new Set(report.rows.map(r => r.type)).size === 3 && report.inTransit === 0, internal.status === 200 ? report : internal);
+check('report names the journals', report.rows.every(r => r.journals), report.rows);
 
 // approval of orders
 const ruled = await call('POST', '/api/approval-rules', { name: 'Big orders', documentType: 'PURCHASE_ORDER', priority: 100, scope: 'COMPANY', minAmount: 50, active: true, defaultRule: false,

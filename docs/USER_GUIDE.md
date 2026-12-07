@@ -70,7 +70,11 @@ Amounts are in the company's base currency. Statement files cannot be imported y
 - Close a period (Fiscal Periods) to stop postings into it.
 - An exchange rate is one unit of the foreign currency in your base currency.
 - **Posting Accounts** decide where invoices, payments and opening balances post.
-- Settings > Document Numbering: patterns such as `INV/{BRANCH}/{YYYY}/{SEQ:5}`. *Numbered on POST* leaves no gaps.
+- Settings > Document Numbering: write your own format for each document (needs the *Document Numbering* permission). The ones already there are only starting points. *Numbered on POST* leaves no gaps.
+  - Any text, plus `{SEQ:9}` (the running number, at least 9 digits), `{YYYY}` or `{YY}`, `{MM}`, `{BRANCH}`, `{COMPANY}`.
+  - Example, for `IN-100000001`, `IN-100000002`: edit *Sales invoice*, format `IN-{SEQ:9}`, restarts **NEVER**, first number `100000001`.
+  - Raising the first number moves the sequence forward. It never goes back, and documents already numbered keep their numbers.
+  - A sequence that restarts each year or month must show the year (and month). Leave *Branch* empty to share one sequence across branches.
 
 ## 6. Customers and sales
 
@@ -226,7 +230,7 @@ Posting an invoice takes stocked products out at their average cost and posts th
 - Stock cannot go below zero. An invoice for more than the branch holds is refused.
 - Cost is the weighted average at the moment of posting, so a back-dated document uses today's average.
 - A receipt or bill cannot be cancelled once its stock has been sold; use a debit note or an adjustment.
-- **Transfers** move stock between branches at cost. For one branch the clearing account shows its side; across all branches it comes to zero.
+- **Transfers** between branches are covered in section 23.
 - **Stock on Hand** lists quantity, average cost and value, with each product's movement history.
 
 ## 21. Quotations, sales orders and delivery notes
@@ -246,3 +250,28 @@ All under **Sales**, with a branch selected.
 ## 22. Printing documents
 
 Quotations, sales orders and purchase orders have a **Print** button when opened. Delivery notes and purchase receipts have a printer icon on each row. In the print window choose *Save as PDF* for a file to email. The heading, logo and footer come from **General Settings > Printing**.
+
+## 23. Transfers
+
+| Transfer | Where | Steps |
+|---|---|---|
+| Stock between branches | Product > Stock Transfers | Send, then the other branch receives |
+| Money between branches | Accounting > Branch Money Transfers | Send, then the other branch receives |
+| Internal: between your own bank and cash accounts | Accounting > Bank Transfers | One step |
+
+**Sending (outgoing).** Choose your branch at the top, **New transfer**, pick the other branch and what to send. It leaves your branch at once and shows as *In transit*.
+
+**Receiving (incoming).** Switch to the receiving branch, open the **Incoming** tab and press **Receive**. For stock, enter what actually arrived; anything short is written off. For money, choose the account it arrived in. Roles need the *Receive* permission.
+
+**Cancelling.** While in transit the sender can cancel, or the receiver refuse; it goes back to the sender. Once received it cannot be cancelled: send it back with a new transfer.
+
+**What is posted**
+
+| Moment | Sending branch | Receiving branch |
+|---|---|---|
+| Send | Debit inter-branch clearing, credit stock or bank | |
+| Receive | | Debit stock or bank (and stock adjustments for any shortage), credit clearing |
+
+Across all branches the clearing accounts show only what is still in transit. The accounts are set under Accounting > Posting Accounts. Money received uses the exchange rate it was sent at.
+
+**Reports & Analytics > Transfer Report** lists all three kinds for a period, with value moved, value still in transit and journal numbers, and can be printed or downloaded. The eye button shows each ledger entry.

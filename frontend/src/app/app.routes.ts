@@ -157,14 +157,26 @@ export const routes: Routes = [
       {
         path: 'inventory/adjustments',
         canActivate: [permitted],
-        data: { permission: 'INV.ADJUST.VIEW', kind: 'adjustments' },
+        data: { permission: 'INV.ADJUST.VIEW' },
         loadComponent: () => import('./features/inventory/stock-documents').then(m => m.StockDocuments),
       },
       {
         path: 'inventory/transfers',
         canActivate: [permitted],
-        data: { permission: 'INV.TRANSFER.VIEW', kind: 'transfers' },
-        loadComponent: () => import('./features/inventory/stock-documents').then(m => m.StockDocuments),
+        data: { permission: 'INV.TRANSFER.VIEW', type: 'stock' },
+        loadComponent: () => import('./features/inventory/transfers').then(m => m.Transfers),
+      },
+      {
+        path: 'cash/branch-transfers',
+        canActivate: [permitted],
+        data: { permission: 'CSH.BRANCH.VIEW', type: 'money' },
+        loadComponent: () => import('./features/inventory/transfers').then(m => m.Transfers),
+      },
+      {
+        path: 'reports/transfers',
+        canActivate: [permitted],
+        data: { permission: 'RPT.TRANSFER.VIEW' },
+        loadComponent: () => import('./features/inventory/transfer-report').then(m => m.TransferReport),
       },
       {
         path: 'purchasing/orders',

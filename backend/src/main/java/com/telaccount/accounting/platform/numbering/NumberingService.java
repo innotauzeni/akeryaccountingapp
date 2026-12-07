@@ -50,12 +50,13 @@ public class NumberingService {
             case "MONTH" -> "%d-%02d".formatted(date.getYear(), date.getMonthValue());
             default -> "ALL";
         };
+        // Raising the first number moves the sequence forward; it never goes back, so numbers are not reused.
         // A pattern that shows the branch counts per branch; otherwise all branches share one counter.
         long counterBranch = s.getPattern().contains("{BRANCH}") ? branchId : 0;
         jdbc.sql("""
                 insert into number_counter (sequence_id, branch_id, period_key, current_value) values (?, ?, ?, last_insert_id(?))
-                on duplicate key update current_value = last_insert_id(current_value + 1)""")
-                .params(s.getId(), counterBranch, period, s.getStartNumber()).update();
+                on duplicate key update current_value = last_insert_id(greatest(current_value + 1, ?))""")
+                .params(s.getId(), counterBranch, period, s.getStartNumber(), s.getStartNumber()).update();
         long value = jdbc.sql("select last_insert_id()").query(Long.class).single();
         return format(s.getPattern(), code("branch", branchId), code("company", s.getCompanyId()), date, value);
     }

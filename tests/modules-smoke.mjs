@@ -48,7 +48,7 @@ const me = (await call('GET', '/api/me')).body;
 company = me.companyId;
 branch = me.companies[0].branches[0].id;
 const items = me.menu.flatMap(s => s.modules.flatMap(m => m.items));
-check('menu has product and cashbook screens in folders', items.some(i => i.code === 'PRD.PRODUCT') && items.filter(i => i.group === 'Cashbook Management').length === 4, items);
+check('menu has product and cashbook screens in folders', items.some(i => i.code === 'PRD.PRODUCT') && items.filter(i => i.group === 'Cashbook Management').length === 5, items);
 await call('POST', '/api/accounts/standard');
 await call('POST', '/api/periods', { name: 'FY2026', startDate: '2026-01-01' });
 await call('POST', '/api/tax-codes', { code: 'STD', name: 'Standard', rate: 15, active: true });
