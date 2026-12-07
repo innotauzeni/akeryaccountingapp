@@ -302,3 +302,92 @@ A cost centre is a department, project or activity you want a separate profit an
 - *Balance* is in the account's own currency; *Balance (base)* is what the ledger carries it at. If other-currency amounts were posted to the same ledger account, only the base figure includes them.
 - The ledger account and currency cannot be changed. To replace an account, make it inactive and add another. Reconcile it first: inactive accounts are not offered.
 - Invoices print the marked accounts in the invoice's currency (all marked ones if none matches), instead of the bank details text in General Settings.
+
+## 26. Company loans
+
+**Accounting > Company Loans**, with a branch selected. For money your business itself borrows, and simple loans such as to staff. To run a lending business use Loan Management (section 27).
+
+1. **New loan**: lender or borrower, amount, yearly interest, number of monthly repayments and dates. **Work out repayments** shows the payment and total interest before saving.
+   - *Reducing balance*: equal payments, interest on what is still owed. *Flat*: interest on the original amount every month.
+2. Open it and press **Receive money** (or **Pay out**) and choose the bank account. For a loan that already existed, tick that box instead: enter the loan with the amount still owed and the repayments left, and no money moves.
+3. **Record repayment** pays the next instalment. Change the interest if the lender charged something else.
+4. **Pay off in full** settles the rest at once; enter whatever interest was agreed.
+
+**Posted:** borrowing debits the bank and credits *Loans you owe*; each repayment reduces it and charges interest expense. Lending is the mirror image, with interest income. The accounts are under Posting Accounts.
+
+- Repayments are monthly, and a whole instalment at a time. There are no penalties or part payments.
+- Interest is recorded when paid, not accrued month by month.
+- In a foreign currency, the difference between the starting rate and the rate on each repayment posts as an exchange gain or loss.
+- To correct a mistake, **Reverse last repayment**; a loan with no repayments can be cancelled.
+
+## 27. Loan management
+
+For lending to clients. Choose a branch first.
+
+### Set up (once)
+1. **Loan Management > Loan Products > Add**: currency, smallest and largest loan, processing fee, interest, repayment frequency and penalty. These are the defaults on new applications.
+2. **Working Days & Holidays**: say whether weekends are working days and add public holidays.
+3. Check the accounts under Accounting > Posting Accounts (portfolio, interest, fees, penalties), and register your bank accounts.
+
+### Client onboarding
+**New loan client** records identity. Then upload KYC documents (PDF, JPG or PNG, up to 5 MB), add guarantors and collateral, and **Approve client**. Only approved clients can borrow, and a national ID is needed to approve. Changing the name or ID sends the client back to *Pending*. Loan clients are separate from trade customers.
+
+### Application to payout
+1. **Applications > New application**: choose the client and product, enter the amount, adjust terms if needed. The schedule appears as you type.
+2. **Approve** or **Reject**. If an approval matrix rule for *Loan application* covers the amount, **Submit for approval** instead.
+3. **Disburse**: choose the bank account and date. The processing fee is taken from the money paid out.
+
+### Interest, due dates and penalties
+- *Flat*: interest on the original amount for the whole term, shared evenly. *Reducing balance*: equal payments with interest on what is still owed.
+- A due date on a non-working day or holiday moves to the next working day.
+- Penalties start on the first working day after the grace days, and are charged once, every working day, weekly or monthly, on the base you chose.
+
+### Repayments
+**Record repayment** settles the oldest instalment first: penalty, then interest, then principal. Part payments and payments ahead are accepted, up to what is owed. Enter repayments in date order. Each gets a printable receipt.
+**Settle early** takes the principal, interest already due and penalties, and forgives interest not yet due.
+**Reverse latest repayment** restores the schedule exactly. A payout with no repayments can be cancelled.
+
+### Portfolio & arrears
+Running loans with principal owed, arrears by age and **PAR 30** (share of principal on loans over 30 days late), per currency.
+
+### Not covered
+Interest and penalties are recorded as income when received, not accrued. There is no penalty waiver, rescheduling, top-up or write-off, no credit scoring, and no SMS or email reminders.
+
+## 28. Bureau de change
+
+Dealing in foreign currency against your base currency. Choose a branch first.
+
+### Set up (once per branch)
+1. Under **Bank Accounts**, register a *Cash* account for each currency you will hold, including your base currency.
+2. **Bureau de Change > Tills & Cash-up > Add till** for each. A foreign till must start empty.
+3. **Move float** to put money in. For foreign money, enter what each unit cost.
+4. **Rate Board**: optionally set the amount from which customer name and ID are required.
+
+### Each day
+1. **Rate Board**: set today's buying and selling rate for each currency, quoted either way round (for example ZAR 18.50 to USD 1). Dealing is refused on yesterday's rate, and rates that would lose money are refused.
+2. **Dealing Desk**: choose *We buy* or *We sell*, the currency and amount, any commission and the customer details. The screen shows what to pay or collect. Print the receipt.
+3. A mistake can be **reversed** the same day, unless the money bought has already been sold.
+4. **Cash-up**: count each till and record it. Shortages and surpluses post to *Till differences*.
+
+**Dealing Report** shows amounts bought and sold, exchange profit, commission, and the foreign money held with its cost and value at today's buying rate.
+
+- Foreign money is held at weighted average cost, so profit on a sale is what the customer paid less what that money cost.
+- Deals are against the base currency only, dated today. Cashiers cannot override the board rate.
+- The system does not file regulatory returns or screen customers against sanctions lists. Confirm your licence's record-keeping rules.
+
+## 29. Rentals
+
+Tenants are your **customers**: add them there first. Choose a branch.
+
+1. **Rental Management > Properties & Units**: add each property and its units with their asking rent.
+2. **Let it** on a vacant unit (or **Leases > New lease**): tenant, dates, rent, whether billed monthly, quarterly or yearly, yearly increase, deposit and tax.
+3. Open the lease to **Receive** the deposit. Later you can **Refund** it, or **Keep** part for damage or arrears.
+4. **Rent Billing**: lists every rent period that has started and has no invoice. Tick and **Create invoices**.
+5. Take rent through **Receipts** as for any invoice. Fiscalise the invoices if required.
+6. **Rent Roll** shows rent per month, deposits held and who owes what.
+
+- A deposit is a liability until refunded; the part you keep becomes rental income. Keeping it does not settle an invoice: to apply a deposit to unpaid rent, refund it and record the receipt.
+- Rent rises by the percentage on each anniversary of the start date.
+- A period is billed whole: there is no part-month charge when a lease starts or ends mid-period. Enter a one-off invoice if you need one.
+- Cancel or delete a rent invoice and its period can be billed again.
+- Billing is run by you; it does not happen automatically.

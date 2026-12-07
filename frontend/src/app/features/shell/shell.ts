@@ -185,7 +185,7 @@ export class Shell {
     const path = listOf(this.url());
     for (const section of this.session.me()?.menu ?? []) {
       for (const module of section.modules) {
-        const item = module.items.find(i => i.route === path);
+        const item = module.items.find(i => i.route === path) ?? module.items.find(i => path.startsWith(i.route + '/'));
         if (item) return { module: module.name, page: item.name };
       }
     }
@@ -252,7 +252,7 @@ export class Shell {
   private reveal(url: string): void {
     const path = listOf(url);
     for (const module of (this.session.me()?.menu ?? []).flatMap(s => s.modules)) {
-      const item = module.items.find(i => i.route === path);
+      const item = module.items.find(i => i.route === path) ?? module.items.find(i => path.startsWith(i.route + '/'));
       if (item) {
         const next = new Set(this.open()).add(module.code);
         if (item.group) next.add(`${module.code}/${item.group}`);

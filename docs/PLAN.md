@@ -232,4 +232,8 @@ This is a large product. Phases 1 and 2 are the base everything else depends on,
 - **Added:** two-step branch transfers of stock and money, and the transfer report.
 - **Added:** cost centres on journals, invoices, bills and cash, with a profit and loss report per centre.
 - **Added:** bank account register.
-- **Next:** payroll, loans, bureau de change, rentals, investments.
+- **Added:** loans borrowed and lent with repayment schedules.
+- **Added:** loan management: client onboarding, products, applications, disbursement, repayments, penalties, portfolio and arrears.
+- **Added:** bureau de change.
+- **Added:** rentals.
+- **Next:** payroll (needs current ZIMRA and NSSA tables), investments.

@@ -1,0 +1,629 @@
+package com.telaccount.accounting.lending;
+
+import com.telaccount.accounting.banking.BankAccounts;
+import com.telaccount.accounting.ledger.application.JournalService;
+import com.telaccount.accounting.ledger.application.JournalService.SystemLine;
+import com.telaccount.accounting.platform.approval.ApprovalDecided;
+import com.telaccount.accounting.platform.approval.ApprovalRule;
+import com.telaccount.accounting.platform.approval.ApprovalService;
+import com.telaccount.accounting.platform.context.RequestContext;
+import com.telaccount.accounting.platform.logging.LogService;
+import com.telaccount.accounting.platform.numbering.NumberingService;
+import com.telaccount.accounting.platform.query.Listing;
+import com.telaccount.accounting.platform.web.ApiException;
+import com.telaccount.accounting.platform.web.PageResult;
+import com.telaccount.accounting.trade.application.PostingService;
+import jakarta.persistence.EntityManager;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/**
+ * Applications, disbursements and repayments. A repayment settles the oldest instalment first: penalty, then interest,
+ * then principal. Interest and penalties are recorded as income when received.
+ */
+@RestController
+@RequestMapping("/api/lending")
+@Transactional
+public class LoanAccountController {
+    private static final String TYPE = "LOAN_APPLICATION";
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+
+    record ApplicationRequest(@NotNull Long clientId, @NotNull Long productId,
+                              @NotNull @Positive @Digits(integer = 12, fraction = 4) BigDecimal amount,
+                              @NotBlank String currencyCode, @Size(max = 250) String purpose, @Size(max = 500) String notes,
+                              @NotNull LocalDate firstDueDate, @NotNull @Valid Terms terms) {
+    }
+
+    record Application(long id, long branchId, String number, long clientId, String client, long productId, String product,
+                       String currencyCode, BigDecimal amount, String purpose, String notes, String feeType, BigDecimal feeValue,
+                       BigDecimal feeAmount, BigDecimal interestRate, String rateFrequency, String method, String repaymentFrequency,
+                       int instalments, String firstDueDate, String penaltyType, BigDecimal penaltyRate, String penaltyBase,
+                       String penaltyFrequency, int graceDays, String status, String decisionNote, String disbursedDate,
+                       Long portfolioAccountId, BigDecimal exchangeRate, BigDecimal baseOutstanding, Long journalId) {
+        Terms terms() {
+            return new Terms(feeType, feeValue, interestRate, rateFrequency, method, repaymentFrequency, instalments, penaltyType,
+                    penaltyRate, penaltyBase, penaltyFrequency, graceDays);
+        }
+    }
+
+    record Row(long id, int no, LocalDate due, BigDecimal principal, BigDecimal interest, BigDecimal principalPaid,
+               BigDecimal interestPaid, BigDecimal interestWaived, BigDecimal penaltyCharged, BigDecimal penaltyPaid, int penaltyPeriods) {
+        BigDecimal principalDue() {
+            return principal.subtract(principalPaid);
+        }
+
+        BigDecimal interestDue() {
+            return interest.subtract(interestPaid).subtract(interestWaived);
+        }
+
+        BigDecimal penaltyDue() {
+            return penaltyCharged.subtract(penaltyPaid);
+        }
+    }
+
+    /** What is owed on a date, including penalties that have built up since the last repayment. */
+    record Position(BigDecimal principal, BigDecimal interest, BigDecimal penalty, BigDecimal arrears, int daysInArrears,
+                    BigDecimal settlement, String nextDue) {
+    }
+
+    record Disburse(@NotNull Long accountId, @NotNull LocalDate date, @Positive BigDecimal exchangeRate) {
+    }
+
+    record Repay(@NotNull Long accountId, @NotNull LocalDate date, @NotNull @Positive BigDecimal amount,
+                 @Positive BigDecimal exchangeRate, @Size(max = 60) String reference, Boolean settle) {
+    }
+
+    record Note(@Size(max = 250) String note) {
+    }
+
+    record OnDate(@NotNull LocalDate date) {
+    }
+
+    record Receipt(long id, long applicationId, String receipt, String date, String number, String client, String currencyCode,
+                   BigDecimal amount, BigDecimal principal, BigDecimal interest, BigDecimal penalty, String reference, String status) {
+    }
+
+    record PortfolioRow(long id, String number, String client, String product, String currencyCode, BigDecimal amount,
+                        String disbursed, BigDecimal principal, BigDecimal interest, BigDecimal penalty, BigDecimal arrears,
+                        int daysInArrears, String nextDue) {
+    }
+
+    private final JdbcClient jdbc;
+    private final JournalService journals;
+    private final PostingService posting;
+    private final NumberingService numbering;
+    private final ApprovalService approvals;
+    private final BankAccounts banks;
+    private final Lending lending;
+    private final LogService logs;
+    private final EntityManager entities;
+    private final ObjectMapper json;
+
+    LoanAccountController(JdbcClient jdbc, JournalService journals, PostingService posting, NumberingService numbering,
+                          ApprovalService approvals, BankAccounts banks, Lending lending, LogService logs, EntityManager entities,
+                          ObjectMapper json) {
+        this.jdbc = jdbc;
+        this.journals = journals;
+        this.posting = posting;
+        this.numbering = numbering;
+        this.approvals = approvals;
+        this.banks = banks;
+        this.lending = lending;
+        this.logs = logs;
+        this.entities = entities;
+        this.json = json;
+    }
+
+    @GetMapping("/options")
+    @PreAuthorize("hasAnyAuthority('LON.APPLICATION.VIEW','LON.DISBURSE.VIEW','LON.REPAYMENT.VIEW','LON.CLIENT.VIEW')")
+    public Map<String, Object> options() {
+        return Map.of("baseCurrency", lending.baseCurrency(),
+                "currencies", jdbc.sql("select code id, code name from currency where active order by code").query().listOfRows(),
+                "accounts", banks.moneyAccounts());
+    }
+
+    // ---- applications
+
+    @PostMapping("/applications/preview")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.VIEW')")
+    public Map<String, Object> preview(@Valid @RequestBody ApplicationRequest r) {
+        return Map.of("fee", fee(r), "schedule", schedule(r));
+    }
+
+    @GetMapping("/applications")
+    @PreAuthorize("hasAnyAuthority('LON.APPLICATION.VIEW','LON.DISBURSE.VIEW','LON.REPAYMENT.VIEW')")
+    public PageResult<Application> list(@RequestParam Map<String, String> params) {
+        List<String> statuses = List.of(params.getOrDefault("f_status", "").split(","));
+        List<Application> rows = applications(null).stream()
+                .filter(a -> statuses.getFirst().isBlank() || statuses.contains(a.status())).toList();
+        return Listing.inMemory(rows, params, a -> a.number() + " " + a.client() + " " + a.product());
+    }
+
+    @GetMapping("/applications/{id}")
+    @PreAuthorize("hasAnyAuthority('LON.APPLICATION.VIEW','LON.DISBURSE.VIEW','LON.REPAYMENT.VIEW')")
+    public Map<String, Object> one(@PathVariable long id) {
+        Application a = find(id);
+        List<Row> rows = rows(id);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("application", a);
+        view.put("schedule", rows);
+        view.put("position", a.status().equals("DISBURSED") ? position(a, rows, LocalDate.now(), lending.calendar()) : null);
+        view.put("repayments", receipts(id));
+        view.put("needsApproval", a.status().equals("PENDING") && rule(a).isPresent());
+        return view;
+    }
+
+    @PostMapping("/applications")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.CREATE')")
+    public Map<String, Long> create(@Valid @RequestBody ApplicationRequest r) {
+        RequestContext c = RequestContext.get();
+        long branch = Lending.branch();
+        check(r);
+        String number = numbering.next(numbering.sequence(c.companyId(), branch, TYPE), branch, LocalDate.now());
+        var key = new GeneratedKeyHolder();
+        jdbc.sql("""
+                        insert into loan_application (tenant_id, company_id, branch_id, number, client_id, product_id, currency_code, amount,
+                          fee_type, fee_value, fee_amount, interest_rate, rate_frequency, method, repayment_frequency, instalments,
+                          first_due_date, penalty_type, penalty_rate, penalty_base, penalty_frequency, grace_days, status, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, 0, 'FIXED', 0, 0, 0, 'PER_ANNUM', 'FLAT', 'MONTHLY', 1, ?, 'PERCENT', 0,
+                          'OVERDUE_PRINCIPAL', 'ONCE', 0, 'PENDING', ?, utc_timestamp(6))""")
+                .params(c.tenantId(), c.companyId(), branch, number, r.clientId(), r.productId(), r.currencyCode(), r.firstDueDate(), c.actor())
+                .update(key);
+        long id = key.getKey().longValue();
+        fill(id, r);
+        logs.audit("CREATE", TYPE, id, null, r);
+        return Map.of("id", id);
+    }
+
+    @PutMapping("/applications/{id}")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.EDIT')")
+    public void update(@PathVariable long id, @Valid @RequestBody ApplicationRequest r) {
+        require(lock(id), "PENDING", "REJECTED");
+        check(r);
+        fill(id, r);
+        status(id, "PENDING", null);
+        logs.audit("UPDATE", TYPE, id, null, r);
+    }
+
+    @DeleteMapping("/applications/{id}")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.DELETE')")
+    public void delete(@PathVariable long id) {
+        require(lock(id), "PENDING", "REJECTED");
+        // A cancelled disbursement leaves history that must stay.
+        if (jdbc.sql("select journal_id is not null from loan_application where id = ?").param(id).query(Boolean.class).single()) {
+            throw ApiException.bad("This application has ledger history: reject it instead");
+        }
+        jdbc.sql("delete from loan_schedule where application_id = ?").param(id).update();
+        jdbc.sql("delete from loan_application where id = ?").param(id).update();
+        logs.audit("DELETE", TYPE, id, null, null);
+    }
+
+    @PostMapping("/applications/{id}/submit")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.SUBMIT')")
+    public void submit(@PathVariable long id) {
+        Application a = lock(id);
+        require(a, "PENDING", "REJECTED");
+        ApprovalRule rule = rule(a).orElseThrow(() -> ApiException.bad("No approval rule applies, so approve it directly"));
+        approvals.submit(rule, id, a.branchId(), a.number() + " - " + a.client(), base(a.amount(), rate(a.currencyCode(), null, LocalDate.now())));
+        status(id, "SUBMITTED", null);
+        logs.audit("SUBMIT", TYPE, id, null, null);
+    }
+
+    /** Approve or reject directly, where no approval rule asks for more. */
+    @PostMapping("/applications/{id}/{decision:approve|reject}")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.APPROVE')")
+    public void decide(@PathVariable long id, @PathVariable String decision, @Valid @RequestBody Note body) {
+        Application a = lock(id);
+        require(a, "PENDING");
+        if (rule(a).isPresent()) {
+            throw ApiException.bad("This amount goes through the approval matrix: submit it");
+        }
+        status(id, decision.equals("approve") ? "APPROVED" : "REJECTED", body.note());
+        logs.audit(decision.toUpperCase(Locale.ROOT), TYPE, id, null, body);
+    }
+
+    @EventListener
+    public void decided(ApprovalDecided event) {
+        if (event.documentType().equals(TYPE)) {
+            jdbc.sql("update loan_application set status = ? where id = ? and tenant_id = ?")
+                    .params(event.approved() ? "APPROVED" : "REJECTED", event.documentId(), RequestContext.get().tenantId()).update();
+        }
+    }
+
+    // ---- disbursement
+
+    @PostMapping("/applications/{id}/disburse")
+    @PreAuthorize("hasAuthority('LON.DISBURSE.POST')")
+    public void disburse(@PathVariable long id, @Valid @RequestBody Disburse d) {
+        Application a = lock(id);
+        require(a, "APPROVED");
+        requireApprovedClient(a.clientId());
+        long bank = money(d.accountId());
+        if (d.date().isAfter(LocalDate.parse(a.firstDueDate()))) {
+            throw ApiException.bad("The money cannot be paid out after the first repayment date. Move that date first");
+        }
+        long portfolio = posting.account("LENDING_PORTFOLIO");
+        BigDecimal rate = rate(a.currencyCode(), d.exchangeRate(), d.date());
+        BigDecimal principal = base(a.amount(), rate), fee = base(a.feeAmount(), rate);
+        String text = a.number() + " " + a.client();
+        List<SystemLine> lines = new ArrayList<>();
+        lines.add(line(portfolio, text, true, a.amount(), principal));
+        lines.add(line(bank, text, false, a.amount().subtract(a.feeAmount()), principal.subtract(fee)));
+        if (a.feeAmount().signum() > 0) {
+            lines.add(line(posting.account("LENDING_FEES"), text, false, a.feeAmount(), fee));
+        }
+        Long journal = journals.postSystem("LOAN", a.branchId(), d.date(), a.currencyCode(), rate, text, a.number(), lines).getId();
+        entities.flush();
+        jdbc.sql("""
+                        update loan_application set status = 'DISBURSED', disbursed_date = ?, account_id = ?, portfolio_account_id = ?,
+                          exchange_rate = ?, base_outstanding = ?, journal_id = ? where id = ?""")
+                .params(d.date(), bank, portfolio, rate, principal, journal, id).update();
+        logs.audit("DISBURSE", TYPE, id, null, d);
+    }
+
+    @PostMapping("/applications/{id}/cancel-disbursement")
+    @PreAuthorize("hasAuthority('LON.DISBURSE.REVERSE')")
+    public void cancelDisbursement(@PathVariable long id, @Valid @RequestBody OnDate body) {
+        Application a = lock(id);
+        require(a, "DISBURSED");
+        if (jdbc.sql("select count(*) from loan_repayment where application_id = ? and status = 'POSTED'").param(id).query(Long.class).single() > 0) {
+            throw ApiException.bad("Reverse its repayments first");
+        }
+        journals.reverseSystem(a.journalId(), body.date());
+        jdbc.sql("update loan_application set status = 'APPROVED', disbursed_date = null, base_outstanding = 0 where id = ?").param(id).update();
+        logs.audit("REVERSE", TYPE, id, null, null);
+    }
+
+    // ---- repayments
+
+    @PostMapping("/applications/{id}/repayments")
+    @PreAuthorize("hasAuthority('LON.REPAYMENT.CREATE')")
+    public Map<String, String> repay(@PathVariable long id, @Valid @RequestBody Repay r) {
+        Application a = lock(id);
+        require(a, "DISBURSED");
+        long bank = money(r.accountId());
+        LocalDate last = jdbc.sql("select max(paid_date) from loan_repayment where application_id = ? and status = 'POSTED'")
+                .param(id).query((rs, i) -> rs.getObject(1, LocalDate.class)).list().stream().filter(Objects::nonNull).findFirst().orElse(null);
+        // Penalties are worked out in date order, so repayments must be too.
+        if (r.date().isBefore(last != null ? last : LocalDate.parse(a.disbursedDate())) || r.date().isAfter(LocalDate.now())) {
+            throw ApiException.bad("The date cannot be in the future or before " + (last != null ? "the last repayment" : "the money was paid out"));
+        }
+        List<Row> before = rows(id);
+        boolean settle = Boolean.TRUE.equals(r.settle());
+        List<Row> rows = accrue(a, before, r.date(), lending.calendar());
+        Position position = position(a, before, r.date(), lending.calendar());
+        BigDecimal owed = settle ? position.settlement() : position.principal().add(position.interest()).add(position.penalty());
+        if (r.amount().compareTo(owed) > 0) {
+            throw ApiException.bad("Only " + owed.setScale(2, RoundingMode.HALF_UP) + " is owed");
+        }
+        if (settle && r.amount().compareTo(owed) != 0) {
+            throw ApiException.bad("To settle early, pay exactly " + owed.setScale(2, RoundingMode.HALF_UP));
+        }
+        BigDecimal left = r.amount(), principal = ZERO, interest = ZERO, penalty = ZERO;
+        for (Row row : rows) {
+            // Settling early forgives interest on instalments that have not yet fallen due.
+            BigDecimal waived = settle && row.due().isAfter(r.date()) ? row.interestDue() : ZERO;
+            BigDecimal pen = left.min(row.penaltyDue());
+            left = left.subtract(pen);
+            BigDecimal inter = left.min(row.interestDue().subtract(waived));
+            left = left.subtract(inter);
+            BigDecimal princ = left.min(row.principalDue());
+            left = left.subtract(princ);
+            jdbc.sql("""
+                            update loan_schedule set penalty_charged = ?, penalty_periods = ?, penalty_paid = penalty_paid + ?,
+                              interest_paid = interest_paid + ?, interest_waived = interest_waived + ?, principal_paid = principal_paid + ?
+                            where id = ?""")
+                    .params(row.penaltyCharged(), row.penaltyPeriods(), pen, inter, waived, princ, row.id()).update();
+            penalty = penalty.add(pen);
+            interest = interest.add(inter);
+            principal = principal.add(princ);
+        }
+        boolean cleared = rows(id).stream().allMatch(x -> x.principalDue().add(x.interestDue()).add(x.penaltyDue()).signum() == 0);
+        BigDecimal rate = rate(a.currencyCode(), r.exchangeRate(), r.date());
+        boolean allPrincipal = principal.compareTo(position.principal()) == 0;
+        BigDecimal carried = allPrincipal ? a.baseOutstanding() : base(principal, a.exchangeRate()).min(a.baseOutstanding());
+        BigDecimal cash = base(r.amount(), rate), interestBase = base(interest, rate), penaltyBase = base(penalty, rate);
+        String number = numbering.next(numbering.sequence(RequestContext.get().companyId(), a.branchId(), "LOAN_RECEIPT"), a.branchId(), r.date());
+        String text = number + " " + a.number() + " " + a.client();
+        List<SystemLine> lines = new ArrayList<>();
+        lines.add(line(bank, text, true, r.amount(), cash));
+        if (principal.signum() > 0 || carried.signum() > 0) {
+            lines.add(line(a.portfolioAccountId(), text, false, principal, carried));
+        }
+        if (interest.signum() > 0) {
+            lines.add(line(posting.account("LENDING_INTEREST"), text, false, interest, interestBase));
+        }
+        if (penalty.signum() > 0) {
+            lines.add(line(posting.account("LENDING_PENALTIES"), text, false, penalty, penaltyBase));
+        }
+        BigDecimal difference = cash.subtract(carried).subtract(interestBase).subtract(penaltyBase);
+        if (difference.signum() != 0) {
+            boolean gain = difference.signum() > 0;
+            lines.add(new SystemLine(posting.account(gain ? "FX_GAIN" : "FX_LOSS"), text, ZERO, ZERO,
+                    gain ? ZERO : difference.abs(), gain ? difference.abs() : ZERO));
+        }
+        Long journal = journals.postSystem("LOAN", a.branchId(), r.date(), a.currencyCode(), rate, text, number, lines).getId();
+        entities.flush();
+        RequestContext c = RequestContext.get();
+        jdbc.sql("""
+                        insert into loan_repayment (tenant_id, application_id, receipt_number, paid_date, amount, principal, interest, penalty,
+                          base_principal, account_id, reference, status, journal_id, before_state, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?, ?, utc_timestamp(6))""")
+                .params(Arrays.asList(c.tenantId(), id, number, r.date(), r.amount(), principal, interest, penalty, carried, bank,
+                        r.reference(), journal, json.writeValueAsString(before), c.actor()))
+                .update();
+        jdbc.sql("update loan_application set base_outstanding = base_outstanding - ?, status = ? where id = ?")
+                .params(carried, cleared ? "CLOSED" : "DISBURSED", id).update();
+        logs.audit("REPAY", TYPE, id, null, r);
+        return Map.of("receipt", number);
+    }
+
+    /** Undoes the latest repayment of a loan, putting the schedule back exactly as it was. */
+    @PostMapping("/applications/{id}/reverse-repayment")
+    @PreAuthorize("hasAuthority('LON.REPAYMENT.REVERSE')")
+    public void reverse(@PathVariable long id, @Valid @RequestBody OnDate body) {
+        Application a = lock(id);
+        require(a, "DISBURSED", "CLOSED");
+        record Last(long id, long journalId, BigDecimal basePrincipal, String beforeState) {
+        }
+        Last last = jdbc.sql("""
+                        select id, journal_id, base_principal, before_state from loan_repayment
+                        where application_id = ? and status = 'POSTED' order by id desc limit 1""")
+                .param(id).query(Last.class).optional().orElseThrow(() -> ApiException.bad("Nothing has been repaid"));
+        journals.reverseSystem(last.journalId(), body.date());
+        for (var row : json.readTree(last.beforeState())) {
+            jdbc.sql("""
+                            update loan_schedule set principal_paid = ?, interest_paid = ?, interest_waived = ?, penalty_charged = ?,
+                              penalty_paid = ?, penalty_periods = ? where id = ? and application_id = ?""")
+                    .params(row.get("principalPaid").decimalValue(), row.get("interestPaid").decimalValue(),
+                            row.get("interestWaived").decimalValue(), row.get("penaltyCharged").decimalValue(),
+                            row.get("penaltyPaid").decimalValue(), row.get("penaltyPeriods").asInt(), row.get("id").asLong(), id)
+                    .update();
+        }
+        jdbc.sql("update loan_repayment set status = 'CANCELLED' where id = ?").param(last.id()).update();
+        jdbc.sql("update loan_application set base_outstanding = base_outstanding + ?, status = 'DISBURSED' where id = ?")
+                .params(last.basePrincipal(), id).update();
+        logs.audit("REVERSE", "LOAN_REPAYMENT", last.id(), null, null);
+    }
+
+    @GetMapping("/repayments")
+    @PreAuthorize("hasAuthority('LON.REPAYMENT.VIEW')")
+    public PageResult<Receipt> repayments(@RequestParam Map<String, String> params) {
+        return Listing.inMemory(receipts(null), params, r -> r.receipt() + " " + r.number() + " " + r.client());
+    }
+
+    // ---- portfolio
+
+    @GetMapping("/portfolio")
+    @PreAuthorize("hasAuthority('LON.PORTFOLIO.VIEW')")
+    public List<PortfolioRow> portfolio() {
+        LoanMath.Calendar calendar = lending.calendar();
+        return applications(null).stream().filter(a -> a.status().equals("DISBURSED")).map(a -> {
+            Position p = position(a, rows(a.id()), LocalDate.now(), calendar);
+            return new PortfolioRow(a.id(), a.number(), a.client(), a.product(), a.currencyCode(), a.amount(), a.disbursedDate(),
+                    p.principal(), p.interest(), p.penalty(), p.arrears(), p.daysInArrears(), p.nextDue());
+        }).toList();
+    }
+
+    // ---- the arithmetic
+
+    /** Adds penalties that have fallen due on unpaid instalments up to a date. */
+    private List<Row> accrue(Application a, List<Row> rows, LocalDate asOf, LoanMath.Calendar calendar) {
+        Terms t = a.terms();
+        int scale = posting.decimals(a.currencyCode());
+        BigDecimal outstanding = rows.stream().map(Row::principalDue).reduce(ZERO, BigDecimal::add);
+        return rows.stream().map(row -> {
+            if (row.principalDue().add(row.interestDue()).signum() <= 0) {
+                return row;
+            }
+            int periods = LoanMath.penaltyPeriods(row.due(), asOf, t, calendar);
+            if (periods <= row.penaltyPeriods()) {
+                return row;
+            }
+            BigDecimal each = t.penaltyType().equals("FIXED") ? t.penaltyRate() : (switch (t.penaltyBase()) {
+                case "OVERDUE_INSTALMENT" -> row.principalDue().add(row.interestDue());
+                case "OUTSTANDING_LOAN" -> outstanding;
+                default -> row.principalDue();
+            }).multiply(t.penaltyRate()).movePointLeft(2);
+            BigDecimal added = each.multiply(BigDecimal.valueOf(periods - row.penaltyPeriods())).setScale(scale, RoundingMode.HALF_UP);
+            return new Row(row.id(), row.no(), row.due(), row.principal(), row.interest(), row.principalPaid(), row.interestPaid(),
+                    row.interestWaived(), row.penaltyCharged().add(added), row.penaltyPaid(), periods);
+        }).toList();
+    }
+
+    private Position position(Application a, List<Row> stored, LocalDate asOf, LoanMath.Calendar calendar) {
+        List<Row> rows = accrue(a, stored, asOf, calendar);
+        BigDecimal principal = ZERO, interest = ZERO, penalty = ZERO, arrears = ZERO, notYetEarned = ZERO;
+        LocalDate oldest = null;
+        String next = null;
+        for (Row row : rows) {
+            principal = principal.add(row.principalDue());
+            interest = interest.add(row.interestDue());
+            penalty = penalty.add(row.penaltyDue());
+            BigDecimal due = row.principalDue().add(row.interestDue());
+            if (due.signum() > 0 && row.due().isBefore(asOf)) {
+                arrears = arrears.add(due).add(row.penaltyDue());
+                oldest = oldest == null ? row.due() : oldest;
+            } else if (due.signum() > 0 && next == null) {
+                next = row.due().toString();
+            }
+            if (row.due().isAfter(asOf)) {
+                notYetEarned = notYetEarned.add(row.interestDue());
+            }
+        }
+        return new Position(principal, interest, penalty, arrears, oldest == null ? 0 : (int) ChronoUnit.DAYS.between(oldest, asOf),
+                principal.add(interest).add(penalty).subtract(notYetEarned), next);
+    }
+
+    private List<LoanMath.Instalment> schedule(ApplicationRequest r) {
+        return LoanMath.schedule(r.amount(), r.terms(), r.firstDueDate(), lending.calendar(), posting.decimals(r.currencyCode()));
+    }
+
+    private BigDecimal fee(ApplicationRequest r) {
+        BigDecimal fee = r.terms().feeType().equals("PERCENT") ? r.amount().multiply(r.terms().feeValue()).movePointLeft(2) : r.terms().feeValue();
+        fee = fee.setScale(posting.decimals(r.currencyCode()), RoundingMode.HALF_UP);
+        if (fee.compareTo(r.amount()) >= 0) {
+            throw ApiException.bad("The processing fee must be less than the loan");
+        }
+        return fee;
+    }
+
+    private void check(ApplicationRequest r) {
+        RequestContext c = RequestContext.get();
+        requireApprovedClient(r.clientId());
+        record Limits(String currencyCode, BigDecimal minAmount, BigDecimal maxAmount, boolean active) {
+        }
+        Limits p = jdbc.sql("select currency_code, min_amount, max_amount, active from loan_product where id = ? and company_id = ? and tenant_id = ?")
+                .params(r.productId(), c.companyId(), c.tenantId()).query(Limits.class).optional()
+                .orElseThrow(() -> ApiException.bad("Choose a loan product"));
+        if (!p.active()) {
+            throw ApiException.bad("That product is no longer offered");
+        }
+        if (!p.currencyCode().equals(r.currencyCode())) {
+            throw ApiException.bad("This product is lent in " + p.currencyCode());
+        }
+        if (p.minAmount() != null && r.amount().compareTo(p.minAmount()) < 0 || p.maxAmount() != null && r.amount().compareTo(p.maxAmount()) > 0) {
+            throw ApiException.bad("The amount is outside what this product allows");
+        }
+    }
+
+    private void requireApprovedClient(long client) {
+        RequestContext c = RequestContext.get();
+        if (jdbc.sql("select count(*) from loan_client where id = ? and company_id = ? and tenant_id = ? and status = 'APPROVED'")
+                .params(client, c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Only an approved client can borrow");
+        }
+    }
+
+    private void fill(long id, ApplicationRequest r) {
+        Terms t = r.terms();
+        jdbc.sql("""
+                        update loan_application set client_id = ?, product_id = ?, currency_code = ?, amount = ?, purpose = ?, notes = ?,
+                          fee_type = ?, fee_value = ?, fee_amount = ?, interest_rate = ?, rate_frequency = ?, method = ?,
+                          repayment_frequency = ?, instalments = ?, first_due_date = ?, penalty_type = ?, penalty_rate = ?,
+                          penalty_base = ?, penalty_frequency = ?, grace_days = ? where id = ?""")
+                .params(Arrays.asList(r.clientId(), r.productId(), r.currencyCode(), r.amount(), r.purpose(), r.notes(), t.feeType(),
+                        t.feeValue(), fee(r), t.interestRate(), t.rateFrequency(), t.method(), t.repaymentFrequency(), t.instalments(),
+                        r.firstDueDate(), t.penaltyType(), t.penaltyRate(), t.penaltyBase(), t.penaltyFrequency(), t.graceDays(), id))
+                .update();
+        jdbc.sql("delete from loan_schedule where application_id = ?").param(id).update();
+        for (var row : schedule(r)) {
+            jdbc.sql("insert into loan_schedule (application_id, instalment_no, due_date, principal, interest) values (?, ?, ?, ?, ?)")
+                    .params(id, row.no(), row.due(), row.principal(), row.interest()).update();
+        }
+    }
+
+    // ---- reading
+
+    private List<Application> applications(Long id) {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select a.id, a.branch_id, a.number, a.client_id, k.full_name client, a.product_id, p.name product, a.currency_code,
+                               a.amount, a.purpose, a.notes, a.fee_type, a.fee_value, a.fee_amount, a.interest_rate, a.rate_frequency,
+                               a.method, a.repayment_frequency, a.instalments, cast(a.first_due_date as char) first_due_date,
+                               a.penalty_type, a.penalty_rate, a.penalty_base, a.penalty_frequency, a.grace_days, a.status,
+                               a.decision_note, cast(a.disbursed_date as char) disbursed_date, a.portfolio_account_id, a.exchange_rate,
+                               a.base_outstanding, a.journal_id
+                        from loan_application a join loan_client k on k.id = a.client_id join loan_product p on p.id = a.product_id
+                        where a.company_id = :company and a.tenant_id = :tenant and (:branch is null or a.branch_id = :branch)
+                          and (:id is null or a.id = :id)
+                        order by a.id desc limit 5000""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("id", id)
+                .query(Application.class).list();
+    }
+
+    private Application find(long id) {
+        return applications(id).stream().findFirst().orElseThrow(ApiException::notFound);
+    }
+
+    /** Holds the row so two people cannot act on the same loan at once. */
+    private Application lock(long id) {
+        jdbc.sql("select id from loan_application where id = ? and tenant_id = ? for update").params(id, RequestContext.get().tenantId())
+                .query(Long.class).optional().orElseThrow(ApiException::notFound);
+        Application a = find(id);
+        if (Lending.branch() != a.branchId()) {
+            throw ApiException.bad("Switch to the branch that holds this loan");
+        }
+        return a;
+    }
+
+    private List<Row> rows(long application) {
+        return jdbc.sql("""
+                        select id, instalment_no, due_date, principal, interest, principal_paid, interest_paid, interest_waived,
+                               penalty_charged, penalty_paid, penalty_periods
+                        from loan_schedule where application_id = ? order by instalment_no""")
+                .param(application)
+                .query((rs, i) -> new Row(rs.getLong(1), rs.getInt(2), rs.getObject(3, LocalDate.class), rs.getBigDecimal(4),
+                        rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getBigDecimal(9),
+                        rs.getBigDecimal(10), rs.getInt(11)))
+                .list();
+    }
+
+    private List<Receipt> receipts(Long application) {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select r.id, r.application_id, r.receipt_number receipt, cast(r.paid_date as char) date, a.number, k.full_name client,
+                               a.currency_code, r.amount, r.principal, r.interest, r.penalty, r.reference, r.status
+                        from loan_repayment r join loan_application a on a.id = r.application_id join loan_client k on k.id = a.client_id
+                        where a.company_id = :company and a.tenant_id = :tenant and (:branch is null or a.branch_id = :branch)
+                          and (:id is null or r.application_id = :id)
+                        order by r.id desc limit 5000""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("id", application)
+                .query(Receipt.class).list();
+    }
+
+    private Optional<ApprovalRule> rule(Application a) {
+        return approvals.ruleFor(TYPE, RequestContext.get().companyId(), a.branchId(),
+                base(a.amount(), rate(a.currencyCode(), null, LocalDate.now())));
+    }
+
+    private void status(long id, String status, String note) {
+        jdbc.sql("update loan_application set status = ?, decision_note = ? where id = ?").params(Arrays.asList(status, note, id)).update();
+    }
+
+    private long money(Long account) {
+        if (banks.moneyAccounts().stream().noneMatch(a -> a.id().equals(account))) {
+            throw ApiException.bad("Choose a bank or cash account");
+        }
+        return account;
+    }
+
+    private BigDecimal rate(String currency, BigDecimal given, LocalDate date) {
+        if (currency.equals(lending.baseCurrency())) {
+            return BigDecimal.ONE;
+        }
+        RequestContext c = RequestContext.get();
+        return given != null ? given : jdbc.sql("""
+                        select rate from exchange_rate where company_id = ? and tenant_id = ? and currency_code = ?
+                        and rate_date <= ? and not is_deleted order by rate_date desc limit 1""")
+                .params(c.companyId(), c.tenantId(), currency, date).query(BigDecimal.class).optional()
+                .orElseThrow(() -> ApiException.bad("No exchange rate for " + currency + " on " + date));
+    }
+
+    private BigDecimal base(BigDecimal amount, BigDecimal rate) {
+        return amount.multiply(rate).setScale(posting.decimals(lending.baseCurrency()), RoundingMode.HALF_UP);
+    }
+
+    private static SystemLine line(long account, String text, boolean debit, BigDecimal amount, BigDecimal base) {
+        return debit ? new SystemLine(account, text, amount, ZERO, base, ZERO) : new SystemLine(account, text, ZERO, amount, ZERO, base);
+    }
+
+    private static void require(Application a, String... statuses) {
+        if (!List.of(statuses).contains(a.status())) {
+            throw ApiException.bad("Not possible while the loan is " + a.status().toLowerCase(Locale.ROOT));
+        }
+    }
+}
