@@ -12,7 +12,7 @@ import { receipt, Till } from './receipt';
 
 interface Product { id: number; code: string; name: string; barcode: string | null; price: number; trackStock: boolean; taxRate: number; quantity: number | null; category: string | null }
 interface Line { product: Product; quantity: number; unitPrice: number; discount: number }
-interface Summary { expected: number; openingFloat: number; methods: { method: string; amount: number }[]; sales: { id: number; number: string; total: number; voided: boolean; createdAt: string; fiscalised: number | boolean }[] }
+interface Summary { cash: { currency: string; opening: number; expected: number }[]; methods: { method: string; currency: string; amount: number }[]; sales: { id: number; number: string; currency: string; total: number; voided: boolean; createdAt: string; fiscalised: number | boolean }[] }
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -35,13 +35,17 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
     } @else if (!till()!.shiftId) {
       <form class="card mx-auto max-w-md space-y-3" (ngSubmit)="open()">
         <h2 class="text-lg font-bold">Open {{ till()!.name }}</h2>
-        <label class="block"><span class="label">Cash already in the drawer (float)</span><input type="number" step="any" min="0" class="input" name="float" [(ngModel)]="openingFloat" required autofocus /></label>
+        <label class="block"><span class="label">{{ base() }} already in the drawer (float)</span><input type="number" step="any" min="0" class="input" name="float" [(ngModel)]="openingFloat" required autofocus /></label>
+        @for (c of till()!.otherCash; track c.currencyCode) {
+          <label class="block"><span class="label">{{ c.currencyCode }} already in the drawer</span><input type="number" step="any" min="0" class="input" [name]="'float' + c.currencyCode" [attr.name]="'float' + c.currencyCode" [(ngModel)]="floats[c.currencyCode]" /></label>
+        }
         <div class="flex justify-end gap-2"><button type="button" class="btn-light" (click)="till.set(null)">Back</button><button class="btn">Open till</button></div>
       </form>
     } @else {
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <button class="btn-light" (click)="till.set(null)">← Tills</button>
-        <strong class="mr-auto text-lg">{{ till()!.name }}</strong>
+        <strong class="text-lg">{{ till()!.name }}</strong>
+        <span class="badge mr-auto" [class]="fiscalDevice() ? 'badge-green' : ''">{{ fiscalDevice() ? 'Fiscalising with ZIMRA' : 'Not fiscalising' }}</span>
         <button class="btn-light" (click)="showShift()">Sales & cash-up</button>
       </div>
       <div class="grid items-start gap-4 lg:grid-cols-[1fr_26rem]">
@@ -52,13 +56,18 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
               <button class="card cursor-pointer !p-3 text-left transition hover:border-[var(--primary)] hover:shadow-md" (click)="add(p)">
                 <div class="font-semibold">{{ p.name }}</div>
                 <div class="text-xs text-slate-400">{{ p.code }}@if (p.trackStock) { · <span [class.text-red-600]="(p.quantity ?? 0) <= 0">{{ p.quantity ?? 0 | number }} in stock</span> }</div>
-                <div class="mt-1 text-lg font-bold tabular-nums">{{ p.price | number: '1.2-2' }}</div>
+                <div class="mt-1 text-lg font-bold tabular-nums">{{ priceOf(p) | number: '1.2-2' }}</div>
               </button>
             } @empty { <p class="col-span-full py-8 text-center text-slate-400">No product matches</p> }
           </div>
         </div>
 
         <div class="card !p-0">
+          @if (currencies().length > 1) {
+            <div class="flex gap-1 border-b border-slate-200 p-2 dark:border-slate-700" role="group" aria-label="Sale currency">
+              @for (c of currencies(); track c.code) { <button class="flex-1" [class]="currency() === c.code ? 'btn' : 'btn-light'" [attr.aria-pressed]="currency() === c.code" (click)="useCurrency(c.code)">{{ c.code }}</button> }
+            </div>
+          }
           <div class="max-h-[38vh] overflow-y-auto">
             @for (l of cart(); track l.product.id) {
               <div class="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
@@ -102,15 +111,16 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
             <div class="modal-head"><h2 class="mr-auto text-xl font-bold">{{ till()!.name }}: this shift</h2><button class="modal-close" aria-label="Close" (click)="shift.set(null)"><app-icon name="x" class="!h-5 !w-5" /></button></div>
             <div class="space-y-4 overflow-y-auto px-6 py-5">
               <div class="grid gap-2 sm:grid-cols-3">
-                <div class="card"><div class="text-slate-500">Float</div><div class="text-xl font-bold">{{ s.openingFloat | number: '1.2-2' }}</div></div>
-                @for (m of s.methods; track m.method) { <div class="card"><div class="text-slate-500">{{ m.method }} sales</div><div class="text-xl font-bold">{{ m.amount | number: '1.2-2' }}</div></div> }
-                <div class="card !border-[var(--primary)]"><div class="text-slate-500">Drawer should hold</div><div class="text-xl font-bold">{{ s.expected | number: '1.2-2' }}</div></div>
+                @for (m of s.methods; track m.method + m.currency) { <div class="card"><div class="text-slate-500">{{ m.method }} sales, {{ m.currency }}</div><div class="text-xl font-bold">{{ m.amount | number: '1.2-2' }}</div></div> }
+                @for (d of s.cash; track d.currency) {
+                  <div class="card !border-[var(--primary)]"><div class="text-slate-500">{{ d.currency }} drawer should hold</div><div class="text-xl font-bold">{{ d.expected | number: '1.2-2' }}</div><div class="text-xs text-slate-400">float {{ d.opening | number: '1.2-2' }}</div></div>
+                }
               </div>
               <table class="w-full text-left">
                 <tbody>
                   @for (x of s.sales; track x.id) {
                     <tr class="border-b border-slate-100 dark:border-slate-800" [class.line-through]="x.voided">
-                      <td class="py-1.5">{{ x.number }}</td><td class="py-1.5 text-right tabular-nums">{{ x.total | number: '1.2-2' }}</td>
+                      <td class="py-1.5">{{ x.number }}</td><td class="py-1.5 text-right tabular-nums">{{ x.currency }} {{ x.total | number: '1.2-2' }}</td>
                       <td class="py-1.5 text-right whitespace-nowrap">
                         <button class="btn-light !py-1" (click)="slip(x.id)">Slip</button>
                         @if (!x.voided && !x.fiscalised) {
@@ -123,7 +133,10 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
                 </tbody>
               </table>
               <form class="flex flex-wrap items-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-700" (ngSubmit)="closeShift()">
-                <label><span class="label">Cash counted</span><input type="number" step="any" min="0" class="input !w-40" name="counted" [(ngModel)]="counted" required /></label>
+                <label><span class="label">{{ base() }} counted</span><input type="number" step="any" min="0" class="input !w-32" name="counted" [(ngModel)]="counted" required /></label>
+                @for (d of s.cash.slice(1); track d.currency) {
+                  <label><span class="label">{{ d.currency }} counted</span><input type="number" step="any" min="0" class="input !w-32" [name]="'counted' + d.currency" [attr.name]="'counted' + d.currency" [(ngModel)]="countedOther[d.currency]" required /></label>
+                }
                 <label class="flex-1"><span class="label">Note</span><input class="input" name="note" [(ngModel)]="note" maxlength="250" /></label>
                 <button class="btn" [disabled]="counted === null">Cash up and close</button>
               </form>
@@ -145,7 +158,9 @@ export class Sell implements OnInit {
   readonly tills = signal<Till[]>([]);
   readonly till = signal<Till | null>(null);
   readonly products = signal<Product[]>([]);
-  readonly methods = signal<string[]>([]);
+  readonly methods = signal<{ name: string; currency: string | null }[]>([]);
+  readonly currencies = signal<{ code: string; rate: number }[]>([]);
+  private readonly chosenCurrency = signal('');
   readonly customers = signal<{ id: number; name: string }[]>([]);
   readonly cart = signal<Line[]>([]);
   readonly paid = signal<Record<string, number>>({});
@@ -154,8 +169,10 @@ export class Sell implements OnInit {
   readonly shift = signal<Summary | null>(null);
   readonly printing = signal<SheetData | null>(null);
   readonly fiscalDevice = signal(false);
-  readonly currency = computed(() => this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.baseCurrency);
-  readonly tenders = computed(() => ['Cash', ...this.methods().filter(m => m !== 'Cash')]);
+  readonly base = computed(() => this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.baseCurrency ?? '');
+  readonly currency = computed(() => this.chosenCurrency() || this.base());
+  readonly rate = computed(() => this.currencies().find(c => c.code === this.currency())?.rate ?? 1);
+  readonly tenders = computed(() => ['Cash', ...this.methods().filter(m => m.name !== 'Cash' && (!m.currency || m.currency === this.currency())).map(m => m.name)]);
   readonly found = computed(() => {
     const q = this.query().trim().toLowerCase();
     return this.products().filter(p => !q || `${p.name} ${p.code} ${p.barcode ?? ''}`.toLowerCase().includes(q)).slice(0, 60);
@@ -175,6 +192,8 @@ export class Sell implements OnInit {
   readonly balance = computed(() => cents(Object.values(this.paid()).reduce((a, b) => a + (b || 0), 0) - this.totals().total));
 
   openingFloat = 0;
+  floats: Record<string, number> = {};
+  countedOther: Record<string, number> = {};
   customerId: number | null = null;
   counted: number | null = null;
   note = '';
@@ -198,19 +217,20 @@ export class Sell implements OnInit {
 
   async choose(t: Till): Promise<void> {
     this.till.set(t);
+    this.chosenCurrency.set('');
     this.cart.set([]);
     this.paid.set({});
     await this.run(async () => {
       await this.loadProducts();
-      const device = await firstValueFrom(this.http.get<{ items: unknown[] }>('/api/fiscal-devices')).catch(() => null);
-      // A cashier may not see device settings; then the server decides when it is asked.
-      this.fiscalDevice.set(device ? device.items.length > 0 : true);
     });
     this.focus();
   }
 
   private async loadProducts(): Promise<void> {
-    const o = await firstValueFrom(this.http.get<{ products: Product[]; methods: string[]; customers: { id: number; name: string }[] }>('/api/pos/products'));
+    const o = await firstValueFrom(this.http.get<{ products: Product[]; methods: { name: string; currency: string | null }[]; customers: { id: number; name: string }[]; currencies: { code: string; rate: number }[]; fiscal: boolean }>(
+      '/api/pos/products', { params: { tillId: this.till()!.id } }));
+    this.currencies.set(o.currencies);
+    this.fiscalDevice.set(o.fiscal);
     this.products.set(o.products);
     this.methods.set(o.methods);
     this.customers.set(o.customers);
@@ -222,8 +242,9 @@ export class Sell implements OnInit {
 
   open(): Promise<void> {
     return this.run(async () => {
-      await firstValueFrom(this.http.post(`/api/pos/tills/${this.till()!.id}/open`, { openingFloat: this.openingFloat || 0 }));
+      await firstValueFrom(this.http.post(`/api/pos/tills/${this.till()!.id}/open`, { openingFloat: this.openingFloat || 0, otherFloats: Object.fromEntries(Object.entries(this.floats).filter(([, v]) => v != null)) }));
       await this.loadTills();
+      await this.loadProducts();
       this.focus();
     });
   }
@@ -243,7 +264,19 @@ export class Sell implements OnInit {
   add(p: Product): void {
     const line = this.cart().find(l => l.product.id === p.id);
     if (line) this.change(line, 'quantity', line.quantity + 1);
-    else this.cart.update(c => [...c, { product: p, quantity: 1, unitPrice: p.price, discount: 0 }]);
+    else this.cart.update(c => [...c, { product: p, quantity: 1, unitPrice: this.priceOf(p), discount: 0 }]);
+  }
+
+  /** Converted from the base price at the day's rate, rounded as the server does. */
+  priceOf(p: Product): number {
+    return this.rate() === 1 ? p.price : cents(p.price / this.rate());
+  }
+
+  /** The sale is re-priced; money already typed in belonged to the other currency. */
+  useCurrency(code: string): void {
+    this.chosenCurrency.set(code);
+    this.paid.set({});
+    this.cart.update(c => c.map(l => ({ ...l, unitPrice: this.priceOf(l.product) })));
   }
 
   change(line: Line, key: 'quantity' | 'unitPrice' | 'discount', value: number): void {
@@ -275,8 +308,8 @@ export class Sell implements OnInit {
   async complete(): Promise<void> {
     this.busy.set(true);
     await this.run(async () => {
-      const sale = await firstValueFrom(this.http.post<{ id: number; changeGiven: number }>('/api/pos/sales', {
-        tillId: this.till()!.id, clientRef: this.reference, customerId: this.customerId,
+      const sale = await firstValueFrom(this.http.post<{ id: number; changeGiven: number; fiscal: string; fiscalError?: string }>('/api/pos/sales', {
+        tillId: this.till()!.id, clientRef: this.reference, customerId: this.customerId, currencyCode: this.currency(),
         items: this.cart().map(l => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice, discountPercent: l.discount })),
         tenders: Object.entries(this.paid()).filter(([, v]) => v > 0).map(([method, amount]) => ({ method, amount })),
       }));
@@ -284,12 +317,9 @@ export class Sell implements OnInit {
       this.cart.set([]);
       this.paid.set({});
       this.customerId = null;
-      if (this.fiscalDevice()) {
-        // The sale stands even if ZIMRA cannot be reached; it can be sent again from the shift list.
-        await firstValueFrom(this.http.post(`/api/pos/sales/${sale.id}/fiscalise`, {}))
-          .catch(e => { if (!/No fiscal device|fiscal device/i.test(message(e))) this.toast.error('Not fiscalised yet: ' + message(e)); });
-      }
-      if (sale.changeGiven > 0) this.toast.success(`Change ${money(sale.changeGiven)}`);
+      // The sale stands even if ZIMRA could not be reached; it can be sent again from the shift list.
+      if (sale.fiscal === 'FAILED') this.toast.error('Sold, but not fiscalised yet: ' + sale.fiscalError);
+      if (sale.changeGiven > 0) this.toast.success(`Change ${this.currency()} ${money(sale.changeGiven)}`);
       await this.slip(sale.id);
       await this.loadProducts();
     });
@@ -307,6 +337,7 @@ export class Sell implements OnInit {
 
   showShift(): Promise<void> {
     this.counted = null;
+    this.countedOther = {};
     this.note = '';
     return this.run(async () => this.shift.set(await firstValueFrom(this.http.get<Summary>(`/api/pos/tills/${this.till()!.id}/summary`))));
   }
@@ -329,8 +360,10 @@ export class Sell implements OnInit {
 
   closeShift(): Promise<void> {
     return this.run(async () => {
-      const r = await firstValueFrom(this.http.post<{ difference: number }>(`/api/pos/tills/${this.till()!.id}/close`, { counted: this.counted, note: this.note }));
-      this.toast.success(r.difference ? `Closed. ${r.difference > 0 ? 'Over' : 'Short'} by ${money(Math.abs(r.difference))}` : 'Closed. The drawer balances');
+      const r = await firstValueFrom(this.http.post<{ currencies: { currency: string; difference: number }[] }>(`/api/pos/tills/${this.till()!.id}/close`,
+        { counted: this.counted, otherCounted: this.countedOther, note: this.note }));
+      const off = r.currencies.filter(c => c.difference).map(c => `${c.difference > 0 ? 'over' : 'short'} ${c.currency} ${money(Math.abs(c.difference))}`);
+      this.toast.success(off.length ? `Closed: ${off.join(', ')}` : 'Closed. The drawer balances');
       this.shift.set(null);
       this.till.set(null);
       await this.loadTills();

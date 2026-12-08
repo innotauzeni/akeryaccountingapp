@@ -51,7 +51,7 @@ const tills = async () => (await call('GET', '/api/pos/tills')).body.tills;
 const id = (await tills())[0].id;
 const options = (await call('GET', '/api/pos/products')).body;
 const bread = options.products.find(p => p.code === 'BRD');
-check('products and payment methods offered', bread?.price === 1.15 && options.methods.includes('EcoCash'), options);
+check('products and payment methods offered', bread?.price === 1.15 && options.methods.some(m => m.name === 'EcoCash'), options);
 const sell = (ref, quantity, tenders, extra = {}) => call('POST', '/api/pos/sales', { tillId: id, clientRef: ref, items: [{ productId: bread.id, quantity, ...extra }], tenders });
 check('cannot sell before opening', (await sell(`a-${run}`, 1, [{ method: 'Cash', amount: 2 }])).status === 400);
 check('till opened with a float', (await call('POST', `/api/pos/tills/${id}/open`, { openingFloat: 20 })).status === 200);
@@ -73,22 +73,52 @@ const invoice = (await call('GET', `/api/trade/invoices/${first.invoiceId}`)).bo
 check('it is a paid invoice', invoice.document.status === 'POSTED' && invoice.document.outstanding === 0, invoice.document);
 
 await call('POST', '/api/fiscal-devices', { branchId: branch, deviceId: 'device-1', token: 'fdms_x', autoFiscalise: false, active: true });
+check('no device: sales work without fiscalising', first.fiscal === 'OFF' && split.fiscal === 'OFF' && sent.length === 0, [first, split]);
+const device = (await call('GET', '/api/fiscal-devices')).body.items[0];
+const setDevice = change => call('PUT', `/api/fiscal-devices/${device.id}`, { branchId: branch, deviceId: 'device-1', autoFiscalise: false, active: true, useOnPos: true, ...change });
+await setDevice({ useOnPos: false });
+check('device not used at the till: nothing is sent', (await sell(`h-${run}`, 1, [{ method: 'Cash', amount: 1.15 }])).body.fiscal === 'OFF' && sent.length === 0);
+check('and cannot be sent from the till', (await call('POST', `/api/pos/sales/${split.id}/fiscalise`)).status === 400);
+await setDevice({});
+const auto = (await sell(`i-${run}`, 1, [{ method: 'Cash', amount: 1.15 }])).body;
+check('switched on: the sale is fiscalised as it is made', auto.fiscal === 'DONE' && sent.length === 1, auto);
 check('sale fiscalised', (await call('POST', `/api/pos/sales/${split.id}/fiscalise`)).status === 200);
 check('ZIMRA is told how it was paid', JSON.stringify(sent.at(-1).payments.map(p => p.moneyType).sort()) === '["Cash","MobileWallet"]', sent.at(-1).payments);
 check('a fiscalised sale cannot be voided', (await call('POST', `/api/pos/sales/${split.id}/void`)).status === 400);
 
 let summary = (await call('GET', `/api/pos/tills/${id}/summary`)).body;
-check('drawer should hold float plus cash', summary.expected === 33.1, summary);
+check('drawer should hold float plus cash', summary.expected === 35.4, summary);
+await setDevice({ useOnPos: false });
 r = await sell(`f-${run}`, 1, [{ method: 'Cash', amount: 1.15 }]);
 check('void an unfiscalised sale', (await call('POST', `/api/pos/sales/${r.body.id}/void`)).status === 200);
 summary = (await call('GET', `/api/pos/tills/${id}/summary`)).body;
-check('and the drawer figure goes back', summary.expected === 33.1, summary.expected);
+check('and the drawer figure goes back', summary.expected === 35.4, summary.expected);
 
-r = await call('POST', `/api/pos/tills/${id}/close`, { counted: 33, note: 'ten cents short' });
+r = await call('POST', `/api/pos/tills/${id}/close`, { counted: 35.3, note: 'ten cents short' });
 check('cash-up finds the shortage', r.status === 200 && r.body.difference === -0.1, r.body);
 const trial = (await call('GET', '/api/reports/trial-balance?from=2026-01-01&to=2026-12-31')).body.rows;
 const balance = code => trial.find(x => x.code === code)?.closing ?? 0;
-check('cash in the books matches the drawer takings', balance('1100') === 13, trial);
+check('cash in the books matches the drawer takings', balance('1100') === 15.3, trial);
+// A second currency: its own price, drawer and difference.
+await call('POST', '/api/rates', { currencyCode: 'ZWG', rateDate: '2026-01-01', rate: 0.04 });
+const front = (await tills())[0];
+check('till takes ZWG too', (await call('PUT', `/api/pos/tills/${id}`, { ...till, active: true, otherCash: [{ currencyCode: 'ZWG', accountId: account('1400') }] })).status === 200, front);
+const priced = (await call('GET', `/api/pos/products?tillId=${id}`)).body;
+check('ZWG offered with its rate', priced.currencies.some(c => c.code === 'ZWG' && c.rate === 0.04), priced.currencies);
+await call('POST', `/api/pos/tills/${id}/open`, { openingFloat: 10, otherFloats: { ZWG: 100 } });
+const zwg = (ref, tenders, extra = {}) => call('POST', '/api/pos/sales', { tillId: id, clientRef: ref, currencyCode: 'ZWG', items: [{ productId: bread.id, quantity: 2, ...extra }], tenders });
+r = await zwg(`z-${run}`, [{ method: 'Cash', amount: 60 }]);
+check('sold in ZWG at the converted price', r.status === 200 && r.body.total === 57.5 && r.body.changeGiven === 2.5, r.body);
+check('a currency the till does not take is refused', (await call('POST', '/api/pos/sales', { tillId: id, clientRef: `y-${run}`, currencyCode: 'ZAR', items: [{ productId: bread.id, quantity: 1 }], tenders: [{ method: 'Cash', amount: 99 }] })).status === 400);
+summary = (await call('GET', `/api/pos/tills/${id}/summary`)).body;
+const drawer = code => summary.cash.find(c => c.currency === code);
+check('each drawer is counted apart', drawer('USD').expected === 10 && drawer('ZWG').expected === 157.5, summary.cash);
+check('every drawer must be counted', (await call('POST', `/api/pos/tills/${id}/close`, { counted: 10 })).status === 400);
+r = await call('POST', `/api/pos/tills/${id}/close`, { counted: 10, otherCounted: { ZWG: 150 } });
+check('ZWG shortage found', r.status === 200 && r.body.currencies.find(c => c.currency === 'ZWG').difference === -7.5, r.body);
+const after = (await call('GET', '/api/reports/trial-balance?from=2026-01-01&to=2026-12-31')).body.rows;
+check('the books hold the ZWG takings at the rate', after.find(x => x.code === '1400')?.closing === 2, after.filter(x => x.code === '1400'));
+
 check('closed till will not sell', (await sell(`g-${run}`, 1, [{ method: 'Cash', amount: 2 }])).status === 400);
 
 gateway.close();

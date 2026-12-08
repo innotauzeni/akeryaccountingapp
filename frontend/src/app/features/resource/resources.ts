@@ -327,12 +327,13 @@ export const RESOURCES: Resource[] = [
   {
     key: 'fiscal-devices', code: 'SET.FISCAL', title: 'Fiscal devices', subtitle: 'One FiscalHub device per branch. The token is stored encrypted and never shown again', url: '/api/fiscal-devices',
     create: true, edit: true, rowTest: true, search: 'Search', optionsUrl: LEDGER,
-    columns: [col('branch', 'Branch'), col('deviceId', 'Device id'), col('autoFiscalise', 'Automatic', { type: 'checkbox' }), activeColumn],
+    columns: [col('branch', 'Branch'), col('deviceId', 'Device id'), col('autoFiscalise', 'Automatic', { type: 'checkbox' }), col('useOnPos', 'Point of sale', { type: 'checkbox' }), activeColumn],
     fields: [
       { key: 'branchId', label: 'Branch', type: 'select', options: 'branches', required: true },
       { key: 'deviceId', label: 'FiscalHub device id', required: true },
       { key: 'token', label: 'API token (fdms_…). Leave empty to keep the stored one', type: 'password' },
-      { key: 'autoFiscalise', label: 'Fiscalise automatically when an invoice is posted', type: 'checkbox', default: false }, active,
+      { key: 'autoFiscalise', label: 'Fiscalise automatically when an invoice is posted', type: 'checkbox', default: false },
+      { key: 'useOnPos', label: 'Fiscalise point of sale sales in this branch', type: 'checkbox', default: true }, active,
     ],
   },
 ];

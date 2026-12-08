@@ -1,7 +1,7 @@
 import { Session } from '../../core/session';
 import { money, SheetData } from '../inventory/sheet';
 
-export interface Till { id: number; name: string; branchId: number; cashAccountId: number; pricesIncludeTax: boolean; active: boolean; shiftId: number | null; openedBy: string | null }
+export interface Till { id: number; name: string; branchId: number; cashAccountId: number; pricesIncludeTax: boolean; active: boolean; shiftId: number | null; openedBy: string | null; otherCash: { currencyCode: string; accountId: number }[] }
 
 /** The till slip, printed with the company's "Till receipt" design. */
 export function receipt(s: any, session: Session): SheetData {
@@ -14,7 +14,7 @@ export function receipt(s: any, session: Session): SheetData {
     number: s.number,
     party: ['Customer', s.customer],
     partyDetails: s.tin ? [`TIN: ${s.tin}`] : [],
-    facts: [['Date', s.date], ['Currency', s.currency], ['Served by', s.cashier], ['Status', s.voided ? 'VOIDED' : '']],
+    facts: [['Date', s.date], ['Currency', s.currency], ['Served by', s.cashier], ['Status', s.voided ? 'VOIDED' : !fiscal && s.fiscalExpected ? 'NOT YET FISCALISED' : '']],
     headings: ['Item', 'Qty', 'Price', 'Amount'],
     rows: s.lines.map((l: any) => [l.description, l.quantity, money(l.unitPrice), money(s.taxInclusive ? l.net + l.tax : l.net)]),
     totals: [

@@ -574,10 +574,12 @@ A budget does not stop anyone posting more than it allows; it reports the differ
 1. Choose the till and enter the cash already in the drawer.
 2. Scan a barcode, or type a name or code and press Enter, or click the product.
 3. Enter what was received, split across methods if needed. Change is given from cash only.
-4. **Complete sale**. The slip appears; if the branch has a fiscal device the sale goes to ZIMRA first. If ZIMRA cannot be reached the sale still stands and can be sent later from **Sales & cash-up**.
+4. **Complete sale**. The slip appears. The sale goes to ZIMRA first when the branch has an active fiscal device with **Fiscalise point of sale sales** ticked (**Fiscalisation → Fiscal Devices**); otherwise the till works without fiscalising, and the top of the screen says which. If ZIMRA cannot be reached the sale still stands, the slip says **Not yet fiscalised**, and you send it later from **Sales & cash-up**.
 
 Each sale is a posted invoice with its receipt, so stock, VAT and the books update at once. Anyone may sell at the product's price; changing a price or giving a discount needs the Point of Sale **Edit** permission, and **Void** needs **Reverse**. A fiscalised sale cannot be voided: raise a credit note.
 
 **Cash-up:** **Sales & cash-up** shows what the drawer should hold. Enter what you counted; any shortage or excess is posted and the till closes.
 
-Sales are in the company's base currency only. To change the slip's look, design a **Till receipt (point of sale)** document in the Document Designer.
+**Other currencies (USD and ZWG).** On the till, choose a cash account for each further currency it takes, and keep an exchange rate under **Exchange rates**. Buttons then appear on the selling screen: prices are converted at the latest rate, and the whole sale, its payments and its change are in that currency. Each currency has its own float and is counted on its own at cash-up. One sale cannot be paid partly in each. A payment method is offered only in the currencies its account takes.
+
+To change the slip's look, design a **Till receipt (point of sale)** document in the Document Designer.

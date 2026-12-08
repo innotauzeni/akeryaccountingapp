@@ -20,6 +20,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -29,18 +30,24 @@ import java.util.*;
 
 /**
  * Selling over the counter. A sale is an ordinary posted invoice and its receipts, so stock, tax, the ledger and ZIMRA
- * behave exactly as they do elsewhere. Sales are in the company's base currency.
+ * behave exactly as they do elsewhere. A sale is in one currency: the base one, or another the till takes, priced at
+ * the latest exchange rate. Each currency has its own cash account and is counted on its own.
  */
 @RestController
 @RequestMapping("/api/pos")
 class PosController {
-    record TillRequest(@NotBlank @Size(max = 60) String name, @NotNull Long cashAccountId, boolean pricesIncludeTax, Boolean active) {
+    record Cash(@NotBlank @Size(min = 3, max = 3) String currencyCode, @NotNull Long accountId) {
     }
 
-    record Open(@NotNull @PositiveOrZero BigDecimal openingFloat) {
+    /** cashAccountId is for the base currency; otherCash lists the further currencies the till takes. */
+    record TillRequest(@NotBlank @Size(max = 60) String name, @NotNull Long cashAccountId, boolean pricesIncludeTax, Boolean active,
+                       List<@Valid @NotNull Cash> otherCash) {
     }
 
-    record Close(@NotNull @PositiveOrZero BigDecimal counted, @Size(max = 250) String note) {
+    record Open(@NotNull @PositiveOrZero BigDecimal openingFloat, Map<String, @PositiveOrZero BigDecimal> otherFloats) {
+    }
+
+    record Close(@NotNull @PositiveOrZero BigDecimal counted, Map<String, @PositiveOrZero BigDecimal> otherCounted, @Size(max = 250) String note) {
     }
 
     record Item(@NotNull Long productId, @NotNull @Positive @Digits(integer = 8, fraction = 4) BigDecimal quantity,
@@ -51,12 +58,19 @@ class PosController {
     record Tender(@NotBlank @Size(max = 60) String method, @NotNull @Positive @Digits(integer = 12, fraction = 4) BigDecimal amount) {
     }
 
-    record SaleRequest(@NotNull Long tillId, @NotBlank @Size(max = 40) String clientRef, Long customerId,
+    record SaleRequest(@NotNull Long tillId, @NotBlank @Size(max = 40) String clientRef, Long customerId, @Size(min = 3, max = 3) String currencyCode,
                        @NotEmpty @Size(max = 200) List<@Valid @NotNull Item> items, @NotEmpty @Size(max = 6) List<@Valid @NotNull Tender> tenders) {
     }
 
     record Till(long id, String name, long branchId, long cashAccountId, long customerId, boolean pricesIncludeTax, boolean active,
-                Long shiftId, String openedBy, BigDecimal openingFloat) {
+                Long shiftId, String openedBy, List<Cash> otherCash) {
+    }
+
+    private record TillRow(long id, String name, long branchId, long cashAccountId, long customerId, boolean pricesIncludeTax,
+                           boolean active, Long shiftId, String openedBy) {
+    }
+
+    private record Drawer(String currencyCode, BigDecimal opening) {
     }
 
     private record Product(long id, String name, BigDecimal salesPrice, Long taxCodeId, Long salesAccountId) {
@@ -71,9 +85,11 @@ class PosController {
     private final PartyRepository parties;
     private final FiscalController fiscal;
     private final LogService logs;
+    private final TransactionTemplate transaction;
 
     PosController(JdbcClient jdbc, EntityManager entities, TradeService trade, PaymentService payments, PostingService posting,
-                  JournalService journals, PartyRepository parties, FiscalController fiscal, LogService logs) {
+                  JournalService journals, PartyRepository parties, FiscalController fiscal, LogService logs,
+                  TransactionTemplate transaction) {
         this.jdbc = jdbc;
         this.entities = entities;
         this.trade = trade;
@@ -83,6 +99,7 @@ class PosController {
         this.parties = parties;
         this.fiscal = fiscal;
         this.logs = logs;
+        this.transaction = transaction;
     }
 
     // ---- tills and shifts
@@ -91,7 +108,8 @@ class PosController {
     @PreAuthorize("hasAnyAuthority('POS.SALE.VIEW', 'POS.TILL.VIEW')")
     Map<String, Object> tills() {
         RequestContext c = RequestContext.get();
-        return Map.of("tills", tillRows(""),
+        return Map.of("tills", tillRows(""), "baseCurrency", baseCurrency(),
+                "currencies", jdbc.sql("select code from currency where active and code <> ? order by code").param(baseCurrency()).query(String.class).list(),
                 "accounts", jdbc.sql("select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ? "
                                 + "and account_type = 'ASSET' and postable and active and not is_deleted order by code")
                         .params(c.companyId(), c.tenantId()).query().listOfRows());
@@ -103,13 +121,15 @@ class PosController {
     void createTill(@Valid @RequestBody TillRequest r) {
         RequestContext c = RequestContext.get();
         long branch = branch();
-        cashAccount(r.cashAccountId());
+        cashAccount(r.cashAccountId(), baseCurrency());
         try {
             jdbc.sql("insert into pos_till (tenant_id, company_id, branch_id, name, cash_account_id, customer_id, prices_include_tax) values (?, ?, ?, ?, ?, ?, ?)")
                     .params(c.tenantId(), c.companyId(), branch, r.name().trim(), r.cashAccountId(), walkIn(), r.pricesIncludeTax()).update();
         } catch (DuplicateKeyException e) {
             throw ApiException.bad("This branch already has a till with that name");
         }
+        otherCash(jdbc.sql("select id from pos_till where branch_id = ? and tenant_id = ? and name = ?")
+                .params(branch, c.tenantId(), r.name().trim()).query(Long.class).single(), r.otherCash());
         logs.audit("CREATE", "Till", branch, null, r);
     }
 
@@ -117,14 +137,33 @@ class PosController {
     @PreAuthorize("hasAuthority('POS.TILL.EDIT')")
     @Transactional
     void updateTill(@PathVariable long id, @Valid @RequestBody TillRequest r) {
+        lock(id);
         Till till = till(id);
-        cashAccount(r.cashAccountId());
-        if (till.shiftId() != null && till.cashAccountId() != r.cashAccountId()) {
-            throw ApiException.bad("Cash up before changing the cash account");
+        cashAccount(r.cashAccountId(), baseCurrency());
+        if (till.shiftId() != null && (till.cashAccountId() != r.cashAccountId()
+                || !new HashSet<>(till.otherCash()).equals(new HashSet<>(r.otherCash() == null ? List.of() : r.otherCash())))) {
+            throw ApiException.bad("Cash up before changing the cash accounts");
         }
         jdbc.sql("update pos_till set name = ?, cash_account_id = ?, prices_include_tax = ?, active = ? where id = ?")
                 .params(r.name().trim(), r.cashAccountId(), r.pricesIncludeTax(), !Boolean.FALSE.equals(r.active()), id).update();
+        if (till.shiftId() == null) {
+            otherCash(id, r.otherCash());
+        }
         logs.audit("UPDATE", "Till", id, null, r);
+    }
+
+    private void otherCash(long till, List<Cash> cash) {
+        jdbc.sql("delete from pos_till_cash where till_id = ?").param(till).update();
+        Set<String> seen = new HashSet<>();
+        for (Cash x : cash == null ? List.<Cash>of() : cash) {
+            if (x.currencyCode().equals(baseCurrency()) || !seen.add(x.currencyCode())
+                    || jdbc.sql("select count(*) from currency where code = ? and active").param(x.currencyCode()).query(Long.class).single() == 0) {
+                throw ApiException.bad("List each other currency once");
+            }
+            cashAccount(x.accountId(), x.currencyCode());
+            jdbc.sql("insert into pos_till_cash (till_id, currency_code, account_id) values (?, ?, ?)")
+                    .params(till, x.currencyCode(), x.accountId()).update();
+        }
     }
 
     @PostMapping("/tills/{id}/open")
@@ -137,12 +176,22 @@ class PosController {
             throw ApiException.bad(till.active() ? "This till is already open" : "This till is switched off");
         }
         RequestContext c = RequestContext.get();
-        jdbc.sql("insert into pos_shift (tenant_id, till_id, status, opening_float, opened_by, opened_at) values (?, ?, 'OPEN', ?, ?, utc_timestamp(6))")
-                .params(c.tenantId(), id, r.openingFloat(), c.actor()).update();
+        jdbc.sql("insert into pos_shift (tenant_id, till_id, status, opened_by, opened_at) values (?, ?, 'OPEN', ?, utc_timestamp(6))")
+                .params(c.tenantId(), id, c.actor()).update();
+        long shift = jdbc.sql("select id from pos_shift where till_id = ? and status = 'OPEN'").param(id).query(Long.class).single();
+        float_(shift, baseCurrency(), r.openingFloat());
+        for (Cash other : till.otherCash()) {
+            float_(shift, other.currencyCode(), r.otherFloats() == null ? null : r.otherFloats().get(other.currencyCode()));
+        }
         logs.audit("OPEN", "Till", id, null, Map.of("float", r.openingFloat()));
     }
 
-    /** What the drawer should hold, and what was taken by each method. */
+    private void float_(long shift, String currency, BigDecimal opening) {
+        jdbc.sql("insert into pos_shift_cash (shift_id, currency_code, opening) values (?, ?, ?)")
+                .params(shift, currency, opening == null ? BigDecimal.ZERO : opening).update();
+    }
+
+    /** What each drawer should hold, and what was taken by each method. */
     @GetMapping("/tills/{id}/summary")
     @PreAuthorize("hasAnyAuthority('POS.SALE.VIEW', 'POS.TILL.VIEW')")
     Map<String, Object> summary(@PathVariable long id) {
@@ -150,45 +199,60 @@ class PosController {
         if (till.shiftId() == null) {
             throw ApiException.bad("This till is not open");
         }
+        List<Map<String, Object>> cash = drawers(till).stream().map(d -> Map.<String, Object>of(
+                "currency", d.currencyCode(), "opening", d.opening(), "expected", expected(till, d))).toList();
         List<Map<String, Object>> methods = jdbc.sql("""
-                        select p.method, sum(p.amount) amount from pos_sale_payment p join pos_sale s on s.id = p.sale_id
-                        where s.shift_id = ? and not s.voided group by p.method order by p.method""").param(till.shiftId()).query().listOfRows();
+                        select p.method, s.currency_code currency, sum(p.amount) amount from pos_sale_payment p join pos_sale s on s.id = p.sale_id
+                        where s.shift_id = ? and not s.voided group by p.method, s.currency_code order by p.method, s.currency_code""")
+                .param(till.shiftId()).query().listOfRows();
         List<Map<String, Object>> sales = jdbc.sql("""
-                        select s.id, s.invoice_id invoiceId, d.document_number number, s.total, s.voided, cast(s.created_at as char) createdAt,
-                          s.created_by createdBy, f.gateway_id is not null fiscalised
+                        select s.id, s.invoice_id invoiceId, d.document_number number, s.currency_code currency, s.total, s.voided,
+                          cast(s.created_at as char) createdAt, s.created_by createdBy, f.gateway_id is not null fiscalised
                         from pos_sale s join trade_document d on d.id = s.invoice_id left join fiscal_receipt f on f.document_id = d.id
                         where s.shift_id = ? order by s.id desc limit 100""").param(till.shiftId()).query().listOfRows();
-        return Map.of("expected", expected(till), "openingFloat", till.openingFloat(), "methods", methods, "sales", sales);
+        return Map.of("cash", cash, "expected", cash.getFirst().get("expected"), "methods", methods, "sales", sales);
     }
 
-    /** Cash-up: the counted drawer against what should be there. Any difference is posted. */
+    /** Cash-up: each counted drawer against what should be there. Any difference is posted in its currency. */
     @PostMapping("/tills/{id}/close")
     @PreAuthorize("hasAuthority('POS.SALE.CREATE')")
     @Transactional
-    Map<String, BigDecimal> close(@PathVariable long id, @Valid @RequestBody Close r) {
+    Map<String, Object> close(@PathVariable long id, @Valid @RequestBody Close r) {
         lock(id);
         Till till = till(id);
         if (till.shiftId() == null) {
             throw ApiException.bad("This till is not open");
         }
         branchOf(till);
-        BigDecimal expected = expected(till), difference = r.counted().subtract(expected);
-        Long journal = null;
-        if (difference.signum() != 0) {
-            boolean over = difference.signum() > 0;
-            BigDecimal amount = difference.abs(), zero = BigDecimal.ZERO;
-            long other = posting.account("POS_DIFFERENCE");
-            String text = till.name() + (over ? " over" : " short");
-            journal = journals.postSystem("CASH", till.branchId(), LocalDate.now(), baseCurrency(), BigDecimal.ONE, text, "Cash-up", List.of(
-                    new SystemLine(over ? till.cashAccountId() : other, text, amount, zero, amount, zero),
-                    new SystemLine(over ? other : till.cashAccountId(), text, zero, amount, zero, amount))).getId();
-            entities.flush();
+        String base = baseCurrency();
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (Drawer d : drawers(till)) {
+            BigDecimal counted = d.currencyCode().equals(base) ? r.counted() : r.otherCounted() == null ? null : r.otherCounted().get(d.currencyCode());
+            if (counted == null) {
+                throw ApiException.bad("Enter the " + d.currencyCode() + " counted, even if it is nothing");
+            }
+            BigDecimal expected = expected(till, d), difference = counted.subtract(expected);
+            Long journal = null;
+            if (difference.signum() != 0) {
+                boolean over = difference.signum() > 0;
+                BigDecimal rate = rate(d.currencyCode());
+                BigDecimal amount = difference.abs(), zero = BigDecimal.ZERO;
+                BigDecimal inBase = amount.multiply(rate).setScale(posting.decimals(base), RoundingMode.HALF_UP);
+                long other = posting.account("POS_DIFFERENCE"), drawer = account(till, d.currencyCode());
+                String text = till.name() + (over ? " over " : " short ") + d.currencyCode();
+                journal = journals.postSystem("CASH", till.branchId(), LocalDate.now(), d.currencyCode(), rate, text, "Cash-up", List.of(
+                        new SystemLine(over ? drawer : other, text, amount, zero, inBase, zero),
+                        new SystemLine(over ? other : drawer, text, zero, amount, zero, inBase))).getId();
+                entities.flush();
+            }
+            jdbc.sql("update pos_shift_cash set expected = ?, counted = ?, difference = ?, journal_id = ? where shift_id = ? and currency_code = ?")
+                    .params(Arrays.asList(expected, counted, difference, journal, till.shiftId(), d.currencyCode())).update();
+            results.add(Map.of("currency", d.currencyCode(), "expected", expected, "counted", counted, "difference", difference));
         }
-        jdbc.sql("update pos_shift set status = 'CLOSED', counted = ?, expected = ?, difference = ?, journal_id = ?, note = ?, closed_by = ?, "
-                        + "closed_at = utc_timestamp(6) where id = ?")
-                .params(Arrays.asList(r.counted(), expected, difference, journal, r.note(), RequestContext.get().actor(), till.shiftId())).update();
-        logs.audit("CLOSE", "Till", id, null, Map.of("expected", expected, "counted", r.counted()));
-        return Map.of("expected", expected, "difference", difference);
+        jdbc.sql("update pos_shift set status = 'CLOSED', note = ?, closed_by = ?, closed_at = utc_timestamp(6) where id = ?")
+                .params(Arrays.asList(r.note(), RequestContext.get().actor(), till.shiftId())).update();
+        logs.audit("CLOSE", "Till", id, null, results);
+        return Map.of("expected", results.getFirst().get("expected"), "difference", results.getFirst().get("difference"), "currencies", results);
     }
 
     @GetMapping("/shifts")
@@ -197,11 +261,11 @@ class PosController {
         RequestContext c = RequestContext.get();
         return jdbc.sql("""
                         select s.id, t.name till, s.status, cast(s.opened_at as char) openedAt, s.opened_by openedBy, cast(s.closed_at as char) closedAt,
-                          s.opening_float openingFloat, s.expected, s.counted, s.difference, s.note,
-                          coalesce((select sum(x.total) from pos_sale x where x.shift_id = s.id and not x.voided), 0) sales
-                        from pos_shift s join pos_till t on t.id = s.till_id
+                          k.currency_code currency, k.opening openingFloat, k.expected, k.counted, k.difference, s.note,
+                          coalesce((select sum(x.total) from pos_sale x where x.shift_id = s.id and x.currency_code = k.currency_code and not x.voided), 0) sales
+                        from pos_shift s join pos_till t on t.id = s.till_id join pos_shift_cash k on k.shift_id = s.id
                         where t.company_id = :company and t.tenant_id = :tenant and (:branch is null or t.branch_id = :branch)
-                        order by s.id desc limit 200""")
+                        order by s.id desc, k.currency_code limit 400""")
                 .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).query().listOfRows();
     }
 
@@ -209,9 +273,17 @@ class PosController {
 
     @GetMapping("/products")
     @PreAuthorize("hasAuthority('POS.SALE.VIEW')")
-    Map<String, Object> products() {
+    Map<String, Object> products(@RequestParam(required = false) Long tillId) {
         RequestContext c = RequestContext.get();
-        return Map.of(
+        String base = baseCurrency();
+        // What the chosen till can take today: a currency without an exchange rate cannot be priced.
+        List<Map<String, Object>> currencies = new ArrayList<>(List.of(Map.of("code", base, "rate", BigDecimal.ONE)));
+        if (tillId != null) {
+            for (Cash other : till(tillId).otherCash()) {
+                latestRate(other.currencyCode()).ifPresent(rate -> currencies.add(Map.of("code", other.currencyCode(), "rate", rate)));
+            }
+        }
+        return Map.of("currencies", currencies, "fiscal", fiscal.onPointOfSale(c.branchId()),
                 "products", jdbc.sql("""
                                 select p.id, p.code, p.name, p.barcode, p.sales_price price, p.track_stock trackStock, coalesce(t.rate, 0) taxRate,
                                   b.quantity, g.name category
@@ -220,17 +292,38 @@ class PosController {
                                   left join product_category g on g.id = p.category_id
                                 where p.company_id = :company and p.tenant_id = :tenant and p.active and not p.is_deleted order by p.name limit 3000""")
                         .param("branch", c.branchId()).param("company", c.companyId()).param("tenant", c.tenantId()).query().listOfRows(),
-                "methods", jdbc.sql("select name from payment_method where company_id = ? and tenant_id = ? and active and account_id is not null order by name")
-                        .params(c.companyId(), c.tenantId()).query(String.class).list(),
+                // currency is null when the method's account takes any currency.
+                "methods", jdbc.sql("select m.name, a.currency_code currency from payment_method m join account a on a.id = m.account_id "
+                                + "where m.company_id = ? and m.tenant_id = ? and m.active order by m.name")
+                        .params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "customers", jdbc.sql("select id, name from party where company_id = ? and tenant_id = ? and kind = 'CUSTOMER' and active and not is_deleted order by name")
                         .params(c.companyId(), c.tenantId()).query().listOfRows());
     }
 
-    /** All or nothing: invoice, receipts and stock. The same clientRef sent twice returns the first sale. */
+    /**
+     * Records the sale, then sends it to ZIMRA if the branch fiscalises at the till. A sale stands even when ZIMRA
+     * cannot be reached: "fiscal" says OFF, DONE or FAILED.
+     */
     @PostMapping("/sales")
     @PreAuthorize("hasAuthority('POS.SALE.CREATE')")
-    @Transactional
     Map<String, Object> sell(@Valid @RequestBody SaleRequest r) {
+        Map<String, Object> out = new LinkedHashMap<>(transaction.execute(tx -> record(r)));
+        if (!fiscal.onPointOfSale(RequestContext.get().branchId())) {
+            out.put("fiscal", "OFF");
+            return out;
+        }
+        try {
+            fiscal.fiscaliseSale(((Number) out.get("invoiceId")).longValue());
+            out.put("fiscal", "DONE");
+        } catch (ApiException e) {
+            out.put("fiscal", "FAILED");
+            out.put("fiscalError", e.getMessage());
+        }
+        return out;
+    }
+
+    /** All or nothing: invoice, receipts and stock. The same clientRef sent twice returns the first sale. */
+    private Map<String, Object> record(SaleRequest r) {
         RequestContext c = RequestContext.get();
         lock(r.tillId());
         Optional<Map<String, Object>> done = jdbc.sql("select id, invoice_id invoiceId, total, change_given changeGiven from pos_sale where tenant_id = ? and client_ref = ?")
@@ -243,6 +336,13 @@ class PosController {
         if (till.shiftId() == null) {
             throw ApiException.bad("Open the till first");
         }
+        String base = baseCurrency();
+        String currency = r.currencyCode() == null ? base : r.currencyCode();
+        if (!currency.equals(base) && till.otherCash().stream().noneMatch(x -> x.currencyCode().equals(currency))) {
+            throw ApiException.bad("This till does not take " + currency);
+        }
+        BigDecimal rate = rate(currency);
+        int scale = posting.decimals(currency);
         boolean mayPrice = c.permissions().contains("POS.SALE.EDIT");
         List<TradeService.Line> lines = new ArrayList<>();
         for (Item item : r.items()) {
@@ -250,17 +350,18 @@ class PosController {
                             + "where id = ? and company_id = ? and tenant_id = ? and active and not is_deleted")
                     .params(item.productId(), c.companyId(), c.tenantId()).query(Product.class).optional()
                     .orElseThrow(() -> ApiException.bad("A product on this sale is no longer sold"));
-            BigDecimal price = item.unitPrice() == null ? p.salesPrice() : item.unitPrice();
+            // Prices are kept in the base currency; in another they are converted at the latest rate.
+            BigDecimal listed = currency.equals(base) ? p.salesPrice() : p.salesPrice().divide(rate, scale, RoundingMode.HALF_UP);
+            BigDecimal price = item.unitPrice() == null ? listed : item.unitPrice();
             BigDecimal discount = item.discountPercent() == null ? BigDecimal.ZERO : item.discountPercent();
-            if (!mayPrice && (price.compareTo(p.salesPrice()) != 0 || discount.signum() != 0)) {
+            if (!mayPrice && (price.compareTo(listed) != 0 || discount.signum() != 0)) {
                 throw ApiException.forbidden("You may not change prices or give discounts");
             }
             lines.add(new TradeService.Line(p.id(), p.salesAccountId(), p.name(), item.quantity(), price, discount, p.taxCodeId()));
         }
-        String currency = baseCurrency();
         long customer = r.customerId() == null ? till.customerId() : r.customerId();
         LocalDate today = LocalDate.now();
-        TradeDocument invoice = trade.create(Kind.INVOICE, new TradeService.Draft(customer, today, today, currency, null,
+        TradeDocument invoice = trade.create(Kind.INVOICE, new TradeService.Draft(customer, today, today, currency, currency.equals(base) ? null : rate,
                 till.pricesIncludeTax(), "POS " + till.name(), null, null, lines));
         trade.post(Kind.INVOICE, invoice.getId());
 
@@ -274,9 +375,9 @@ class PosController {
         if (change.compareTo(cash) > 0) {
             throw ApiException.bad("Change can only be given from cash. Lower the other amounts");
         }
-        jdbc.sql("insert into pos_sale (tenant_id, shift_id, invoice_id, client_ref, total, tendered, change_given, created_by, created_at) "
-                        + "values (?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
-                .params(c.tenantId(), till.shiftId(), invoice.getId(), r.clientRef(), total, tendered, change, c.actor()).update();
+        jdbc.sql("insert into pos_sale (tenant_id, shift_id, invoice_id, client_ref, currency_code, total, tendered, change_given, created_by, created_at) "
+                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
+                .params(c.tenantId(), till.shiftId(), invoice.getId(), r.clientRef(), currency, total, tendered, change, c.actor()).update();
         long sale = jdbc.sql("select id from pos_sale where tenant_id = ? and client_ref = ?").params(c.tenantId(), r.clientRef()).query(Long.class).single();
 
         BigDecimal owing = total;
@@ -287,11 +388,11 @@ class PosController {
                 continue;
             }
             boolean isCash = t.method().equals("Cash");
-            long account = isCash ? till.cashAccountId() : jdbc.sql(
+            long account = isCash ? account(till, currency) : jdbc.sql(
                             "select account_id from payment_method where company_id = ? and tenant_id = ? and name = ? and active and account_id is not null")
                     .params(c.companyId(), c.tenantId(), t.method()).query(Long.class).optional()
                     .orElseThrow(() -> ApiException.bad("Unknown payment method: " + t.method()));
-            var receipt = payments.record(true, new PaymentService.Request(customer, account, today, currency, null, amount,
+            var receipt = payments.record(true, new PaymentService.Request(customer, account, today, currency, currency.equals(base) ? null : rate, amount,
                     "POS " + t.method(), List.of(new PaymentService.Allocation(invoice.getId(), amount))));
             entities.flush();
             jdbc.sql("insert into pos_sale_payment (sale_id, method, cash, amount, payment_id) values (?, ?, ?, ?, ?)")
@@ -313,6 +414,7 @@ class PosController {
                           s.voided, s.created_by cashier
                         from pos_sale s join trade_document d on d.id = s.invoice_id join party p on p.id = d.party_id where s.id = ?""")
                 .param(id).query().singleRow());
+        out.put("fiscalExpected", fiscal.onPointOfSale(RequestContext.get().branchId()));
         out.put("lines", jdbc.sql("""
                         select l.description, l.quantity, l.unit_price unitPrice, l.discount_percent discountPercent, l.net, l.tax,
                           t.rate taxRate, r.hs_code hsCode
@@ -332,7 +434,11 @@ class PosController {
     @PostMapping("/sales/{id}/fiscalise")
     @PreAuthorize("hasAuthority('POS.SALE.CREATE')")
     Object fiscalise(@PathVariable long id) {
-        return fiscal.fiscaliseSale(invoiceOf(id));
+        long invoice = invoiceOf(id);
+        if (!fiscal.onPointOfSale(RequestContext.get().branchId())) {
+            throw ApiException.bad("Fiscalisation is not switched on for the point of sale in this branch");
+        }
+        return fiscal.fiscaliseSale(invoice);
     }
 
     /** Undoes a sale of the open shift that ZIMRA has not received. */
@@ -363,20 +469,48 @@ class PosController {
                 .params(sale, c.tenantId(), c.companyId(), branch()).query(Long.class).optional().orElseThrow(ApiException::notFound);
     }
 
-    private BigDecimal expected(Till till) {
-        return till.openingFloat().add(jdbc.sql("""
+    private List<Drawer> drawers(Till till) {
+        // The base currency first.
+        return jdbc.sql("select currency_code, opening from pos_shift_cash where shift_id = ? order by currency_code <> ?, currency_code")
+                .params(till.shiftId(), baseCurrency()).query(Drawer.class).list();
+    }
+
+    private BigDecimal expected(Till till, Drawer drawer) {
+        return drawer.opening().add(jdbc.sql("""
                         select coalesce(sum(p.amount), 0) from pos_sale_payment p join pos_sale s on s.id = p.sale_id
-                        where s.shift_id = ? and p.cash and not s.voided""").param(till.shiftId()).query(BigDecimal.class).single());
+                        where s.shift_id = ? and s.currency_code = ? and p.cash and not s.voided""")
+                .params(till.shiftId(), drawer.currencyCode()).query(BigDecimal.class).single());
+    }
+
+    private long account(Till till, String currency) {
+        return currency.equals(baseCurrency()) ? till.cashAccountId()
+                : till.otherCash().stream().filter(x -> x.currencyCode().equals(currency)).map(Cash::accountId).findFirst()
+                .orElseThrow(() -> ApiException.bad("This till does not take " + currency));
+    }
+
+    private Optional<BigDecimal> latestRate(String currency) {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("select rate from exchange_rate where company_id = ? and tenant_id = ? and currency_code = ? and rate_date <= ? order by rate_date desc limit 1")
+                .params(c.companyId(), c.tenantId(), currency, LocalDate.now()).query(BigDecimal.class).optional();
+    }
+
+    private BigDecimal rate(String currency) {
+        return currency.equals(baseCurrency()) ? BigDecimal.ONE
+                : latestRate(currency).orElseThrow(() -> ApiException.bad("Enter an exchange rate for " + currency + " first"));
     }
 
     private List<Till> tillRows(String extra) {
         RequestContext c = RequestContext.get();
         return jdbc.sql("""
                         select t.id, t.name, t.branch_id, t.cash_account_id, t.customer_id, t.prices_include_tax, t.active,
-                          s.id shift_id, s.opened_by, s.opening_float
+                          s.id shift_id, s.opened_by
                         from pos_till t left join pos_shift s on s.till_id = t.id and s.status = 'OPEN'
                         where t.company_id = :company and t.tenant_id = :tenant and (:branch is null or t.branch_id = :branch)""" + extra + " order by t.name")
-                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).query(Till.class).list();
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).query(TillRow.class).list().stream()
+                .map(t -> new Till(t.id(), t.name(), t.branchId(), t.cashAccountId(), t.customerId(), t.pricesIncludeTax(), t.active(),
+                        t.shiftId(), t.openedBy(), jdbc.sql("select currency_code, account_id from pos_till_cash where till_id = ? order by currency_code")
+                        .param(t.id()).query(Cash.class).list()))
+                .toList();
     }
 
     private Till till(long id) {
@@ -403,12 +537,12 @@ class PosController {
         }
     }
 
-    private void cashAccount(long id) {
+    private void cashAccount(long id, String currency) {
         RequestContext c = RequestContext.get();
         if (jdbc.sql("select count(*) from account where id = ? and company_id = ? and tenant_id = ? and account_type = 'ASSET' and postable and active "
                         + "and (currency_code is null or currency_code = ?)")
-                .params(id, c.companyId(), c.tenantId(), baseCurrency()).query(Long.class).single() == 0) {
-            throw ApiException.bad("Choose a cash account in " + baseCurrency());
+                .params(id, c.companyId(), c.tenantId(), currency).query(Long.class).single() == 0) {
+            throw ApiException.bad("Choose a cash account that takes " + currency);
         }
     }
 

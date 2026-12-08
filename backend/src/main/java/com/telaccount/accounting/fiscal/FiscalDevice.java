@@ -19,5 +19,6 @@ public class FiscalDevice extends TenantEntity {
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String tokenCipher;
     private boolean autoFiscalise;
+    private boolean useOnPos = true;
     private boolean active = true;
 }

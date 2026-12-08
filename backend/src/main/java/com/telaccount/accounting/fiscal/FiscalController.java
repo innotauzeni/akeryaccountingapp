@@ -32,10 +32,10 @@ import java.util.*;
 @RequestMapping("/api")
 public class FiscalController {
     record DeviceRequest(@NotNull Long branchId, @NotBlank @Pattern(regexp = "[A-Za-z0-9-]{1,60}") String deviceId,
-                         @Size(max = 200) String token, boolean autoFiscalise, boolean active) {
+                         @Size(max = 200) String token, boolean autoFiscalise, boolean active, Boolean useOnPos) {
     }
 
-    record DeviceView(Long id, Long branchId, String branch, String deviceId, String token, boolean autoFiscalise, boolean active) {
+    record DeviceView(Long id, Long branchId, String branch, String deviceId, String token, boolean autoFiscalise, boolean active, boolean useOnPos) {
     }
 
     record Receipt(String status, String gatewayId, Long receiptGlobalNo, Integer fiscalDayNo, String qrUrl, BigDecimal total,
@@ -84,7 +84,7 @@ public class FiscalController {
         // The token never leaves the server again; the screen only shows that one is stored.
         List<DeviceView> rows = devices.findAll().stream().filter(d -> d.getCompanyId().equals(company()))
                 .map(d -> new DeviceView(d.getId(), d.getBranchId(), branches.get(d.getBranchId()), d.getDeviceId(),
-                        null, d.isAutoFiscalise(), d.isActive()))
+                        null, d.isAutoFiscalise(), d.isActive(), d.isUseOnPos()))
                 .toList();
         return Listing.inMemory(rows, params, r -> r.branch() + " " + r.deviceId());
     }
@@ -139,6 +139,9 @@ public class FiscalController {
         }
         d.setAutoFiscalise(r.autoFiscalise());
         d.setActive(r.active());
+        if (r.useOnPos() != null) {
+            d.setUseOnPos(r.useOnPos());
+        }
         devices.save(d);
         logs.audit("SAVE", "FiscalDevice", d.getId(), null, Map.of("branchId", r.branchId(), "deviceId", r.deviceId()));
     }
@@ -180,6 +183,12 @@ public class FiscalController {
     @PostMapping("/fiscal/{slug}/{id}")
     Receipt fiscalise(@PathVariable String slug, @PathVariable long id) {
         return send(salesKind(slug, "FISCALISE"), id);
+    }
+
+    /** Whether counter sales in this branch are to be sent to ZIMRA: a device is set up, active and used at the till. */
+    public boolean onPointOfSale(Long branchId) {
+        return branchId != null && devices.findAll().stream()
+                .anyMatch(d -> d.getBranchId().equals(branchId) && d.isActive() && d.isUseOnPos() && d.getTokenCipher() != null);
     }
 
     /** For the point of sale, which has its own permission to sell. */
