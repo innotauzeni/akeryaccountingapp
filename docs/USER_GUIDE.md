@@ -391,3 +391,68 @@ Tenants are your **customers**: add them there first. Choose a branch.
 - A period is billed whole: there is no part-month charge when a lease starts or ends mid-period. Enter a one-off invoice if you need one.
 - Cancel or delete a rent invoice and its period can be billed again.
 - Billing is run by you; it does not happen automatically.
+
+## 30. Investments
+
+**Accounting > Investments**, with a branch selected, for fixed deposits, treasury bills, money market funds and shares.
+
+- **New investment** posts the money moving at once. For one you already held, tick the box so no money moves.
+- Open it to record: *Income received*; *Income added to it*; *Withdraw or sell* (enter the money received and, if different, how much of the investment it takes out, and the difference is a gain or loss); or *New market value*.
+- The latest entry can be reversed. The placement itself cannot: withdraw it instead.
+- Expected interest is simple interest to maturity, for information only. Interest is not accrued.
+
+## 31. Financial reports and printing
+
+- **Trial Balance**: opening, movement and closing, each in debit and credit columns, grouped by account type, with a balance check. Click an account to open its ledger.
+- **General Ledger**: every account with its entries and running balance (*Dr* or *Cr*), or one account from the list.
+- **Profit and Loss** and **Balance Sheet** show the period or date; the balance sheet confirms that assets equal liabilities and equity.
+- **Print / PDF** opens the print window; choose *Save as PDF*. A4 portrait suits most reports; choose landscape for wide ones.
+
+**Company heading.** Fill in address, phone, email, website, TIN and VAT number under **Organisation > Companies**. They print on every report and document, with the branch when one is selected. The logo is set in General Settings.
+
+Invoices, credit notes, purchase invoices and debit notes print as finished documents with both parties' details, tax, balance due, and on invoices your bank details and terms. For a fiscalised invoice use **Fiscal PDF** for the version with the ZIMRA QR code.
+
+## 32. Payroll
+
+### Set up, and check the figures
+1. **Payroll > Tax Tables & Pay Items > Start from published USD** (or ZWG). The PAYE bands and 3% AIDS levy are copied from ZIMRA's 2025 tables. **NSSA (4.5% each, USD ceiling 700) and ZIMDEF (1%) did not come from an official page: check them**, and enter the current ZWG NSSA ceiling if you pay in ZWG.
+2. Correct anything that has changed, tick that you have checked, and save. No pay run is possible on an unconfirmed table. Saving again without the tick un-confirms it.
+3. Add allowances and deductions as pay items, saying whether each allowance is taxed and whether NSSA applies to it.
+4. **Employees**: salary, currency, bank details, monthly allowances and deductions, any monthly tax credit, cost centre.
+
+### Each month
+1. Choose a branch. **Pay Runs > Work out pay** for the month and currency.
+2. **Adjust** a payslip for one-off items such as overtime; entering 0 removes an item.
+3. **Post** (or submit, if an approval rule for *Pay run* applies). Then **Pay salaries** from a bank account.
+4. Print payslips, and download the **bank and tax schedule**.
+
+**Calculation:** NSSA on pensionable pay up to the ceiling; taxable pay is taxable earnings less the employee's NSSA; PAYE from the bands less the tax credit; AIDS levy on the PAYE. ZIMDEF and the employer's NSSA are company costs.
+
+**Posted:** salaries and employer contributions to expense (by cost centre); net pay, PAYE, NSSA, ZIMDEF and deductions as amounts you owe. Pay ZIMRA, NSSA and ZIMDEF with Spend Money against those accounts.
+
+### Not handled
+- One currency per employee. ZIMRA requires split USD and ZWG salaries to be taxed on the USD table and apportioned.
+- No automatic bonus exemption, medical credit, benefits-in-kind valuation, leave, pro-rating of part months or annual (cumulative) tax method.
+- No ZIMRA or NSSA return files: use the schedule to complete them.
+- Only users with payroll permissions see salaries, but payroll totals appear in the ledger like any posting.
+
+## 33. Webhooks, system keys, payment methods and notifications
+
+### Webhooks (Settings > Webhooks)
+Tell another system when something happens: an invoice posted, a receipt recorded, a customer changed and so on.
+1. Give a name and an **https** address, choose events, save, and **copy the signing secret** (shown once).
+2. **Send test**, then look under *Recent messages*.
+
+Your system receives JSON: `{id, event, occurredAt, companyId, branchId, recordId}`, with headers `X-Akery-Event`, `X-Akery-Delivery` and `X-Akery-Signature` (`sha256=` HMAC-SHA256 of the body using the secret). Check the signature, answer with a 2xx status, then read details through the API. Failures are retried after 1, 5, 30 and 120 minutes. A message can arrive more than once: use `id` to ignore repeats. No amounts or personal details are sent.
+
+### System keys (Settings > System Keys)
+A key lets a program use the API for one company. Choose *Read only* or *Read and write*, and how long it lasts. **Copy it when shown.** Send `Authorization: Bearer ak_…`, and `X-Branch-Id` to create things. A key never exceeds its creator's own permissions, cannot reach users, roles, settings, logs or sign-in, and stops if that person is deactivated. Revoke it at once if it leaks.
+
+### Payment methods (Settings > Payment Methods)
+List how you pay and get paid (cash, transfer, EcoCash, swipe) with the usual account. Receipts and payments then offer the method, which fills in the account and is kept on the record.
+
+### Notifications
+The bell lists what needs attention: approvals waiting, overdue customer invoices, supplier invoices due, low stock, loans in arrears, maturing investments, late purchase orders and failed webhooks. It reflects the current position; there is nothing to mark as read, and nothing is emailed.
+
+### Compulsory cost centres
+**General Settings > Accounting > Require a cost centre on income and expense lines.** It applies to journals, invoices, bills and cash entries, not to entries the system raises itself.

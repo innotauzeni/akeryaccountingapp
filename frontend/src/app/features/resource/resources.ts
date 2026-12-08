@@ -66,7 +66,8 @@ export const RESOURCES: Resource[] = [
       { key: 'code', label: 'Code', required: true }, { key: 'name', label: 'Name', required: true },
       { key: 'baseCurrency', label: 'Base currency', type: 'select', options: 'currencies', required: true },
       { key: 'businessCategoryId', label: 'Business type', type: 'select', options: 'categories' },
-      { key: 'taxNumber', label: 'TIN' }, { key: 'vatNumber', label: 'VAT number' }, { key: 'address', label: 'Address' }, active,
+      { key: 'taxNumber', label: 'TIN' }, { key: 'vatNumber', label: 'VAT number' }, { key: 'address', label: 'Address (printed on documents)' },
+      { key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' }, { key: 'website', label: 'Website' }, active,
     ],
   },
   {
@@ -299,6 +300,12 @@ export const RESOURCES: Resource[] = [
       { key: 'graceDays', label: 'Grace (working days)', type: 'number', required: true, default: 0 },
       active,
     ],
+  },
+  {
+    key: 'payment-methods', code: 'SET.PAYMETHOD', title: 'Payment methods', subtitle: 'Cash, transfer, EcoCash, swipe: and the account each normally goes through', url: '/api/payment-methods',
+    create: true, edit: true, search: 'Search method', optionsUrl: LEDGER,
+    columns: [col('name', 'Method'), col('account', 'Usual account'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'accountId', label: 'Usual bank or cash account', type: 'select', options: 'accounts' }, active],
   },
   {
     key: 'bank-accounts', code: 'CSH.BANK', title: 'Bank accounts', subtitle: 'Your banks, cash boxes and mobile wallets, with what each holds', url: '/api/bank-accounts',

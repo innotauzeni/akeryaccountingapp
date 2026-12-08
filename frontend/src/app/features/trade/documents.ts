@@ -1,4 +1,4 @@
-import { Letterhead } from '../../shared/print-letterhead';
+import { Sheet, SheetData, money } from '../inventory/sheet';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
@@ -21,9 +21,8 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
 
 /** Invoices, credit notes, bills and debit notes share this screen. */
 @Component({
-  imports: [Letterhead, FormsModule, DatePipe, DecimalPipe, HasPermission, Icon, RouterLink],
+  imports: [Sheet, FormsModule, DatePipe, DecimalPipe, HasPermission, Icon, RouterLink],
   template: `
-    <app-letterhead />
     @if (!form()) {
       <div class="mb-4 flex flex-wrap items-end gap-2">
         <h1 class="mr-auto text-2xl font-bold">{{ kind.title }}</h1>
@@ -84,7 +83,7 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
         @if (detail(); as d) {
           <span class="badge" [class]="badges[d.document.status]">{{ d.document.status }}</span>
           <div class="ml-auto flex flex-wrap gap-2 print:hidden">
-            <button *hasPermission="kind.permission + '.PRINT'" class="btn-light" (click)="print()"><app-icon name="print" /> Print</button>
+            <button *hasPermission="kind.permission + '.PRINT'" class="btn-light" (click)="print()"><app-icon name="print" /> Print / PDF</button>
             @if (editable()) {
               <button *hasPermission="kind.permission + '.DELETE'" class="btn-light !text-red-600" (click)="remove()"><app-icon name="trash" /> Delete</button>
               @if (d.needsApproval) { <button *hasPermission="kind.permission + '.SUBMIT'" class="btn" (click)="act('submit', 'Sent for approval')">Submit for approval</button> }
@@ -200,7 +199,7 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
         </form>
       }
     }
-    <app-letterhead part="foot" [invoice]="slug === 'invoices'" [banks]="banks()" />
+    @if (sheet(); as s) { <app-sheet [data]="s" (closed)="sheet.set(null)" /> }
   `,
 })
 export class Documents implements OnInit {
@@ -212,6 +211,7 @@ export class Documents implements OnInit {
 
   readonly slug: string = this.route.snapshot.data['kind'];
   readonly fiscal = signal<Fiscal | null>(null);
+  readonly sheet = signal<SheetData | null>(null);
   readonly originals = signal<Row[]>([]);
   readonly kind: TradeKind = TRADE[this.slug];
   readonly sales = this.slug === 'invoices' || this.slug === 'credit-notes';
@@ -427,8 +427,42 @@ export class Documents implements OnInit {
     });
   }
 
-  print(): void {
-    window.print();
+  /** A finished document for paper: not a picture of the entry form. */
+  async print(): Promise<void> {
+    const d = this.detail()!;
+    const o = this.options()!;
+    const doc = d.document;
+    const customer = this.kind.party === 'customers';
+    let party: Record<string, any> = {};
+    try {
+      party = (await firstValueFrom(this.http.get<{ party: Record<string, any> }>(`/api/${this.kind.party}/${doc.partyId}/profile`))).party;
+    } catch {
+      // Without permission to open the customer, the name alone is printed.
+    }
+    const settings = this.session.me()?.settings ?? {};
+    const rate = (id: number | null) => o.taxes.find(t => t.id === id)?.rate;
+    const discounted = d.lines.some(l => l.discountPercent);
+    const invoice = this.slug === 'invoices';
+    const banks = this.banks().map(b => [b.currencyCode + ':', b.bankName, b.bankBranch, b.accountName, b.accountNumber, b.swiftCode && 'SWIFT ' + b.swiftCode].filter(Boolean).join(' '));
+    const blocks: [string, string][] = [];
+    if (invoice && (banks.length || settings['print.bankDetails'])) blocks.push(['Bank details', banks.length ? banks.join('\n') : settings['print.bankDetails']]);
+    if (invoice && settings['print.terms']) blocks.push(['Terms', settings['print.terms']]);
+    const fiscal = this.fiscal()?.receipt;
+    const titles: Record<string, string> = { invoices: party['vatNumber'] || this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.vatNumber ? 'Tax invoice' : 'Invoice',
+      'credit-notes': 'Credit note', bills: 'Purchase invoice', 'debit-notes': 'Debit note' };
+    this.sheet.set({
+      title: titles[this.slug], number: doc.number ?? 'Draft ' + doc.id,
+      party: [customer ? 'Bill to' : 'Supplier', doc.party],
+      partyDetails: [party['address'], [party['city'], party['country']].filter(Boolean).join(', '), party['tin'] && 'TIN: ' + party['tin'], party['vatNumber'] && 'VAT: ' + party['vatNumber'], party['phone'], party['email']].filter(Boolean),
+      facts: [['Date', doc.date], ['Due', doc.dueDate], ['Currency', doc.currencyCode], ['Reference', d.reference ?? ''],
+        ['Status', doc.status === 'POSTED' ? '' : doc.status === 'CANCELLED' ? 'CANCELLED' : 'DRAFT - NOT VALID'],
+        ['Fiscal receipt', fiscal?.gatewayId ? String(fiscal.receiptGlobalNo ?? '') : ''], ['Verify at', fiscal?.qrUrl ?? '']],
+      headings: ['Description', 'Quantity', 'Unit price', ...(discounted ? ['Disc %'] : []), 'Tax %', 'Amount'],
+      rows: d.lines.map((l: any) => [l.description, l.quantity, money(l.unitPrice), ...(discounted ? [l.discountPercent || ''] : []), rate(l.taxCodeId) ?? '', money(d.taxInclusive ? l.net + l.tax : l.net)]),
+      totals: [['Net', money(d.netTotal)], ['Tax', money(d.taxTotal)], ...(doc.status === 'POSTED' && doc.outstanding !== doc.total ? [['Paid or credited', money(doc.total - doc.outstanding)], ['Balance due', money(doc.outstanding)]] as [string, string][] : []),
+        [`Total ${doc.currencyCode}`, money(doc.total)]],
+      notes: d.notes, blocks,
+    });
   }
 
   private async run(work: () => Promise<unknown>): Promise<void> {

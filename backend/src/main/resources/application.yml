@@ -39,6 +39,9 @@ app:
   # Encrypts stored gateway tokens. Set APP_SECRET_KEY, and never change it once tokens are saved.
   secret-key: ${APP_SECRET_KEY:}
   # Signs a user out after this long without activity (0 = never).
+  webhooks:
+    # Testing only: lets webhooks reach this machine over http.
+    allow-private-hosts: ${WEBHOOK_ALLOW_PRIVATE:false}
   idle-minutes: ${IDLE_MINUTES:30}
   geoip:
     # Looks up the town and provider of public IP addresses. The address is sent to this service.
@@ -51,3 +54,13 @@ app:
     override-url: ${MAIL_API_OVERRIDE:}
   fiscal:
     base-url: ${FISCAL_BASE_URL:https://fiscalapi.daraerp.co.zw}
+
+# Swagger (API explorer). Off unless API_DOCS=true, so a live server does not publish its API.
+---
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS:false}
+  swagger-ui:
+    enabled: ${API_DOCS:false}
+    persist-authorization: false
+    tags-sorter: alpha

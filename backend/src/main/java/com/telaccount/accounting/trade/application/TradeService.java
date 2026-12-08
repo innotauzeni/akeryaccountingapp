@@ -408,6 +408,10 @@ public class TradeService {
             }
             line.setProductId(in.productId());
             journals.requireCentre(company.getId(), in.costCentreId());
+            // Documents raised by the system from receipts and deliveries are completed by hand before posting.
+            if (d.getGoodsReceiptId() == null && d.getDeliveryNoteId() == null && !OPENING.equals(draft.reference())) {
+                journals.demandCentre(company.getId(), accountId, in.costCentreId());
+            }
             line.setCostCentreId(in.costCentreId());
             line.setAccountId(accountId);
             line.setDescription(in.description());

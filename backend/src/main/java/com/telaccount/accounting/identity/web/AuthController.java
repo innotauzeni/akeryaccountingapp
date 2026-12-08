@@ -48,10 +48,11 @@ class AuthController {
     record PasswordChange(@NotBlank String currentPassword, @NotBlank String newPassword) {
     }
 
-    record BranchOption(Long id, String name, boolean headOffice) {
+    record BranchOption(Long id, String name, boolean headOffice, String address) {
     }
 
-    record CompanyOption(Long id, String name, String baseCurrency, boolean allBranches, List<BranchOption> branches) {
+    record CompanyOption(Long id, String name, String baseCurrency, boolean allBranches, List<BranchOption> branches, String address,
+                         String phone, String email, String website, String taxNumber, String vatNumber) {
     }
 
     record Me(String fullName, String email, String username, String theme,
@@ -163,7 +164,8 @@ class AuthController {
                     return new CompanyOption(company.getId(), company.getName(), company.getBaseCurrency(), all,
                             branches.findByCompanyIdOrderByName(company.getId()).stream().filter(Branch::isActive)
                                     .filter(b -> all || own.stream().anyMatch(g -> b.getId().equals(g.getBranchId())))
-                                    .map(b -> new BranchOption(b.getId(), b.getName(), b.isHeadOffice())).toList());
+                                    .map(b -> new BranchOption(b.getId(), b.getName(), b.isHeadOffice(), b.getAddress())).toList(), company.getAddress(),
+                            company.getPhone(), company.getEmail(), company.getWebsite(), company.getTaxNumber(), company.getVatNumber());
                 }).toList();
         String tenantName = tenants.findById(c.tenantId()).map(Tenant::getName).orElse("");
         Map<String, String> effective = settings.effective(c.companyId(), c.branchId());

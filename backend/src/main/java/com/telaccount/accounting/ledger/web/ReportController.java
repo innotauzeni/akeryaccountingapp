@@ -161,6 +161,53 @@ class ReportController {
         return new Ledger(account.getCode() + " " + account.getName(), opening, entries, balance, raw.size() > LIMIT);
     }
 
+    /** Every account with a balance or movement, each with its entries, for a full general ledger. */
+    @GetMapping("/general-ledger")
+    @PreAuthorize("hasAuthority('RPT.LEDGER.VIEW')")
+    Book generalLedger(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        LocalDate yearStart = yearStart(from, to);
+        record Line(Long accountId, Long journalId, LocalDate journalDate, String journalNumber, String description,
+                    String reference, String branch, BigDecimal baseDebit, BigDecimal baseCredit) {
+        }
+        List<Line> lines = scoped("""
+                select l.account_id, j.id journal_id, j.journal_date, j.journal_number, coalesce(l.description, j.description) description,
+                       j.reference, b.name branch, l.base_debit, l.base_credit
+                from journal_line l join journal j on j.id = l.journal_id join branch b on b.id = j.branch_id
+                where j.tenant_id = :tenant and j.company_id = :company and j.status in ('POSTED','REVERSED')
+                  and j.journal_date between :from and :to %s
+                order by l.account_id, j.journal_date, j.id, l.line_no limit 20001""", "j")
+                .param("from", from).param("to", to).query(Line.class).list();
+        boolean truncated = lines.size() > 20000;
+        Map<Long, List<Line>> byAccount = new HashMap<>();
+        lines.stream().limit(20000).forEach(l -> byAccount.computeIfAbsent(l.accountId(), k -> new ArrayList<>()).add(l));
+        List<BookAccount> book = new ArrayList<>();
+        for (TrialRow row : trialBalance(from, to).rows()) {
+            if (row.accountId() == null) {
+                continue;
+            }
+            BigDecimal balance = row.opening();
+            List<BookEntry> entries = new ArrayList<>();
+            for (Line l : byAccount.getOrDefault(row.accountId(), List.of())) {
+                balance = balance.add(l.baseDebit()).subtract(l.baseCredit());
+                entries.add(new BookEntry(l.journalId(), l.journalDate(), l.journalNumber(), l.description(), l.reference(), l.branch(),
+                        l.baseDebit(), l.baseCredit(), balance));
+            }
+            book.add(new BookAccount(row.accountId(), row.code(), row.name(), row.opening(), row.debit(), row.credit(), row.closing(), entries));
+        }
+        return new Book(book, truncated);
+    }
+
+    record BookEntry(Long journalId, LocalDate date, String number, String description, String reference, String branch,
+                     BigDecimal debit, BigDecimal credit, BigDecimal balance) {
+    }
+
+    record BookAccount(Long accountId, String code, String name, BigDecimal opening, BigDecimal debit, BigDecimal credit,
+                       BigDecimal closing, List<BookEntry> entries) {
+    }
+
+    record Book(List<BookAccount> accounts, boolean truncated) {
+    }
+
     private JdbcClient.StatementSpec scoped(String sql) {
         return scoped(sql, "b");
     }

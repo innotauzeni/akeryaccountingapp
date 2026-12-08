@@ -1,3 +1,4 @@
+import { Letterhead } from '../../shared/print-letterhead';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -16,12 +17,12 @@ function listOf(url: string): string {
 }
 
 @Component({
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, GlobalSearch],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, GlobalSearch, Letterhead],
   template: `
     @if (session.me(); as me) {
       <div class="flex min-h-screen">
         @if (menuOpen()) {
-          <div class="fixed inset-0 z-20 bg-black/40 lg:hidden" (click)="menuOpen.set(false)"></div>
+          <div class="fixed inset-0 z-20 bg-black/40 lg:hidden print:hidden" (click)="menuOpen.set(false)"></div>
           <aside class="print:hidden fixed inset-y-0 left-0 z-30 flex h-screen w-[var(--sidebar-width)] shrink-0 flex-col lg:sticky lg:top-0 lg:h-screen"
             style="background: linear-gradient(165deg, var(--sidebar), var(--sidebar-end)); color: var(--sidebar-text)">
             <a routerLink="/dashboard" class="flex h-20 shrink-0 items-center gap-3 border-b border-white/15 px-4 text-lg font-bold text-white">
@@ -145,14 +146,23 @@ function listOf(url: string): string {
                 <app-icon [name]="me.theme === 'dark' ? 'sun' : 'moon'" class="!h-5 !w-5" />
               </button>
               @if (session.can('APR.INBOX.VIEW')) {
-                <a routerLink="/approvals" class="btn-light relative" [attr.aria-label]="pending() + ' awaiting approval'" title="Awaiting approval">
+                <button type="button" class="btn-light relative" [attr.aria-label]="'Notifications: ' + attention()" title="Needs attention" (click)="panel.set(panel() === 'bell' ? '' : 'bell')">
                   <app-icon name="bell" class="!h-5 !w-5" />
-                  @if (pending()) { <span class="absolute -top-1.5 -right-1.5 rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">{{ pending() }}</span> }
-                </a>
+                  @if (attention()) { <span class="absolute -top-1.5 -right-1.5 rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">{{ attention() }}</span> }
+                </button>
+                @if (panel() === 'bell') {
+                  <div class="card absolute top-16 right-4 z-30 w-80 !p-2 shadow-xl">
+                    @if (pending()) { <a class="menu-item" routerLink="/approvals" (click)="panel.set('')"><span class="mr-auto">Waiting for approval</span><span class="badge badge-amber">{{ pending() }}</span></a> }
+                    @for (n of notices(); track n.title) {
+                      <a class="menu-item" [routerLink]="n.route" (click)="panel.set('')"><span class="mr-auto">{{ n.title }}</span><span class="badge" [class]="n.tone === 'red' ? 'badge-red' : 'badge-amber'">{{ n.count }}</span></a>
+                    }
+                    @if (!attention()) { <p class="p-3 text-slate-500">Nothing needs your attention.</p> }
+                  </div>
+                }
               }
             </div>
           </header>
-          <main class="flex-1 p-4 lg:p-6"><router-outlet /></main>
+          <main class="flex-1 p-4 lg:p-6"><app-letterhead /><router-outlet /></main>
           @if (tracker.warning()) {
             <div class="modal-backdrop">
               <div class="card max-w-sm text-center" role="alertdialog" aria-label="Are you still there?">
@@ -173,6 +183,8 @@ export class Shell {
   readonly menuOpen = signal(window.innerWidth >= 1024);
   readonly panel = signal('');
   readonly pending = signal(0);
+  readonly notices = signal<{ title: string; count: number; route: string; tone: string }[]>([]);
+  readonly attention = computed(() => this.pending() + this.notices().length);
   readonly tenants = signal<{ id: number; name: string }[]>([]);
   readonly open = signal(new Set<string>(JSON.parse(localStorage.getItem('openModules') ?? '[]')));
   private readonly url = signal('');
@@ -202,6 +214,7 @@ export class Shell {
     const notify = () => {
       if (this.session.can('APR.INBOX.VIEW')) {
         http.get<{ total: number }>('/api/approvals').subscribe({ next: r => this.pending.set(r.total), error: () => undefined });
+        http.get<{ title: string; count: number; route: string; tone: string }[]>('/api/notifications').subscribe({ next: n => this.notices.set(n), error: () => undefined });
       }
     };
     notify();

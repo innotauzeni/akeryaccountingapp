@@ -185,6 +185,7 @@ class CashController {
                 String note = in.description() == null || in.description().isBlank() ? text : in.description();
                 BigDecimal net = gross.subtract(tax), netBase = net.multiply(rate).setScale(baseScale, RoundingMode.HALF_UP);
                 journals.requireCentre(c.companyId(), in.costCentreId());
+                journals.demandCentre(c.companyId(), account.getId(), in.costCentreId());
                 SystemLine entry = side(account.getId(), note, spending, net, netBase);
                 lines.add(new SystemLine(entry.accountId(), entry.description(), entry.debit(), entry.credit(), entry.baseDebit(),
                         entry.baseCredit(), in.costCentreId()));

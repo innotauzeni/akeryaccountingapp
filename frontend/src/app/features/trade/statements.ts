@@ -1,5 +1,5 @@
-import { Letterhead } from '../../shared/print-letterhead';
-import { DecimalPipe } from '@angular/common';
+
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -21,21 +21,26 @@ const TITLES: Record<string, string> = {
 };
 
 @Component({
-  imports: [Letterhead, FormsModule, DecimalPipe, HasPermission, Icon],
+  imports: [FormsModule, DecimalPipe, DatePipe, HasPermission, Icon],
   template: `
-    <app-letterhead />
     <div class="mb-4 flex flex-wrap items-end gap-2">
       <div class="mr-auto">
         <h1 class="text-2xl font-bold">{{ title }}</h1>
-        <p class="text-slate-500">{{ scope() }} · base currency{{ ageing ? ' · open today, by days overdue' : '' }}</p>
+        <p class="text-slate-500">{{ scope() }}</p>
+        <p class="font-medium">@if (ageing) { Open today, by days overdue } @else if (report === 'balance-sheet') { As at {{ to | date: 'd MMMM yyyy' }} } @else { {{ from | date: 'd MMMM yyyy' }} to {{ to | date: 'd MMMM yyyy' }} } · amounts in {{ currency() }}</p>
       </div>
       <div class="flex flex-wrap items-end gap-2 print:hidden">
         @if (report === 'profit-and-loss') { <label><span class="label">From</span><input type="date" class="input !w-auto" [(ngModel)]="from" (change)="load()" /></label> }
         @if (!ageing) { <label><span class="label">{{ report === 'balance-sheet' ? 'As at' : 'To' }}</span><input type="date" class="input !w-auto" [(ngModel)]="to" (change)="load()" /></label> }
         <button *hasPermission="code + '.EXPORT'" class="btn-light" (click)="exportCsv()"><app-icon name="download" /> Export</button>
-        <button class="btn-light" (click)="print()"><app-icon name="print" /> Print</button>
+        <button class="btn" (click)="print()"><app-icon name="print" /> Print / PDF</button>
       </div>
     </div>
+    @if (report === 'balance-sheet' && lines().length) {
+      <p class="mb-3 max-w-3xl rounded-lg px-3 py-2 font-medium" [class]="gap() ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950'" role="status">
+        @if (gap()) { Assets differ from liabilities and equity by {{ gap() | number: '1.2-2' }} } @else { ✓ Assets equal liabilities and equity }
+      </p>
+    }
     <div class="card overflow-x-auto !p-0" [class.max-w-3xl]="!ageing">
       <table class="w-full text-left tabular-nums">
         @if (ageing) {
@@ -55,7 +60,6 @@ const TITLES: Record<string, string> = {
         </tbody>
       </table>
     </div>
-    <app-letterhead part="foot" />
   `,
 })
 export class Statements implements OnInit {
@@ -70,6 +74,11 @@ export class Statements implements OnInit {
   readonly ageing = this.report.endsWith('ageing');
   readonly headings = ['Not due', '1-30', '31-60', '61-90', 'Over 90', 'Total'];
   readonly lines = signal<Line[]>([]);
+  readonly currency = computed(() => this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.baseCurrency);
+  readonly gap = computed(() => {
+    const value = (label: string) => this.lines().find(l => l.label === label)?.values[0] ?? 0;
+    return Math.round((value('Total assets') - value('Liabilities and equity')) * 100) / 100;
+  });
   readonly scope = computed(() => {
     const me = this.session.me();
     const company = me?.companies.find(c => c.id === me.companyId);

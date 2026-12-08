@@ -22,7 +22,7 @@ npm start
 
 Open http://localhost:4200, choose "Create a new organisation", and sign in.
 
-API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true` and `MAIL_API_OVERRIDE=http://localhost:8097`), `node tests/inventory-smoke.mjs`, `node tests/sales-smoke.mjs`, `node tests/costcentre-smoke.mjs`, `node tests/bank-smoke.mjs`, `node tests/loan-smoke.mjs`, `node tests/lending-smoke.mjs`, `node tests/bureau-smoke.mjs`, `node tests/rental-smoke.mjs`, `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
+API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true` and `MAIL_API_OVERRIDE=http://localhost:8097`), `node tests/inventory-smoke.mjs`, `node tests/sales-smoke.mjs`, `node tests/costcentre-smoke.mjs`, `node tests/bank-smoke.mjs`, `node tests/loan-smoke.mjs`, `node tests/lending-smoke.mjs`, `node tests/bureau-smoke.mjs`, `node tests/rental-smoke.mjs`, `node tests/investment-smoke.mjs`, `node tests/payroll-smoke.mjs`, `node tests/integration-smoke.mjs` (backend started with `WEBHOOK_ALLOW_PRIVATE=true`), `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
 
 ## Before production
 
@@ -72,3 +72,7 @@ Posting accounts default to the standard chart codes; change them under General 
 4. Post an invoice, then press **Fiscalise**.
 
 The gateway address is `app.fiscal.base-url` (environment `FISCAL_BASE_URL`).
+
+## API explorer (Swagger)
+
+With the backend running, open <http://localhost:8095/swagger-ui.html>. Sign in with `POST /api/public/login`, press **Authorize** and paste the `accessToken`; give `X-Company-Id` (and `X-Branch-Id` to create things) from `GET /api/me`. It is off unless `API_DOCS=true` (or enabled in the local `config/application.yml`). Leave it off on a public server.

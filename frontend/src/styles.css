@@ -105,3 +105,20 @@ input::-ms-reveal { display: none; }
   .sheet-backdrop { position: static !important; background: none !important; padding: 0 !important; display: block !important; backdrop-filter: none !important; overflow: visible !important; }
   .sheet { position: absolute; inset: 0 0 auto 0; box-shadow: none !important; }
 }
+
+/* Paper: black on white, full width, table headings repeated on every page. */
+@page { margin: 12mm 10mm; }
+@media print {
+  html.dark, .dark body, body { color-scheme: light; background: #fff !important; color: #000 !important; font-size: 11px; }
+  main { padding: 0 !important; }
+  .card, .section { border: 0 !important; box-shadow: none !important; background: #fff !important; padding: 0 !important; }
+  .overflow-x-auto, .overflow-auto { overflow: visible !important; }
+  table { width: 100% !important; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  tfoot { display: table-row-group; }
+  tr { break-inside: avoid; }
+  th, td { padding: 3px 5px !important; color: #000 !important; max-width: none !important; white-space: normal !important; }
+  .grid-head, thead.grid-head { background: #fff !important; color: #000 !important; border-bottom: 2px solid #000; }
+  a { color: #000 !important; text-decoration: none; }
+  app-toasts { display: none; }
+}

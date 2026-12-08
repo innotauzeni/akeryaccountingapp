@@ -29,7 +29,6 @@ export function today(): string {
 @Component({
   imports: [Letterhead, FormsModule, DecimalPipe, DatePipe, HasPermission, Icon],
   template: `
-    <app-letterhead />
     @if (!form()) {
       <div class="mb-4 flex flex-wrap items-end gap-2">
         <div class="mr-auto">

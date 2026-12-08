@@ -18,7 +18,7 @@ import java.util.Objects;
 public class OrganisationService {
     public record CompanyData(String code, String name, String baseCurrency, Long businessCategoryId, String taxNumber,
                               String vatNumber,
-                              String address, boolean active) {
+                              String address, boolean active, String phone, String email, String website) {
     }
 
     public record BranchData(String code, String name, boolean headOffice, String address, boolean active) {
@@ -65,7 +65,7 @@ public class OrganisationService {
         Company company = companies.findById(id).orElseThrow(ApiException::notFound);
         CompanyData before = new CompanyData(company.getCode(), company.getName(), company.getBaseCurrency(),
                 company.getBusinessCategoryId(), company.getTaxNumber(), company.getVatNumber(), company.getAddress(),
-                company.isActive());
+                company.isActive(), company.getPhone(), company.getEmail(), company.getWebsite());
         if (!before.baseCurrency().equals(data.baseCurrency())) {
             throw ApiException.bad("The base currency cannot be changed");
         }
@@ -113,6 +113,9 @@ public class OrganisationService {
         c.setTaxNumber(d.taxNumber());
         c.setVatNumber(d.vatNumber());
         c.setAddress(d.address());
+        c.setPhone(d.phone());
+        c.setEmail(d.email());
+        c.setWebsite(d.website());
         c.setActive(d.active());
         return c;
     }

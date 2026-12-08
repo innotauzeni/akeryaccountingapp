@@ -6,8 +6,11 @@ import { applyBranding } from './branding';
 export interface MenuItem { code: string; name: string; route: string; group: string | null; actions: string[] }
 export interface MenuModule { id: number; code: string; name: string; icon: string; items: MenuItem[] }
 export interface MenuSection { code: string; name: string; color: string; modules: MenuModule[] }
-export interface Branch { id: number; name: string; headOffice: boolean }
-export interface Company { id: number; name: string; baseCurrency: string; allBranches: boolean; branches: Branch[] }
+export interface Branch { id: number; name: string; headOffice: boolean; address?: string | null }
+export interface Company {
+  id: number; name: string; baseCurrency: string; allBranches: boolean; branches: Branch[];
+  address?: string | null; phone?: string | null; email?: string | null; website?: string | null; taxNumber?: string | null; vatNumber?: string | null;
+}
 export interface Me {
   fullName: string; email: string; username: string | null; theme: string;
   systemOwner: boolean; impersonating: boolean; homeTenantId: number; tenantId: number; tenantName: string;

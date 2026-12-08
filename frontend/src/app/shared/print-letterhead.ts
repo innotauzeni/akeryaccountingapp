@@ -1,19 +1,18 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { Session } from '../core/session';
+import { CompanyDetails } from './company-details';
 
 export interface InvoiceBank { currencyCode: string; bankName: string; bankBranch: string | null; accountName: string; accountNumber: string | null; swiftCode: string | null }
 
 /** Appears only on paper: the company's name, logo and details, or its bank details, terms and footer. */
 @Component({
   selector: 'app-letterhead',
+  imports: [CompanyDetails],
   template: `
     @if (part() === 'head') {
-      <div class="mb-4 hidden items-start justify-between border-b-2 border-slate-800 pb-3 print:flex">
-        <div>
-          <div class="text-2xl font-bold">{{ company() }}</div>
-          <div class="text-sm whitespace-pre-line">{{ settings()['print.header'] }}</div>
-        </div>
-        @if (settings()['print.showLogo'] === 'true' && settings()['brand.logo']) { <img [src]="settings()['brand.logo']" alt="" class="max-h-20" /> }
+      <div class="mb-4 hidden items-end justify-between gap-6 border-b-2 border-slate-800 pb-3 print:flex">
+        <app-company-details />
+        <div class="text-right text-xs">Printed {{ printed }}<br />by {{ by() }}</div>
       </div>
     } @else {
       <div class="mt-6 hidden space-y-3 border-t border-slate-400 pt-3 text-sm print:block">
@@ -36,5 +35,6 @@ export class Letterhead {
   readonly invoice = input(false);
   readonly banks = input<InvoiceBank[]>([]);
   readonly settings = computed(() => this.session.me()?.settings ?? {});
-  readonly company = computed(() => this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.name);
+  readonly by = computed(() => this.session.me()?.fullName);
+  readonly printed = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }

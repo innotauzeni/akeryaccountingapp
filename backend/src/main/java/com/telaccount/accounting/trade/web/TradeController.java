@@ -66,7 +66,7 @@ class TradeController {
 
     record PaymentRequest(@NotNull Long partyId, @NotNull Long bankAccountId, @NotNull LocalDate paymentDate,
                           @NotBlank String currencyCode, BigDecimal exchangeRate, @NotNull BigDecimal amount,
-                          @Size(max = 60) String reference, @NotNull @Size(max = 200) List<@Valid AllocationRequest> allocations) {
+                          @Size(max = 60) String reference, @NotNull @Size(max = 200) List<@Valid AllocationRequest> allocations, Long paymentMethodId) {
     }
 
     record PaymentRow(Long id, String number, LocalDate date, String party, String currencyCode, BigDecimal amount,
@@ -194,6 +194,8 @@ class TradeController {
         return new Details(p.getPaymentNumber(), List.of(
                 List.of("Date", p.getPaymentDate().toString()), List.of("Name", names(List.of(p.getPartyId())).get(p.getPartyId())),
                 List.of("Bank or cash account", bank), List.of("Amount", p.getAmount().setScale(2, java.math.RoundingMode.HALF_UP) + " " + p.getCurrencyCode()),
+                List.of("Method", jdbc.sql("select payment_method from payment where id = ? and tenant_id = ?").params(id, tenant)
+                        .query((rs, i) -> Objects.toString(rs.getString(1), "")).single()),
                 List.of("Reference", Objects.toString(p.getReference(), "")), List.of("Status", p.getStatus()),
                 List.of("Recorded by", Objects.toString(p.getCreatedBy(), ""))),
                 List.of("Document", "Date", "Amount"), rows);
@@ -228,9 +230,17 @@ class TradeController {
     @PostMapping("/payments/{slug}")
     Map<String, Object> pay(@PathVariable String slug, @Valid @RequestBody PaymentRequest r) {
         boolean receipt = receipt(slug, "CREATE");
+        String method = r.paymentMethodId() == null ? null
+                : jdbc.sql("select name from payment_method where id = ? and company_id = ? and tenant_id = ? and active")
+                        .params(r.paymentMethodId(), RequestContext.get().companyId(), RequestContext.get().tenantId())
+                        .query(String.class).optional().orElseThrow(() -> ApiException.bad("Unknown payment method"));
         Payment p = paymentService.record(receipt, new PaymentService.Request(r.partyId(), r.bankAccountId(),
                 r.paymentDate(), r.currencyCode(), r.exchangeRate(), r.amount(), r.reference(),
                 r.allocations().stream().map(a -> new PaymentService.Allocation(a.documentId(), a.amount())).toList()));
+        if (method != null) {
+            jdbc.sql("update payment set payment_method = ? where id = ? and tenant_id = ?")
+                    .params(method, p.getId(), RequestContext.get().tenantId()).update();
+        }
         return Map.of("id", p.getId(), "number", p.getPaymentNumber());
     }
 

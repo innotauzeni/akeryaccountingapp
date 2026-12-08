@@ -1,0 +1,208 @@
+package com.telaccount.accounting.integration;
+
+import com.telaccount.accounting.platform.logging.AuditRecorded;
+import com.telaccount.accounting.platform.web.ApiException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.crypto.encrypt.Encryptors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import tools.jackson.databind.ObjectMapper;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Tells other systems that something happened. The message is queued in the same transaction as the change, so it is
+ * never sent for something that was rolled back, and never lost if the other system is down.
+ */
+@Service
+class WebhookService {
+    /** The events offered on screen: audit entity and action, written as name.action. */
+    static final Map<String, String> EVENTS = new LinkedHashMap<>();
+
+    static {
+        EVENTS.put("sales_invoice.post", "Sales invoice posted");
+        EVENTS.put("sales_invoice.reverse", "Sales invoice cancelled");
+        EVENTS.put("sales_credit.post", "Credit note posted");
+        EVENTS.put("purchase_bill.post", "Purchase invoice posted");
+        EVENTS.put("receipt.create", "Customer receipt recorded");
+        EVENTS.put("payment.create", "Supplier payment recorded");
+        EVENTS.put("journal.post", "Journal posted");
+        EVENTS.put("customer.save", "Customer added or changed");
+        EVENTS.put("supplier.save", "Supplier added or changed");
+        EVENTS.put("product.save", "Product added or changed");
+        EVENTS.put("purchase_order.post", "Purchase order issued");
+        EVENTS.put("goods_receipt.create", "Purchase receipt recorded");
+        EVENTS.put("sales_order.post", "Sales order confirmed");
+        EVENTS.put("delivery_note.create", "Delivery note created");
+        EVENTS.put("loan_application.disburse", "Client loan paid out");
+        EVENTS.put("loan_application.repay", "Client loan repayment");
+        EVENTS.put("bureau_deal.create", "Currency bought or sold");
+        EVENTS.put("payroll.post", "Payroll posted");
+    }
+
+    private static final int[] RETRY_MINUTES = {1, 5, 30, 120};
+
+    private final JdbcClient jdbc;
+    private final ObjectMapper json;
+    private final String secretKey;
+    private final boolean allowPrivate;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NEVER).build();
+
+    WebhookService(JdbcClient jdbc, ObjectMapper json, @Value("${app.secret-key}") String secretKey,
+                   @Value("${app.webhooks.allow-private-hosts:false}") boolean allowPrivate) {
+        this.jdbc = jdbc;
+        this.json = json;
+        this.secretKey = secretKey;
+        this.allowPrivate = allowPrivate;
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
+    public void queue(AuditRecorded e) {
+        if (e.companyId() == null) {
+            return;
+        }
+        String event = e.entity().replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT) + "." + e.action().toLowerCase(Locale.ROOT);
+        if (!EVENTS.containsKey(event)) {
+            return;
+        }
+        List<Long> hooks = jdbc.sql("""
+                        select id from webhook where company_id = ? and tenant_id = ? and active
+                        and (events = '*' or find_in_set(?, events))""")
+                .params(e.companyId(), e.tenantId(), event).query(Long.class).list();
+        for (Long hook : hooks) {
+            enqueue(hook, event, e.companyId(), e.branchId(), e.entityId());
+        }
+    }
+
+    void enqueue(long hook, String event, Long company, Long branch, String entityId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("id", UUID.randomUUID().toString());
+        body.put("event", event);
+        body.put("occurredAt", Instant.now().toString());
+        body.put("companyId", company);
+        body.put("branchId", branch);
+        body.put("recordId", entityId);
+        jdbc.sql("""
+                        insert into webhook_delivery (webhook_id, event, payload, status, next_attempt_at, created_at)
+                        values (?, ?, ?, 'PENDING', utc_timestamp(6), utc_timestamp(6))""")
+                .params(hook, event, json.writeValueAsString(body)).update();
+    }
+
+    /** Sends what is due. One server instance is assumed. */
+    @Scheduled(fixedDelayString = "${app.webhooks.interval-ms:10000}", initialDelay = 5000)
+    public void deliver() {
+        record Due(long id, String event, String payload, int attempts, String url, String secretCipher) {
+        }
+        List<Due> due = jdbc.sql("""
+                        select d.id, d.event, d.payload, d.attempts, w.url, w.secret_cipher from webhook_delivery d
+                        join webhook w on w.id = d.webhook_id
+                        where d.status = 'PENDING' and d.next_attempt_at <= utc_timestamp(6) and w.active order by d.id limit 20""")
+                .query(Due.class).list();
+        for (Due d : due) {
+            Integer code = null;
+            String error = null;
+            try {
+                requireAllowed(d.url());
+                HttpResponse<Void> response = http.send(HttpRequest.newBuilder(URI.create(d.url())).timeout(Duration.ofSeconds(10))
+                        .header("Content-Type", "application/json")
+                        .header("User-Agent", "Akery-Webhooks")
+                        .header("X-Akery-Event", d.event())
+                        .header("X-Akery-Delivery", String.valueOf(d.id()))
+                        .header("X-Akery-Signature", "sha256=" + sign(decrypt(d.secretCipher()), d.payload()))
+                        .POST(HttpRequest.BodyPublishers.ofString(d.payload())).build(), HttpResponse.BodyHandlers.discarding());
+                code = response.statusCode();
+                if (code >= 300) {
+                    error = "Answered " + code;
+                }
+            } catch (IOException e) {
+                error = "Could not be reached";
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (RuntimeException e) {
+                error = e.getMessage();
+            }
+            int attempts = d.attempts() + 1;
+            String status = error == null ? "SENT" : attempts > RETRY_MINUTES.length ? "FAILED" : "PENDING";
+            int wait = status.equals("PENDING") ? RETRY_MINUTES[attempts - 1] : 0;
+            jdbc.sql("""
+                            update webhook_delivery set status = ?, attempts = ?, response_code = ?, error = ?,
+                              next_attempt_at = utc_timestamp(6) + interval ? minute where id = ?""")
+                    .params(Arrays.asList(status, attempts, code, error == null || error.length() <= 300 ? error : error.substring(0, 300),
+                            wait, d.id()))
+                    .update();
+        }
+    }
+
+    /** Only public https addresses, so a webhook cannot be used to reach machines inside this server's network. */
+    void requireAllowed(String url) {
+        URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.bad("That is not a valid address");
+        }
+        if (uri.getHost() == null || uri.getUserInfo() != null
+                || !("https".equals(uri.getScheme()) || allowPrivate && "http".equals(uri.getScheme()))) {
+            throw ApiException.bad("The address must start with https://");
+        }
+        try {
+            for (InetAddress a : InetAddress.getAllByName(uri.getHost())) {
+                boolean internal = a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress()
+                        || a.isMulticastAddress() || a.getAddress().length == 16 && (a.getAddress()[0] & 0xfe) == 0xfc;
+                if (!allowPrivate && internal) {
+                    throw ApiException.bad("That address is not allowed");
+                }
+            }
+        } catch (UnknownHostException e) {
+            throw ApiException.bad("The server name cannot be found");
+        }
+    }
+
+    String encrypt(String secret) {
+        byte[] salt = new byte[8];
+        new SecureRandom().nextBytes(salt);
+        String hex = HexFormat.of().formatHex(salt);
+        return hex + ":" + Encryptors.delux(key(), hex).encrypt(secret);
+    }
+
+    private String decrypt(String cipher) {
+        String[] parts = cipher.split(":", 2);
+        return Encryptors.delux(key(), parts[0]).decrypt(parts[1]);
+    }
+
+    private String key() {
+        if (secretKey.length() < 24) {
+            throw ApiException.bad("The server has no APP_SECRET_KEY, so secrets cannot be stored");
+        }
+        return secretKey;
+    }
+
+    private static String sign(String secret, String body) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

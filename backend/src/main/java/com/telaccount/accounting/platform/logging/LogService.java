@@ -24,9 +24,14 @@ public class LogService {
     }
 
     /** Joins the caller's transaction: a change and its audit row succeed or fail together. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.context.ApplicationEventPublisher events;
+
     public void audit(String action, String entity, Object entityId, Object oldValue, Object newValue) {
         audits.save(new AuditLog(RequestContext.get(), action, entity, String.valueOf(entityId),
                 toJson(oldValue), toJson(newValue)));
+        RequestContext c = RequestContext.get();
+        events.publishEvent(new AuditRecorded(c.tenantId(), c.companyId(), c.branchId(), action, entity, String.valueOf(entityId)));
     }
 
     public String serverError(Throwable e, String endpoint) {

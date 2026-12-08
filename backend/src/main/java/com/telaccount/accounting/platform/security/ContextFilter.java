@@ -31,9 +31,11 @@ class ContextFilter extends OncePerRequestFilter {
     private final UserSessionRepository sessions;
     private final ContextResolver resolver;
     private final TenantRepository tenants;
+    private final ApiKeyAuth apiKeys;
 
     ContextFilter(TokenService tokens, AppUserRepository users, UserSessionRepository sessions, ContextResolver resolver,
-                  TenantRepository tenants) {
+                  TenantRepository tenants, ApiKeyAuth apiKeys) {
+        this.apiKeys = apiKeys;
         this.tokens = tokens;
         this.users = users;
         this.sessions = sessions;
@@ -52,7 +54,15 @@ class ContextFilter extends OncePerRequestFilter {
             String header = request.getHeader("Authorization");
             // Public endpoints ignore tokens, so an expired one never blocks sign-in or refresh.
             if (header != null && header.startsWith("Bearer ") && !request.getRequestURI().startsWith("/api/public/")) {
-                authenticate(header.substring(7), request, client);
+                if (header.startsWith("Bearer ak_")) {
+                    RequestContext context = apiKeys.authenticate(header.substring(7), request.getMethod(), request.getRequestURI(),
+                            number(request.getHeader("X-Branch-Id")), client);
+                    RequestContext.set(context);
+                    SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                            context.email(), null, context.permissions().stream().map(SimpleGrantedAuthority::new).toList()));
+                } else {
+                    authenticate(header.substring(7), request, client);
+                }
             }
             chain.doFilter(request, response);
         } catch (ApiException e) {

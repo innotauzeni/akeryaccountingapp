@@ -1,24 +1,31 @@
 import { Component, inject, input, output } from '@angular/core';
 import { Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
+import { CompanyDetails } from '../../shared/company-details';
 
 export interface SheetData {
   title: string;
   number: string;
   /** Who it is addressed to, e.g. ["Supplier", "Maker Ltd"]. */
   party: [string, string];
+  /** Address and tax numbers under the name. */
+  partyDetails?: string[];
+  /** Blocks under the totals, such as bank details and terms. */
+  blocks?: [string, string][];
   facts: [string, string][];
   headings: string[];
   rows: (string | number)[][];
   totals: [string, string][];
   notes?: string | null;
   signature?: string;
+  /** Internal documents such as payslips leave off the customer footer. */
+  noFooter?: boolean;
 }
 
 /** A document laid out for paper, shown over the screen. Printing prints only this. */
 @Component({
   selector: 'app-sheet',
-  imports: [Icon],
+  imports: [Icon, CompanyDetails],
   template: `
     <div class="sheet-backdrop modal-backdrop !items-start overflow-auto">
       <div class="w-full max-w-3xl">
@@ -28,18 +35,15 @@ export interface SheetData {
         </div>
         <article class="sheet rounded-lg bg-white p-10 text-slate-900 shadow-2xl">
           <header class="flex items-start justify-between gap-6 border-b-4 border-[var(--primary)] pb-4">
-            <div>
-              <div class="text-2xl font-bold">{{ company() }}</div>
-              <div class="text-sm whitespace-pre-line">{{ settings()['print.header'] }}</div>
-              @if (settings()['print.showLogo'] === 'true' && settings()['brand.logo']) { <img [src]="settings()['brand.logo']" alt="" class="mt-2 max-h-16" /> }
-            </div>
+            <app-company-details />
             <div class="text-right">
               <div class="text-2xl font-bold tracking-wide uppercase">{{ data().title }}</div>
               <div class="font-semibold">{{ data().number }}</div>
             </div>
           </header>
           <div class="mt-4 flex justify-between gap-6">
-            <div><div class="text-xs text-slate-500 uppercase">{{ data().party[0] }}</div><div class="text-lg font-semibold">{{ data().party[1] }}</div></div>
+            <div><div class="text-xs text-slate-500 uppercase">{{ data().party[0] }}</div><div class="text-lg font-semibold">{{ data().party[1] }}</div>
+              @for (line of data().partyDetails; track $index) { <div class="text-sm">{{ line }}</div> }</div>
             <dl class="text-right text-sm">
               @for (f of data().facts; track f[0]) { @if (f[1]) { <div><dt class="inline text-slate-500">{{ f[0] }}: </dt><dd class="inline font-medium">{{ f[1] }}</dd></div> } }
             </dl>
@@ -60,10 +64,11 @@ export interface SheetData {
             </div>
           }
           @if (data().notes) { <p class="mt-4 text-sm whitespace-pre-line">{{ data().notes }}</p> }
+          @for (b of data().blocks; track b[0]) { <div class="mt-4 text-sm"><strong>{{ b[0] }}</strong><div class="whitespace-pre-line">{{ b[1] }}</div></div> }
           @if (data().signature) {
             <div class="mt-14 flex gap-10 text-sm"><div class="flex-1 border-t border-slate-800 pt-1">{{ data().signature }}: name and signature</div><div class="w-40 border-t border-slate-800 pt-1">Date</div></div>
           }
-          <footer class="mt-8 text-center text-xs text-slate-500">{{ settings()['print.footer'] }}</footer>
+          @if (!data().noFooter) { <footer class="mt-8 text-center text-xs text-slate-500">{{ settings()['print.footer'] }}</footer> }
         </article>
       </div>
     </div>
@@ -76,10 +81,6 @@ export class Sheet {
 
   settings(): Record<string, string> {
     return this.session.me()?.settings ?? {};
-  }
-
-  company(): string | undefined {
-    return this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.name;
   }
 
   print(): void {

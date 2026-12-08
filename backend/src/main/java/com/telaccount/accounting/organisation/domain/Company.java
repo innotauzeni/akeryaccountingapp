@@ -22,5 +22,8 @@ public class Company extends TenantEntity {
     private String taxNumber;
     private String vatNumber;
     private String address;
+    private String phone;
+    private String email;
+    private String website;
     private boolean active = true;
 }

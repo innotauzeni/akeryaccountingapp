@@ -35,6 +35,13 @@ interface Open { documentId: number; number: string; date: string; dueDate: stri
               @for (p of receipt ? options()?.customers : options()?.suppliers; track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }
             </select></label>
           <label><span class="label">Date</span><input type="date" class="input" name="paymentDate" [(ngModel)]="form.paymentDate" required /></label>
+          @if (methods().length) {
+            <label><span class="label">Payment method</span>
+              <select class="input" name="paymentMethodId" [(ngModel)]="form.paymentMethodId" (ngModelChange)="methodChosen()">
+                <option [ngValue]="null">—</option>
+                @for (m of methods(); track m.id) { <option [ngValue]="m.id">{{ m.name }}</option> }
+              </select></label>
+          }
           <label><span class="label">Bank or cash account</span>
             <select class="input" name="bankAccountId" [(ngModel)]="form.bankAccountId" required>
               <option [ngValue]="null">Choose…</option>
@@ -127,14 +134,31 @@ export class Payments implements OnInit {
   readonly busy = signal(false);
   query = '';
   form = this.blank();
+  readonly methods = signal<{ id: number; name: string; accountId: number | null; active: boolean }[]>([]);
+
+  /** Choosing a method fills in the account it normally goes through. */
+  methodChosen(): void {
+    const account = this.methods().find(m => m.id === this.form.paymentMethodId)?.accountId;
+    if (account) this.form.bankAccountId = account;
+  }
+
+  private async loadMethods(): Promise<void> {
+    try {
+      const result = await firstValueFrom(this.http.get<{ items: { id: number; name: string; accountId: number | null; active: boolean }[] }>('/api/payment-methods', { params: { size: 200 } }));
+      this.methods.set(result.items.filter(m => m.active));
+    } catch {
+      // Without methods the form works as before.
+    }
+  }
 
   ngOnInit(): void {
+    this.loadMethods();
     this.run(async () => this.options.set(await firstValueFrom(this.http.get<TradeOptions>('/api/trade-options'))));
     this.load(0);
   }
 
   private blank() {
-    return { partyId: null as number | null, bankAccountId: null as number | null, paymentDate: today(), currencyCode: '', exchangeRate: null as number | null, reference: '' };
+    return { partyId: null as number | null, bankAccountId: null as number | null, paymentMethodId: null as number | null, paymentDate: today(), currencyCode: '', exchangeRate: null as number | null, reference: '' };
   }
 
   start(): void {

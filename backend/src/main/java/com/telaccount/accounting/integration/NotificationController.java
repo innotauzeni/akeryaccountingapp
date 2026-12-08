@@ -1,0 +1,73 @@
+package com.telaccount.accounting.integration;
+
+import com.telaccount.accounting.platform.context.RequestContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * What needs attention, worked out when asked, so nothing goes stale or needs marking as read. Each line appears only
+ * to someone allowed to open the screen behind it.
+ */
+@RestController
+class NotificationController {
+    record Notice(String title, long count, String route, String tone) {
+    }
+
+    private final JdbcClient jdbc;
+
+    NotificationController(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @GetMapping("/api/notifications")
+    @Transactional(readOnly = true)
+    public List<Notice> notices() {
+        List<Notice> notices = new ArrayList<>();
+        if (RequestContext.get().companyId() == null) {
+            return notices;
+        }
+        add(notices, "AR.INVOICE.VIEW", "Overdue customer invoices", "/reports/customer-ageing", "red",
+                "select count(*) from trade_document where document_type = 'SALES_INVOICE' and status = 'POSTED' and not is_deleted "
+                        + "and total > settled and due_date < curdate() and tenant_id = :tenant and company_id = :company %s", "branch_id");
+        add(notices, "AP.BILL.VIEW", "Supplier invoices due within 7 days", "/reports/supplier-ageing", "amber",
+                "select count(*) from trade_document where document_type = 'PURCHASE_BILL' and status = 'POSTED' and not is_deleted "
+                        + "and total > settled and due_date <= curdate() + interval 7 day and tenant_id = :tenant and company_id = :company %s", "branch_id");
+        add(notices, "INV.STOCK.VIEW", "Products at or below reorder level", "/inventory/stock", "amber",
+                "select count(*) from (select p.id from product p left join stock_balance b on b.product_id = p.id %s "
+                        + "where p.tenant_id = :tenant and p.company_id = :company and p.track_stock and p.active and not p.is_deleted "
+                        + "and p.reorder_level is not null group by p.id, p.reorder_level having coalesce(sum(b.quantity), 0) <= p.reorder_level) x", "b.branch_id");
+        add(notices, "LON.PORTFOLIO.VIEW", "Client loans with instalments overdue", "/lending/portfolio", "red",
+                "select count(distinct a.id) from loan_application a join loan_schedule s on s.application_id = a.id "
+                        + "where a.status = 'DISBURSED' and s.due_date < curdate() and s.principal + s.interest > s.principal_paid + s.interest_paid + s.interest_waived "
+                        + "and a.tenant_id = :tenant and a.company_id = :company %s", "a.branch_id");
+        add(notices, "FIN.INVEST.VIEW", "Investments maturing within 30 days", "/investments", "amber",
+                "select count(*) from investment where status = 'ACTIVE' and maturity_date <= curdate() + interval 30 day "
+                        + "and tenant_id = :tenant and company_id = :company %s", "branch_id");
+        add(notices, "AP.ORDER.VIEW", "Purchase orders past their expected date", "/purchasing/orders", "amber",
+                "select count(*) from purchase_order where status in ('OPEN','PARTIAL') and not direct and expected_date < curdate() "
+                        + "and tenant_id = :tenant and company_id = :company %s", "branch_id");
+        add(notices, "SET.WEBHOOK.VIEW", "Webhook messages that failed in the last week", "/integrations/webhooks", "red",
+                "select count(*) from webhook_delivery d join webhook w on w.id = d.webhook_id where d.status = 'FAILED' "
+                        + "and d.created_at > utc_timestamp() - interval 7 day and w.tenant_id = :tenant and w.company_id = :company %s", null);
+        return notices;
+    }
+
+    private void add(List<Notice> notices, String permission, String title, String route, String tone, String sql, String branchColumn) {
+        RequestContext c = RequestContext.get();
+        if (!c.permissions().contains(permission)) {
+            return;
+        }
+        boolean byBranch = c.branchId() != null && branchColumn != null;
+        var query = jdbc.sql(sql.formatted(byBranch ? "and " + branchColumn + " = :branch" : ""))
+                .param("tenant", c.tenantId()).param("company", c.companyId());
+        long count = (byBranch ? query.param("branch", c.branchId()) : query).query(Long.class).single();
+        if (count > 0) {
+            notices.add(new Notice(title, count, route, tone));
+        }
+    }
+}

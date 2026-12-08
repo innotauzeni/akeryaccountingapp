@@ -48,6 +48,9 @@ public class JournalService {
     private final JdbcClient jdbc;
     private final LogService logs;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.telaccount.accounting.settings.SettingService settings;
+
     JournalService(JournalRepository journals, AccountRepository accounts, AccountingPeriodRepository periods,
                    ExchangeRateRepository rates, CompanyRepository companies, CurrencyRepository currencies,
                    NumberingService numbering, ApprovalService approvals, JdbcClient jdbc, LogService logs) {
@@ -279,6 +282,17 @@ public class JournalService {
         return approvals.ruleFor(TYPE, j.getCompanyId(), j.getBranchId(), j.getBaseTotal());
     }
 
+    /** Where the company insists, an income or expense line must name a cost centre. */
+    public void demandCentre(Long companyId, Long accountId, Long costCentreId) {
+        if (costCentreId == null && "true".equals(settings.effective(companyId, RequestContext.get().branchId()).get("accounting.requireCostCentre"))
+                && jdbc.sql("""
+                        select count(*) from account a where a.id = ? and a.company_id = ? and a.account_type in ('INCOME','EXPENSE')
+                        and exists (select 1 from cost_centre k where k.company_id = a.company_id and k.active)""")
+                .params(accountId, companyId).query(Long.class).single() > 0) {
+            throw ApiException.bad("Choose a cost centre on every income and expense line");
+        }
+    }
+
     /** A centre named on a document must be one of the company's, and still in use. */
     public void requireCentre(Long companyId, Long costCentreId) {
         if (costCentreId != null && jdbc.sql("select count(*) from cost_centre where id = ? and company_id = ? and tenant_id = ? and active")
@@ -312,6 +326,7 @@ public class JournalService {
         for (Line in : draft.lines()) {
             usable(chart.get(in.accountId()), currency);
             requireCentre(company.getId(), in.costCentreId());
+            demandCentre(company.getId(), in.accountId(), in.costCentreId());
             BigDecimal dr = amount(in.debit(), scale), cr = amount(in.credit(), scale);
             if (dr.signum() > 0 == cr.signum() > 0) {
                 throw ApiException.bad("Each line needs either a debit or a credit");

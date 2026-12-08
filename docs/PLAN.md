@@ -236,4 +236,6 @@ This is a large product. Phases 1 and 2 are the base everything else depends on,
 - **Added:** loan management: client onboarding, products, applications, disbursement, repayments, penalties, portfolio and arrears.
 - **Added:** bureau de change.
 - **Added:** rentals.
-- **Next:** payroll (needs current ZIMRA and NSSA tables), investments.
+- **Added:** investments; debit and credit trial balance, full general ledger, company letterhead and printable invoices.
+- **Added:** payroll (PAYE tables from ZIMRA 2025; NSSA and ZIMDEF figures to be confirmed).
+- **Planned modules are complete.** Next: hardening (rate limiting, security review, backups, deployment).

@@ -1,0 +1,221 @@
+package com.telaccount.accounting.integration;
+
+import com.telaccount.accounting.platform.context.RequestContext;
+import com.telaccount.accounting.platform.logging.LogService;
+import com.telaccount.accounting.platform.query.Listing;
+import com.telaccount.accounting.platform.security.TokenService;
+import com.telaccount.accounting.platform.web.ApiException;
+import com.telaccount.accounting.platform.web.PageResult;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+import java.security.SecureRandom;
+import java.util.*;
+
+/** Webhooks, system keys and payment methods. */
+@RestController
+@RequestMapping("/api")
+@Transactional
+class IntegrationController {
+    record WebhookRequest(@NotBlank @Size(max = 80) String name, @NotBlank @Size(max = 500) String url,
+                          @NotEmpty @Size(max = 50) List<String> events, boolean active) {
+    }
+
+    record KeyRequest(@NotBlank @Size(max = 80) String name, boolean readOnly, @Min(1) @Max(3650) Integer days) {
+    }
+
+    record Method(long id, String name, Long accountId, String account, boolean active) {
+    }
+
+    record MethodRequest(@NotBlank @Size(max = 60) String name, Long accountId, Boolean active) {
+    }
+
+    private final JdbcClient jdbc;
+    private final WebhookService webhooks;
+    private final LogService logs;
+    private final SecureRandom random = new SecureRandom();
+
+    IntegrationController(JdbcClient jdbc, WebhookService webhooks, LogService logs) {
+        this.jdbc = jdbc;
+        this.webhooks = webhooks;
+        this.logs = logs;
+    }
+
+    // ---- webhooks
+
+    @GetMapping("/webhooks")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.VIEW')")
+    public Map<String, Object> list() {
+        RequestContext c = RequestContext.get();
+        return Map.of("events", WebhookService.EVENTS,
+                "webhooks", jdbc.sql("select id, name, url, events, active from webhook where company_id = ? and tenant_id = ? order by name")
+                        .params(c.companyId(), c.tenantId()).query().listOfRows(),
+                "deliveries", jdbc.sql("""
+                                select d.id, w.name webhook, d.event, d.status, d.attempts, d.response_code responseCode, d.error,
+                                       cast(d.created_at as char) createdAt
+                                from webhook_delivery d join webhook w on w.id = d.webhook_id
+                                where w.company_id = ? and w.tenant_id = ? order by d.id desc limit 50""")
+                        .params(c.companyId(), c.tenantId()).query().listOfRows());
+    }
+
+    /** The signing secret is returned once, here, and never again. */
+    @PostMapping("/webhooks")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.CREATE')")
+    public Map<String, String> create(@Valid @RequestBody WebhookRequest r) {
+        RequestContext c = RequestContext.get();
+        String events = check(r);
+        String secret = "whsec_" + token(24);
+        jdbc.sql("""
+                        insert into webhook (tenant_id, company_id, name, url, secret_cipher, events, active, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                .params(c.tenantId(), c.companyId(), r.name(), r.url(), webhooks.encrypt(secret), events, r.active(), c.actor()).update();
+        logs.audit("CREATE", "Webhook", r.name(), null, Map.of("url", r.url(), "events", events));
+        return Map.of("secret", secret);
+    }
+
+    @PutMapping("/webhooks/{id}")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.EDIT')")
+    public void update(@PathVariable long id, @Valid @RequestBody WebhookRequest r) {
+        RequestContext c = RequestContext.get();
+        String events = check(r);
+        if (jdbc.sql("update webhook set name = ?, url = ?, events = ?, active = ? where id = ? and company_id = ? and tenant_id = ?")
+                .params(r.name(), r.url(), events, r.active(), id, c.companyId(), c.tenantId()).update() == 0) {
+            throw ApiException.notFound();
+        }
+        logs.audit("UPDATE", "Webhook", id, null, Map.of("url", r.url(), "events", events, "active", r.active()));
+    }
+
+    @DeleteMapping("/webhooks/{id}")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.DELETE')")
+    public void delete(@PathVariable long id) {
+        RequestContext c = RequestContext.get();
+        jdbc.sql("delete from webhook where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId()).update();
+        logs.audit("DELETE", "Webhook", id, null, null);
+    }
+
+    @PostMapping("/webhooks/{id}/test")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.EDIT')")
+    public void test(@PathVariable long id) {
+        RequestContext c = RequestContext.get();
+        if (jdbc.sql("select count(*) from webhook where id = ? and company_id = ? and tenant_id = ? and active")
+                .params(id, c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Save it as active first");
+        }
+        webhooks.enqueue(id, "test.ping", c.companyId(), c.branchId(), "0");
+    }
+
+    private String check(WebhookRequest r) {
+        webhooks.requireAllowed(r.url());
+        if (r.events().contains("*")) {
+            return "*";
+        }
+        if (!WebhookService.EVENTS.keySet().containsAll(r.events())) {
+            throw ApiException.bad("Unknown event");
+        }
+        return String.join(",", r.events());
+    }
+
+    // ---- system keys
+
+    @GetMapping("/api-keys")
+    @PreAuthorize("hasAuthority('SET.APIKEY.VIEW')")
+    public List<Map<String, Object>> keys() {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select k.id, k.name, k.prefix, k.read_only readOnly, u.email actsAs, cast(k.created_at as char) createdAt,
+                               cast(k.expires_at as char) expiresAt, cast(k.last_used_at as char) lastUsedAt,
+                               k.revoked_at is not null revoked
+                        from api_key k join app_user u on u.id = k.user_id
+                        where k.company_id = ? and k.tenant_id = ? order by k.id desc""")
+                .params(c.companyId(), c.tenantId()).query().listOfRows();
+    }
+
+    /** A key acts as the person who made it, within this company. It is shown once; only its hash is kept. */
+    @PostMapping("/api-keys")
+    @PreAuthorize("hasAuthority('SET.APIKEY.CREATE')")
+    public Map<String, String> createKey(@Valid @RequestBody KeyRequest r) {
+        RequestContext c = RequestContext.get();
+        if (c.owner() || c.impersonatorId() != null) {
+            throw ApiException.forbidden("Sign in as a user of the organisation to create a key for it");
+        }
+        String key = "ak_" + token(32);
+        jdbc.sql("""
+                        insert into api_key (tenant_id, company_id, user_id, name, prefix, key_hash, read_only, expires_at, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, if(? is null, null, utc_timestamp(6) + interval ? day), ?, utc_timestamp(6))""")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), c.userId(), r.name(), key.substring(0, 10), TokenService.hash(key),
+                        r.readOnly(), r.days(), r.days(), c.actor()))
+                .update();
+        logs.audit("CREATE", "ApiKey", r.name(), null, Map.of("readOnly", r.readOnly()));
+        return Map.of("key", key);
+    }
+
+    @DeleteMapping("/api-keys/{id}")
+    @PreAuthorize("hasAuthority('SET.APIKEY.DELETE')")
+    public void revoke(@PathVariable long id) {
+        RequestContext c = RequestContext.get();
+        jdbc.sql("update api_key set revoked_at = utc_timestamp(6) where id = ? and company_id = ? and tenant_id = ? and revoked_at is null")
+                .params(id, c.companyId(), c.tenantId()).update();
+        logs.audit("REVOKE", "ApiKey", id, null, null);
+    }
+
+    // ---- payment methods
+
+    @GetMapping("/payment-methods")
+    public PageResult<Method> methods(@RequestParam Map<String, String> params) {
+        RequestContext c = RequestContext.get();
+        // Anyone recording money needs the list, not only whoever maintains it.
+        if (c.permissions().stream().noneMatch(p -> p.startsWith("SET.PAYMETHOD.") || p.startsWith("AR.RECEIPT.") || p.startsWith("AP.PAYMENT."))) {
+            throw ApiException.forbidden("You do not have permission for this action");
+        }
+        List<Method> rows = jdbc.sql("""
+                        select m.id, m.name, m.account_id, concat(a.code, ' ', a.name) account, m.active
+                        from payment_method m left join account a on a.id = m.account_id
+                        where m.company_id = ? and m.tenant_id = ? order by m.name""")
+                .params(c.companyId(), c.tenantId()).query(Method.class).list();
+        return Listing.inMemory(rows, params, Method::name);
+    }
+
+    @PostMapping("/payment-methods")
+    @PreAuthorize("hasAuthority('SET.PAYMETHOD.CREATE')")
+    public void addMethod(@Valid @RequestBody MethodRequest r) {
+        save(null, r);
+    }
+
+    @PutMapping("/payment-methods/{id}")
+    @PreAuthorize("hasAuthority('SET.PAYMETHOD.EDIT')")
+    public void editMethod(@PathVariable long id, @Valid @RequestBody MethodRequest r) {
+        save(id, r);
+    }
+
+    private void save(Long id, MethodRequest r) {
+        RequestContext c = RequestContext.get();
+        if (r.accountId() != null && jdbc.sql("select count(*) from account where id = ? and company_id = ? and tenant_id = ?")
+                .params(r.accountId(), c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Unknown account");
+        }
+        boolean active = !Boolean.FALSE.equals(r.active());
+        try {
+            if (id == null) {
+                jdbc.sql("insert into payment_method (tenant_id, company_id, name, account_id, active) values (?, ?, ?, ?, ?)")
+                        .params(Arrays.asList(c.tenantId(), c.companyId(), r.name(), r.accountId(), active)).update();
+            } else if (jdbc.sql("update payment_method set name = ?, account_id = ?, active = ? where id = ? and company_id = ? and tenant_id = ?")
+                    .params(Arrays.asList(r.name(), r.accountId(), active, id, c.companyId(), c.tenantId())).update() == 0) {
+                throw ApiException.notFound();
+            }
+        } catch (DuplicateKeyException e) {
+            throw ApiException.bad("That payment method already exists");
+        }
+        logs.audit("SAVE", "PaymentMethod", r.name(), null, r);
+    }
+
+    private String token(int bytes) {
+        byte[] b = new byte[bytes];
+        random.nextBytes(b);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+    }
+}
