@@ -53,7 +53,7 @@ export const routes: Routes = [
         data: { permission: 'RPT.LEDGER.VIEW', report: 'ledger' },
         loadComponent: () => import('./features/ledger/reports').then(m => m.Reports),
       },
-      ...['invoices', 'credit-notes', 'bills', 'debit-notes'].map(kind => ({
+      ...['invoices', 'credit-notes', 'customer-debit-notes', 'bills', 'debit-notes'].map(kind => ({
         path: `trade/${kind}`,
         canActivate: [permitted],
         data: { permission: TRADE[kind].permission + '.VIEW', kind },
@@ -380,6 +380,10 @@ export const routes: Routes = [
       { path: 'reports/balance-sheet', canActivate: [permitted], data: { permission: 'RPT.BS.VIEW' }, loadComponent: () => import('./features/ledger/balance-sheet').then(m => m.BalanceSheet) },
       { path: 'sales/proformas', canActivate: [permitted], data: { permission: 'AR.PROFORMA.VIEW', screen: 'proforma' }, loadComponent: () => import('./features/inventory/order-screen').then(m => m.OrderScreen) },
       { path: 'settings/templates', canActivate: [permitted], data: { permission: 'SET.TEMPLATE.VIEW' }, loadComponent: () => import('./features/settings/designer').then(m => m.Designer) },
+      { path: 'accounting/budgets', canActivate: [permitted], data: { permission: 'FIN.BUDGET.VIEW' }, loadComponent: () => import('./features/ledger/budgets').then(m => m.Budgets) },
+      { path: 'reports/budget', canActivate: [permitted], data: { permission: 'RPT.BUDGET.VIEW' }, loadComponent: () => import('./features/ledger/budget-report').then(m => m.BudgetReport) },
+      { path: 'pos', canActivate: [permitted], data: { permission: 'POS.SALE.VIEW' }, loadComponent: () => import('./features/pos/sell').then(m => m.Sell) },
+      { path: 'pos/tills', canActivate: [permitted], data: { permission: 'POS.TILL.VIEW' }, loadComponent: () => import('./features/pos/tills').then(m => m.Tills) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile').then(m => m.Profile) },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
     ],

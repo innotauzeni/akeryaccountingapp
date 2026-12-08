@@ -54,19 +54,19 @@ export const VALUES: [string, string][] = [
 
 export const DOCUMENT_TYPES: [string, string][] = [
   ['*', 'All documents'], ['invoice', 'Sales invoice'], ['proforma', 'Proforma invoice'], ['quotation', 'Quotation'], ['sales-order', 'Sales order'],
-  ['delivery-note', 'Delivery note'], ['credit-note', 'Credit note'], ['purchase-order', 'Purchase order'], ['purchase-receipt', 'Purchase receipt'],
+  ['delivery-note', 'Delivery note'], ['credit-note', 'Credit note'], ['customer-debit-note', 'Customer debit note'], ['till-receipt', 'Till receipt (point of sale)'], ['purchase-order', 'Purchase order'], ['purchase-receipt', 'Purchase receipt'],
   ['purchase-invoice', 'Purchase invoice'], ['debit-note', 'Debit note'], ['receipt', 'Receipts'], ['transfer-note', 'Transfer notes'],
   ['payslip', 'Payslip'], ['loan-schedule', 'Loan schedule'], ['statement', 'Rent statement'],
 ];
 
 const TYPE_OF_TITLE: Record<string, string> = {
   'Fiscal tax invoice': 'invoice', 'Tax invoice': 'invoice', Invoice: 'invoice', 'Proforma invoice': 'proforma', Quotation: 'quotation', 'Sales order': 'sales-order',
-  'Delivery note': 'delivery-note', 'Fiscal credit note': 'credit-note', 'Credit note': 'credit-note', 'Purchase order': 'purchase-order', 'Purchase receipt': 'purchase-receipt',
+  'Delivery note': 'delivery-note', 'Fiscal credit note': 'credit-note', 'Fiscal debit note': 'customer-debit-note', 'Customer debit note': 'customer-debit-note', 'Credit note': 'credit-note', 'Purchase order': 'purchase-order', 'Purchase receipt': 'purchase-receipt',
   'Purchase invoice': 'purchase-invoice', 'Debit note': 'debit-note', 'Currency exchange receipt': 'receipt', 'Repayment receipt': 'receipt',
   'Stock transfer note': 'transfer-note', 'Money transfer note': 'transfer-note', Payslip: 'payslip', 'Loan schedule': 'loan-schedule',
   'Rent statement': 'statement',
 };
-export const typeOf = (data: SheetData): string => TYPE_OF_TITLE[data.title] ?? '*';
+export const typeOf = (data: SheetData): string => data.type ?? TYPE_OF_TITLE[data.title] ?? '*';
 
 export function element(type: ElementType, x: number, y: number, w: number, h: number, extra: Partial<Element> = {}): Element {
   return {
@@ -156,5 +156,5 @@ export const SAMPLE: SheetData = {
   notes: 'Thank you for your business.',
   blocks: [['Bank details', 'USD: Example Bank, Main branch, 0123456789'], ['Terms', 'Payment within 30 days.']],
   signature: 'Received by',
-  fiscal: { receiptGlobalNo: 1234, fiscalDayNo: 3, receiptId: '987654', qrUrl: 'https://fdmstest.zimra.co.zw/sample' },
+  fiscal: { deviceId: '39178', receiptGlobalNo: 1234, fiscalDayNo: 3, receiptId: '987654', qrUrl: 'https://fdmstest.zimra.co.zw/000003917805032026000000123489AB12CD34EF5670' },
 };

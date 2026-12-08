@@ -176,7 +176,7 @@ public class TradeService {
             throw ApiException.bad("This document needs approval before it can be posted");
         }
         Party party = parties.findById(d.getPartyId()).orElseThrow(ApiException::notFound);
-        if (checkLimit && kind == Kind.INVOICE) {
+        if (checkLimit && (kind == Kind.INVOICE || kind == Kind.SALES_DEBIT)) {
             checkCreditLimit(party, d);
         }
         number(d, "POST");
@@ -258,7 +258,8 @@ public class TradeService {
         BigDecimal cost = BigDecimal.ZERO, billed = BigDecimal.ZERO;
         Map<Long, BigDecimal> costByCentre = new HashMap<>();
         for (TradeLine line : d.getLines()) {
-            if (!stock.tracked(line.getProductId())) {
+            // A customer debit note puts a price right; no goods move.
+            if (kind == Kind.SALES_DEBIT || !stock.tracked(line.getProductId())) {
                 continue;
             }
             BigDecimal base = line.getNet().multiply(d.getExchangeRate()).setScale(baseScale, RoundingMode.HALF_UP);
@@ -267,6 +268,7 @@ public class TradeService {
                 case BILL -> stock.receive(d.getBranchId(), line.getProductId(), line.getQuantity(), base, source);
                 case CREDIT_NOTE -> stock.receive(d.getBranchId(), line.getProductId(), line.getQuantity(), null, source);
                 case INVOICE, DEBIT_NOTE -> stock.issue(d.getBranchId(), line.getProductId(), line.getQuantity(), source);
+                case SALES_DEBIT -> BigDecimal.ZERO;
             };
             cost = cost.add(moved);
             costByCentre.merge(line.getCostCentreId(), moved, BigDecimal::add);
@@ -276,7 +278,7 @@ public class TradeService {
             case CREDIT_NOTE -> d.setStockJournalId(costOfSales(d, text, costByCentre, false));
             // The supplier credits the price, stock leaves at cost: the difference is a price variance.
             case DEBIT_NOTE -> d.setStockJournalId(stockJournal(d, text, "INVENTORY", "STOCK_ADJUSTMENT", billed.subtract(cost)));
-            case BILL -> {
+            case BILL, SALES_DEBIT -> {
             }
         }
     }
@@ -432,10 +434,10 @@ public class TradeService {
         if (draft.originalDocumentId() != null) {
             documents.findById(draft.originalDocumentId())
                     .filter(o -> o.getPartyId().equals(party.getId()) && o.getStatus().equals("POSTED") && o.getDocumentType()
-                            .equals(kind == Kind.CREDIT_NOTE ? "SALES_INVOICE" : "PURCHASE_BILL") && o.getCurrencyCode().equals(currency))
+                            .equals(kind.sales ? "SALES_INVOICE" : "PURCHASE_BILL") && o.getCurrencyCode().equals(currency))
                     .orElseThrow(() -> ApiException.bad("The original must be a posted document of the same party and currency"));
         }
-        d.setOriginalDocumentId(kind.reducesBalance() ? draft.originalDocumentId() : null);
+        d.setOriginalDocumentId(kind.reducesBalance() || kind == Kind.SALES_DEBIT ? draft.originalDocumentId() : null);
         d.setPartyId(party.getId());
         d.setDocumentDate(draft.documentDate());
         d.setDueDate(draft.dueDate() != null ? draft.dueDate() : draft.documentDate().plusDays(party.getPaymentTermsDays()));

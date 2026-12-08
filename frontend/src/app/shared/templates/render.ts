@@ -101,7 +101,8 @@ import { Element, element, FONTS, PAGE_SIZES, Template } from './model';
           @case ('qr') { @if (qr()) { <img [src]="qr()" alt="ZIMRA verification QR code" class="inline-block" [style.width.mm]="size(el)" [style.height.mm]="size(el)" /> } @else if (design()) { <span class="text-slate-400">[QR]</span> } }
           @case ('fiscal') {
             @if (data().fiscal; as f) {
-              <div class="break-all">Fiscal receipt no: {{ f.receiptGlobalNo ?? '—' }} · Fiscal day: {{ f.fiscalDayNo ?? '—' }}</div>
+              <div class="break-all">Fiscal receipt no: {{ f.receiptGlobalNo ?? '—' }} · Fiscal day: {{ f.fiscalDayNo ?? '—' }}@if (f.deviceId) { · Device: {{ f.deviceId }} }</div>
+              @if (code(f.qrUrl); as c) { <div class="break-all">Verification code: {{ c }}</div> }
               @if (f.receiptId) { <div class="break-all">Receipt ID: {{ f.receiptId }}</div> }
               @if (f.qrUrl) { <div class="break-all">Verify at: {{ f.qrUrl }}</div> }
             }
@@ -179,6 +180,12 @@ export class TemplateView {
 
   fit(el: Element): string {
     return el.fit === 'stretch' ? 'fill' : el.fit || 'contain';
+  }
+
+  /** ZIMRA ends the QR address with device (10), date (8), receipt number (10) and the 16 character verification code. */
+  code(url: string | null): string {
+    const found = url?.match(/\/\d{28}([0-9A-Za-z]{16})$/)?.[1];
+    return found ? found.toUpperCase().replace(/(.{4})(?=.)/g, '$1-') : '';
   }
 
   size(el: Element): number {

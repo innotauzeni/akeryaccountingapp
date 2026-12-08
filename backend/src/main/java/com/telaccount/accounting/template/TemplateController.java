@@ -18,7 +18,7 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/document-templates")
 class TemplateController {
-    static final Set<String> TYPES = Set.of("*", "invoice", "proforma", "quotation", "sales-order", "delivery-note", "credit-note",
+    static final Set<String> TYPES = Set.of("*", "invoice", "proforma", "quotation", "sales-order", "delivery-note", "credit-note", "customer-debit-note", "till-receipt",
             "purchase-order", "purchase-receipt", "purchase-invoice", "debit-note", "receipt", "transfer-note", "payslip",
             "loan-schedule", "statement");
 

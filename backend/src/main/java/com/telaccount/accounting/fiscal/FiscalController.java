@@ -30,7 +30,7 @@ import java.util.*;
 /** Fiscal devices per branch, and fiscalisation of posted invoices and credit notes through FiscalHub. */
 @RestController
 @RequestMapping("/api")
-class FiscalController {
+public class FiscalController {
     record DeviceRequest(@NotNull Long branchId, @NotBlank @Pattern(regexp = "[A-Za-z0-9-]{1,60}") String deviceId,
                          @Size(max = 200) String token, boolean autoFiscalise, boolean active) {
     }
@@ -156,7 +156,7 @@ class FiscalController {
         RequestContext c = RequestContext.get();
         String branch = c.branchId() == null ? (c.companyWide() ? "" : " and false") : " and d.branch_id = " + c.branchId().longValue();
         List<Row> rows = jdbc.sql("select d.id, d.document_number number, d.document_date date, "
-                        + "if(d.document_type = 'SALES_CREDIT', 'Credit note', 'Invoice') type, p.name customer, d.currency_code currency, "
+                        + "case d.document_type when 'SALES_CREDIT' then 'Credit note' when 'SALES_DEBIT' then 'Debit note' else 'Invoice' end type, p.name customer, d.currency_code currency, "
                         + "d.total, f.status, f.receipt_global_no receipt_no, f.error_message error, f.qr_url "
                         + "from fiscal_receipt f join trade_document d on d.id = f.document_id join party p on p.id = d.party_id "
                         + "where f.tenant_id = ? and d.company_id = ?" + branch + " order by f.updated_at desc limit 2000")
@@ -170,7 +170,8 @@ class FiscalController {
         TradeDocument d = trade.find(kind, id);
         Map<String, Object> result = new HashMap<>();
         result.put("configured", devices.findAll().stream().anyMatch(x -> x.getBranchId().equals(d.getBranchId()) && x.isActive()));
-        result.put("receipt", receipt(id).orElse(null));
+        result.put("receipt", receipt(id).map(r -> withQr(d, r)).orElse(null));
+        result.put("deviceId", devices.findAll().stream().filter(x -> x.getBranchId().equals(d.getBranchId())).map(FiscalDevice::getDeviceId).findFirst().orElse(null));
         result.put("auto", devices.findAll().stream().anyMatch(x -> x.getBranchId().equals(d.getBranchId()) && x.isActive() && x.isAutoFiscalise()));
         return result;
     }
@@ -178,7 +179,15 @@ class FiscalController {
     /** Not transactional around the HTTP call, so a slow gateway never holds database locks. */
     @PostMapping("/fiscal/{slug}/{id}")
     Receipt fiscalise(@PathVariable String slug, @PathVariable long id) {
-        Kind kind = salesKind(slug, "FISCALISE");
+        return send(salesKind(slug, "FISCALISE"), id);
+    }
+
+    /** For the point of sale, which has its own permission to sell. */
+    public Object fiscaliseSale(long invoiceId) {
+        return send(Kind.INVOICE, invoiceId);
+    }
+
+    private Receipt send(Kind kind, long id) {
         Optional<Receipt> done = receipt(id).filter(r -> r.gatewayId() != null);
         if (done.isPresent()) {
             trade.find(kind, id);
@@ -199,7 +208,28 @@ class FiscalController {
         if (!accepted) {
             throw ApiException.bad("FiscalHub: " + r.errorMessage() + " (" + r.errorCode() + ")");
         }
-        return r;
+        return withQr(trade.find(kind, id), r);
+    }
+
+    /** A queued sale can be answered before its QR code exists, so ask again for the fiscal result until there is one. */
+    private Receipt withQr(TradeDocument d, Receipt r) {
+        if (r.gatewayId() == null || r.qrUrl() != null || !r.gatewayId().matches("[A-Za-z0-9-]+")) {
+            return r;
+        }
+        try {
+            FiscalHubClient.Answer a = hub.get(token(deviceOf(d)), "/api/v1/receipts/" + r.gatewayId() + "/fiscal");
+            String qrUrl = text(a.body(), "qrUrl");
+            if (!a.ok() || qrUrl == null) {
+                return r;
+            }
+            jdbc.sql("update fiscal_receipt set qr_url = ?, status = ?, receipt_global_no = coalesce(?, receipt_global_no), "
+                            + "updated_at = utc_timestamp(6) where document_id = ? and tenant_id = ?")
+                    .params(qrUrl, a.body().path("status").asText(r.status()), number(a.body(), "receiptGlobalNo"), d.getId(), d.getTenantId())
+                    .update();
+            return receipt(d.getId()).orElse(r);
+        } catch (ApiException unreachable) {
+            return r; // the screen still opens; the next look tries again
+        }
     }
 
     @GetMapping("/fiscal/{slug}/{id}/pdf")
@@ -240,13 +270,19 @@ class FiscalController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("externalRef", externalRef);
         body.put("invoiceNo", cut(d.getDocumentNumber(), 50));
-        body.put("receiptType", kind == Kind.CREDIT_NOTE ? "CreditNote" : "FiscalInvoice");
+        body.put("receiptType", kind == Kind.CREDIT_NOTE ? "CreditNote" : kind == Kind.SALES_DEBIT ? "DebitNote" : "FiscalInvoice");
         body.put("currency", d.getCurrencyCode());
         body.put("linesTaxInclusive", d.isTaxInclusive());
         body.put("autoOpenDay", true);
         body.put("lines", lines);
-        // Invoices are raised on account; the money arrives later through a receipt.
-        body.put("payments", List.of(Map.of("moneyType", "Credit", "amount", d.getTotal())));
+        // A counter sale says how it was paid; other invoices are raised on account and paid later.
+        List<Map<String, Object>> paid = jdbc.sql("""
+                        select p.method, p.cash, p.amount from pos_sale_payment p join pos_sale s on s.id = p.sale_id
+                        where s.invoice_id = ? and s.tenant_id = ? and not s.voided""")
+                .params(d.getId(), d.getTenantId())
+                .query((rs, i) -> Map.<String, Object>of("moneyType", moneyType(rs.getString(1), rs.getBoolean(2)), "amount", rs.getBigDecimal(3)))
+                .list();
+        body.put("payments", paid.isEmpty() ? List.of(Map.of("moneyType", "Credit", "amount", d.getTotal())) : paid);
         Map<String, Object> buyer = jdbc.sql("select name, tin, vat_number from party where id = ? and tenant_id = ?")
                 .params(d.getPartyId(), d.getTenantId())
                 .query((rs, i) -> {
@@ -264,11 +300,11 @@ class FiscalController {
         if (buyer.containsKey("tin")) {
             body.put("buyer", buyer);
         }
-        if (kind == Kind.CREDIT_NOTE) {
+        if (kind != Kind.INVOICE) {
             String original = d.getOriginalDocumentId() == null ? null
                     : receipt(d.getOriginalDocumentId()).map(Receipt::gatewayId).orElse(null);
             if (original == null) {
-                throw ApiException.bad("Choose the original invoice on the credit note, and fiscalise that invoice first");
+                throw ApiException.bad("Choose the original invoice on the note, and fiscalise that invoice first");
             }
             if (d.getNotes() == null || d.getNotes().isBlank()) {
                 throw ApiException.bad("ZIMRA needs the reason: write it in the notes");
@@ -344,6 +380,15 @@ class FiscalController {
         byte[] bytes = new byte[8];
         new java.security.SecureRandom().nextBytes(bytes);
         return HexFormat.of().formatHex(bytes);
+    }
+
+    /** One of the payment types FiscalHub knows, judged from the name the company gave the method. */
+    static String moneyType(String method, boolean cash) {
+        String name = method.toLowerCase(Locale.ROOT);
+        return cash || name.contains("cash") && !name.contains("ecocash") ? "Cash"
+                : name.matches(".*(ecocash|onemoney|innbucks|omari|wallet|mobile).*") ? "MobileWallet"
+                : name.matches(".*(card|swipe|visa|zimswitch|pos).*") ? "Card"
+                : name.matches(".*(bank|transfer|rtgs|zipit).*") ? "BankTransfer" : "Other";
     }
 
     private static Kind salesKind(String slug, String action) {

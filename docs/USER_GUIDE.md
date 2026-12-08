@@ -540,10 +540,44 @@ Choose **Used for** (one type, or **All documents**), tick **Default**, and **Sa
 
 Leave **All companies** ticked (shown as **Every organisation** to the system owner in the platform company) so the design also prints in companies that have no default of their own. A company's own default always wins. The items table grows with its lines and everything below it moves down. Anything essential that a design has no place for (title, number, customer, dates, lines, totals, notes, bank details, fiscal QR) prints at the end.
 
-**Fiscal tax invoice.** An invoice is titled **Fiscal tax invoice** (and a credit note **Fiscal credit note**) once ZIMRA has accepted it through FiscalHub. Until then it prints as **Tax invoice** for a VAT-registered company, so an unfiscalised document never claims to be fiscal.
+**Fiscal tax invoice.** An invoice is titled **Fiscal tax invoice** (and a credit note **Fiscal credit note**) once ZIMRA has accepted it through FiscalHub. Until then it prints as **Tax invoice** for a VAT-registered company, so an unfiscalised document never claims to be fiscal. The invoice prints in your own design: the QR code is drawn from the address FiscalHub returns, with the receipt number, fiscal day, device ID and verification code. If a sale is queued without a QR yet, opening the invoice again fetches it.
 
 **Moving designs.** **Export** saves a file that **Import a design** opens in any company.
 
 **AI designer.** Describe what you want, or **Copy from an invoice** (PDF, picture, HTML, XML or RDL from another system). The result is a starting point: check it, change it, then save. It copies the arrangement and colours, not an exact pixel copy, and does not bring across logos (upload yours on the company page). What you attach is sent to Anthropic, so use a sample with no sensitive figures if that matters. Each organisation can generate 20 designs an hour.
 
 *System owner:* set the Claude API key at the bottom of the Document Designer page. It is stored encrypted, and usage is billed to that key.
+
+## 40. Customer debit notes
+
+**Sales → Customer Debit Notes.** Use one when an invoice charged too little (a wrong price, an extra fee). It adds to what the customer owes, to sales and to VAT, and is paid through Receipts like an invoice. It does not move stock: sell extra goods on a new invoice.
+
+To fiscalise it, choose the **original invoice** (already fiscalised) and write the reason in the notes; it goes to ZIMRA as a debit note and prints as **Fiscal debit note**. The **Debit Notes** under purchases are a different thing: those are raised on suppliers and are not sent to ZIMRA.
+
+## 41. Budgets
+
+**Accounting → Budgets → New budget.** A budget covers twelve months from the month you choose, for the whole company or one branch or cost centre, in base currency. Income and expenses are both typed as positive figures.
+
+- Add accounts one at a time. **÷12** spreads a yearly figure; **→** copies the first month across.
+- **Copy actuals** fills the grid from the year before, raised or lowered by a percentage.
+- **Approve** fixes it; **Reopen** to change it.
+
+**Reports & Analytics → Budget vs Actual** compares any run of months (year to date to begin with). Green is in your favour. Click an account to see its entries. Excel and PDF are available.
+
+A budget does not stop anyone posting more than it allows; it reports the difference.
+
+## 42. Point of sale
+
+**Set up** (once): **Sales → Tills & Cash-up (POS)**. Add a till with its cash account and say whether product prices include tax. Add EcoCash, swipe and the like under **Settings → Payment Methods**, each with an account.
+
+**Selling** (**Sales → Point of Sale**, with a branch selected)
+1. Choose the till and enter the cash already in the drawer.
+2. Scan a barcode, or type a name or code and press Enter, or click the product.
+3. Enter what was received, split across methods if needed. Change is given from cash only.
+4. **Complete sale**. The slip appears; if the branch has a fiscal device the sale goes to ZIMRA first. If ZIMRA cannot be reached the sale still stands and can be sent later from **Sales & cash-up**.
+
+Each sale is a posted invoice with its receipt, so stock, VAT and the books update at once. Anyone may sell at the product's price; changing a price or giving a discount needs the Point of Sale **Edit** permission, and **Void** needs **Reverse**. A fiscalised sale cannot be voided: raise a credit note.
+
+**Cash-up:** **Sales & cash-up** shows what the drawer should hold. Enter what you counted; any shortage or excess is posted and the till closes.
+
+Sales are in the company's base currency only. To change the slip's look, design a **Till receipt (point of sale)** document in the Document Designer.

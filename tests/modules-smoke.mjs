@@ -2,6 +2,7 @@
 // FISCAL_BASE_URL=http://localhost:8099 before running: node tests/modules-smoke.mjs
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 
 const BASE = process.env.API ?? 'http://localhost:8095';
 const run = Date.now().toString(36);
@@ -17,9 +18,11 @@ const gateway = createServer((req, res) => {
     if (req.headers.authorization !== 'Bearer fdms_test_token') return reply(401, { title: 'bad token', errorCode: 'AUTH' });
     if (req.url === '/api/v1/devices') return reply(200, [{ id: 'device-1' }]);
     if (req.url.endsWith('/pdf?format=a4')) { res.writeHead(200, { 'Content-Type': 'application/pdf' }); return res.end('%PDF-1.4 test'); }
+    if (req.url.endsWith('/fiscal')) return reply(200, { status: 'Submitted', receiptGlobalNo: 99, qrUrl: 'https://example.test/later' });
     const sale = JSON.parse(body);
     sent.push(sale);
     if (sale.lines.some(l => l.name === 'Refuse me')) return reply(422, { title: 'HS code needed on every line', errorCode: 'RCPT047' });
+    if (sale.lines.some(l => l.name === 'Queue me')) return reply(202, { id: `queued-${sent.length}`, status: 'Queued', fiscalDayNo: 1 });
     reply(201, { id: `receipt-${sent.length}`, status: 'Submitted', receiptGlobalNo: sent.length, fiscalDayNo: 1, qrUrl: 'https://example.test/qr', total: sale.payments[0].amount });
   });
 });
@@ -101,6 +104,7 @@ check('payload follows the FiscalHub guide', s.receiptType === 'FiscalInvoice' &
   && s.lines[0].hsCode === '64039900' && s.lines[0].taxPercent === 15 && s.buyer.tin === '1234567890' && s.payments[0].amount === 115, s);
 await call('POST', `/api/fiscal/invoices/${first}`);
 check('never fiscalised twice', sent.length === 1, sent.length);
+check('the device id comes with the result', (await call('GET', `/api/fiscal/invoices/${first}`)).body.deviceId === 'device-1');
 check('fiscalised invoice cannot be cancelled', (await call('POST', `/api/trade/invoices/${first}/cancel`, { date: '2026-03-06' })).status === 400);
 check('fiscal PDF passed through', (await call('GET', `/api/fiscal/invoices/${first}/pdf`)).status === 200);
 const credit = await invoice([line], { originalDocumentId: first, notes: 'Returned' }, 'credit-notes');
@@ -110,6 +114,15 @@ const bad = await invoice([{ description: 'Refuse me', quantity: 1, unitPrice: 5
 const refused = await call('POST', `/api/fiscal/invoices/${bad}`);
 check('refusal shown and recorded', refused.status === 400 && (await call('GET', `/api/fiscal/invoices/${bad}`)).body.receipt.errorCode === 'RCPT047', refused);
 const dash = (await call('GET', '/api/dashboard?from=2026-03-01&to=2026-03-31')).body;
+const more = await invoice([line], { originalDocumentId: first, notes: 'Under charged' }, 'customer-debit-notes');
+const dn = await call('POST', `/api/fiscal/customer-debit-notes/${more}`);
+check('a customer debit note goes to ZIMRA against its invoice', dn.status === 200 && sent.at(-1).receiptType === 'DebitNote' && sent.at(-1).originalReceiptId === 'receipt-1', [dn, sent.at(-1)]);
+const charged = (await call('GET', '/api/dashboard?from=2026-03-01&to=2026-03-31')).body;
+const card = (d, key) => d.cards.find(c => c.key === key).value;
+check('and adds to sales and to what is owed', card(charged, 'sales') > card(dash, 'sales') && card(charged, 'receivable') > card(dash, 'receivable'), [dash.cards, charged.cards]);
+const waiting = await invoice([{ description: 'Queue me', quantity: 1, unitPrice: 5 }]);
+const queued = await call('POST', `/api/fiscal/invoices/${waiting}`);
+check('a queued sale gets its QR code by asking again', queued.status === 200 && queued.body.qrUrl === 'https://example.test/later' && queued.body.receiptGlobalNo === 99, queued);
 check('dashboard figures', dash.cards.find(c => c.key === 'sales').value === 5 && dash.trend.length === 6, dash);
 
 // Menu setup by the system owner
@@ -132,5 +145,9 @@ const mine = (await call('GET', `/api/platform/menus?q=Help ${run}`)).body.items
 await call('PUT', `/api/platform/menus/${mine.id}`, { name: mine.name, sortOrder: 99, active: false, route: mine.route });
 
 gateway.close();
+execSync(`"${process.env.MYSQL ?? 'C:/laragon/bin/mysql/mysql-8.4.3-winx64/bin/mysql.exe'}" -uroot telaccount`, { input: `
+  delete rp from role_permission rp join permission p on p.id = rp.permission_id join sub_module s on s.id = p.sub_module_id where s.route = 'https://example.test/help';
+  delete p from permission p join sub_module s on s.id = p.sub_module_id where s.route = 'https://example.test/help';
+  delete from sub_module where route = 'https://example.test/help';` });
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
 process.exit(failures ? 1 : 0);

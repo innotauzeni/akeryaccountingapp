@@ -12,7 +12,7 @@ interface Entry { id: number; type: string; number: string | null; date: string;
 interface Profile { party: Record<string, any>; baseCurrency: string; summary: { outstanding: number; overdue: number; invoiced: number; received: number }; documents: Entry[]; payments: Entry[] }
 
 const DOCUMENTS: Record<string, [string, string]> = {
-  SALES_INVOICE: ['Invoice', 'invoices'], SALES_CREDIT: ['Credit note', 'credit-notes'],
+  SALES_INVOICE: ['Invoice', 'invoices'], SALES_CREDIT: ['Credit note', 'credit-notes'], SALES_DEBIT: ['Debit note', 'customer-debit-notes'],
   PURCHASE_BILL: ['Bill', 'bills'], PURCHASE_DEBIT: ['Debit note', 'debit-notes'],
 };
 
@@ -50,7 +50,7 @@ const DOCUMENTS: Record<string, [string, string]> = {
 
       <div class="card mt-4 !p-0">
         <div class="flex gap-1 border-b border-slate-200 p-2 dark:border-slate-800">
-          <button [class]="tab() === 'documents' ? 'btn' : 'btn-light'" (click)="tab.set('documents'); page.set(0)">{{ kind === 'customers' ? 'Invoices & credit notes' : 'Bills & debit notes' }} ({{ p.documents.length }})</button>
+          <button [class]="tab() === 'documents' ? 'btn' : 'btn-light'" (click)="tab.set('documents'); page.set(0)">{{ kind === 'customers' ? 'Invoices & notes' : 'Bills & debit notes' }} ({{ p.documents.length }})</button>
           <button [class]="tab() === 'payments' ? 'btn' : 'btn-light'" (click)="tab.set('payments'); page.set(0)">{{ kind === 'customers' ? 'Receipts' : 'Payments' }} ({{ p.payments.length }})</button>
         </div>
         <div class="overflow-x-auto">

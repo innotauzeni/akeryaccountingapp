@@ -16,7 +16,7 @@ import { TRADE, TradeKind, TradeOptions } from './kinds';
 interface Row { id: number; number: string | null; date: string; dueDate: string; partyId: number; party: string; currencyCode: string; total: number; outstanding: number; status: string; fiscal: string | null }
 interface Line { productId: number | null; accountId: number | null; description: string; quantity: number | null; unitPrice: number | null; discountPercent: number | null; taxCodeId: number | null; costCentreId: number | null }
 interface Detail { document: Row; exchangeRate: number; taxInclusive: boolean; reference: string; notes: string; netTotal: number; taxTotal: number; baseTotal: number; needsApproval: boolean; originalDocumentId: number | null; lines: Line[] }
-interface Fiscal { configured: boolean; auto: boolean; receipt: { status: string; fiscalDayNo: number | null; receiptGlobalNo: number | null; qrUrl: string | null; errorMessage: string | null; gatewayId: string | null } | null }
+interface Fiscal { configured: boolean; auto: boolean; deviceId?: string | null; receipt: { status: string; fiscalDayNo: number | null; receiptGlobalNo: number | null; qrUrl: string | null; errorMessage: string | null; gatewayId: string | null } | null }
 interface Form { id?: number; partyId: number | null; documentDate: string; dueDate: string | null; currencyCode: string; exchangeRate: number | null; taxInclusive: boolean; reference: string; notes: string; originalDocumentId: number | null; lines: Line[] }
 
 /** Invoices, credit notes, bills and debit notes share this screen. */
@@ -109,7 +109,6 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
               @if (z.receipt?.gatewayId) {
                 <span class="badge badge-green">Fiscalised</span><span class="mr-auto">Receipt {{ z.receipt!.receiptGlobalNo }} · {{ z.receipt!.status }}</span>
                 @if (z.receipt!.qrUrl; as url) { <a class="btn-light" [href]="url" target="_blank" rel="noopener">Verify with ZIMRA</a> }
-                <button class="btn-light" (click)="fiscalPdf()">Fiscal PDF</button>
               } @else if (!z.configured) {
                 <span class="badge badge-amber">Not fiscalised</span>
                 <span class="mr-auto">No fiscal device is set up for this branch yet.</span>
@@ -138,8 +137,8 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
               <input type="number" step="any" class="input" name="exchangeRate" [(ngModel)]="f.exchangeRate" [disabled]="f.currencyCode === options()?.baseCurrency" placeholder="Rate on the date" /></label>
             <label><span class="label">Reference</span><input class="input" name="reference" [(ngModel)]="f.reference" maxlength="60" /></label>
             <label class="flex items-end gap-2 pb-2"><input type="checkbox" name="taxInclusive" [(ngModel)]="f.taxInclusive" /> Prices include tax</label>
-            @if (slug === 'credit-notes' || slug === 'debit-notes') {
-              <label class="md:col-span-2"><span class="label">Original document (needed to fiscalise a credit note)</span>
+            @if (slug !== 'invoices' && slug !== 'bills') {
+              <label class="md:col-span-2"><span class="label">Original document (needed to fiscalise it)</span>
                 <select class="input" name="originalDocumentId" [(ngModel)]="f.originalDocumentId">
                   <option [ngValue]="null">—</option>
                   @for (o of originals(); track o.id) { <option [ngValue]="o.id">{{ o.number }} · {{ o.total | number: '1.2-2' }} {{ o.currencyCode }}</option> }
@@ -214,7 +213,7 @@ export class Documents implements OnInit {
   readonly sheet = signal<SheetData | null>(null);
   readonly originals = signal<Row[]>([]);
   readonly kind: TradeKind = TRADE[this.slug];
-  readonly sales = this.slug === 'invoices' || this.slug === 'credit-notes';
+  readonly sales = this.kind.party === 'customers';
   private readonly url = `/api/trade/${this.slug}`;
   readonly badges: Record<string, string> = { ...BADGES, CANCELLED: 'badge-red' };
   readonly statuses = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'POSTED', 'CANCELLED'];
@@ -325,7 +324,7 @@ export class Documents implements OnInit {
       const d = await firstValueFrom(this.http.get<Detail>(`${this.url}/${id}`));
       this.fiscal.set(null);
       this.loadOriginals(d.document.partyId);
-      if (d.document.status === 'POSTED' && (this.slug === 'invoices' || this.slug === 'credit-notes')) {
+      if (d.document.status === 'POSTED' && this.sales) {
         this.fiscal.set(await firstValueFrom(this.http.get<Fiscal>(`/api/fiscal/${this.slug}/${id}`)));
       }
       this.detail.set(d);
@@ -361,7 +360,7 @@ export class Documents implements OnInit {
     const id = this.detail()!.document.id;
     await this.run(async () => {
       await firstValueFrom(this.http.post(`${this.url}/${id}/${action}`, body));
-      if (action === 'post' && (this.slug === 'invoices' || this.slug === 'credit-notes')) {
+      if (action === 'post' && this.sales) {
         const z = await firstValueFrom(this.http.get<Fiscal>(`/api/fiscal/${this.slug}/${id}`));
         if (z.auto && this.session.can(this.kind.permission + '.FISCALISE')) {
           await firstValueFrom(this.http.post(`/api/fiscal/${this.slug}/${id}`, {})).catch(e => this.toast.error(message(e)));
@@ -383,7 +382,7 @@ export class Documents implements OnInit {
   }
 
   private async loadOriginals(partyId: number | null): Promise<void> {
-    const source = this.slug === 'credit-notes' ? 'invoices' : this.slug === 'debit-notes' ? 'bills' : null;
+    const source = this.slug === 'credit-notes' || this.slug === 'customer-debit-notes' ? 'invoices' : this.slug === 'debit-notes' ? 'bills' : null;
     if (!source || !partyId) return;
     await this.run(async () => {
       const result = await firstValueFrom(this.http.get<{ items: Row[] }>(`/api/trade/${source}`, { params: { f_partyId: partyId, f_status: 'POSTED', size: 200 } }));
@@ -400,17 +399,6 @@ export class Documents implements OnInit {
       } finally {
         await this.open(id);
       }
-    });
-  }
-
-  async fiscalPdf(): Promise<void> {
-    await this.run(async () => {
-      const file = await firstValueFrom(this.http.get(`/api/fiscal/${this.slug}/${this.detail()!.document.id}/pdf`, { responseType: 'blob' }));
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(file);
-      link.download = `${this.detail()!.document.number?.replaceAll('/', '-')}.pdf`;
-      link.click();
-      URL.revokeObjectURL(link.href);
     });
   }
 
@@ -444,7 +432,7 @@ export class Documents implements OnInit {
     const discounted = d.lines.some(l => l.discountPercent);
     const hs = (id: number | null) => (o.products as { id: number; hsCode?: string | null }[]).find(p => p.id === id)?.hsCode ?? '';
     const coded = d.lines.some((l: any) => hs(l.productId));
-    const invoice = this.slug === 'invoices';
+    const invoice = this.slug === 'invoices' || this.slug === 'customer-debit-notes';
     const banks = this.banks().map(b => [b.currencyCode + ':', b.bankName, b.bankBranch, b.accountName, b.accountNumber, b.swiftCode && 'SWIFT ' + b.swiftCode].filter(Boolean).join(' '));
     const blocks: [string, string][] = [];
     if (invoice && (banks.length || settings['print.bankDetails'])) blocks.push(['Bank details', banks.length ? banks.join('\n') : settings['print.bankDetails']]);
@@ -454,7 +442,7 @@ export class Documents implements OnInit {
     const fiscal = receipt?.gatewayId && receipt.qrUrl ? receipt : null;
     const vat = party['vatNumber'] || this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.vatNumber;
     const titles: Record<string, string> = { invoices: fiscal ? 'Fiscal tax invoice' : vat ? 'Tax invoice' : 'Invoice',
-      'credit-notes': fiscal ? 'Fiscal credit note' : 'Credit note', bills: 'Purchase invoice', 'debit-notes': 'Debit note' };
+      'credit-notes': fiscal ? 'Fiscal credit note' : 'Credit note', bills: 'Purchase invoice', 'debit-notes': 'Debit note', 'customer-debit-notes': fiscal ? 'Fiscal debit note' : 'Customer debit note' };
     this.sheet.set({
       title: titles[this.slug], number: doc.number ?? 'Draft ' + doc.id,
       party: [customer ? 'Bill to' : 'Supplier', doc.party],
@@ -466,7 +454,7 @@ export class Documents implements OnInit {
       totals: [['Net', money(d.netTotal)], ['Tax', money(d.taxTotal)], ...(doc.status === 'POSTED' && doc.outstanding !== doc.total ? [['Paid or credited', money(doc.total - doc.outstanding)], ['Balance due', money(doc.outstanding)]] as [string, string][] : []),
         [`Total ${doc.currencyCode}`, money(doc.total)]],
       notes: d.notes, blocks,
-      fiscal: fiscal ? { receiptGlobalNo: fiscal.receiptGlobalNo, fiscalDayNo: fiscal.fiscalDayNo, receiptId: fiscal.gatewayId, qrUrl: fiscal.qrUrl } : undefined,
+      fiscal: fiscal ? { deviceId: this.fiscal()?.deviceId ?? null, receiptGlobalNo: fiscal.receiptGlobalNo, fiscalDayNo: fiscal.fiscalDayNo, receiptId: fiscal.gatewayId, qrUrl: fiscal.qrUrl } : undefined,
     });
   }
 

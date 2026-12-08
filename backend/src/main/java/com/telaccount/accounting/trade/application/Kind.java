@@ -5,12 +5,14 @@ import com.telaccount.accounting.platform.web.ApiException;
 
 import java.util.Arrays;
 
-/** The four trade documents differ only in these facts. */
+/** The trade documents differ only in these facts. */
 public enum Kind {
     INVOICE("invoices", "SALES_INVOICE", "AR.INVOICE", true, true),
     CREDIT_NOTE("credit-notes", "SALES_CREDIT", "AR.CREDIT", true, false),
     BILL("bills", "PURCHASE_BILL", "AP.BILL", false, false),
-    DEBIT_NOTE("debit-notes", "PURCHASE_DEBIT", "AP.DEBIT", false, true);
+    DEBIT_NOTE("debit-notes", "PURCHASE_DEBIT", "AP.DEBIT", false, true),
+    /** Charges a customer more than an invoice did. */
+    SALES_DEBIT("customer-debit-notes", "SALES_DEBIT", "AR.DEBIT", true, true);
 
     public final String slug;
     public final String documentType;

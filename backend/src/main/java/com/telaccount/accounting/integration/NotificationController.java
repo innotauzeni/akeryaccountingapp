@@ -32,7 +32,7 @@ class NotificationController {
             return notices;
         }
         add(notices, "AR.INVOICE.VIEW", "Overdue customer invoices", "/reports/customer-ageing", "red",
-                "select count(*) from trade_document where document_type = 'SALES_INVOICE' and status = 'POSTED' and not is_deleted "
+                "select count(*) from trade_document where document_type in ('SALES_INVOICE', 'SALES_DEBIT') and status = 'POSTED' and not is_deleted "
                         + "and total > settled and due_date < curdate() and tenant_id = :tenant and company_id = :company %s", "branch_id");
         add(notices, "AP.BILL.VIEW", "Supplier invoices due within 7 days", "/reports/supplier-ageing", "amber",
                 "select count(*) from trade_document where document_type = 'PURCHASE_BILL' and status = 'POSTED' and not is_deleted "

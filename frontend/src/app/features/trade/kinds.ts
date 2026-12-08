@@ -8,6 +8,7 @@ export interface TradeKind {
 export const TRADE: Record<string, TradeKind> = {
   invoices: { title: 'Invoices', one: 'invoice', permission: 'AR.INVOICE', party: 'customers' },
   'credit-notes': { title: 'Credit notes', one: 'credit note', permission: 'AR.CREDIT', party: 'customers' },
+  'customer-debit-notes': { title: 'Customer debit notes', one: 'debit note', permission: 'AR.DEBIT', party: 'customers' },
   bills: { title: 'Purchase invoices', one: 'purchase invoice', permission: 'AP.BILL', party: 'suppliers' },
   'debit-notes': { title: 'Debit notes', one: 'debit note', permission: 'AP.DEBIT', party: 'suppliers' },
 };

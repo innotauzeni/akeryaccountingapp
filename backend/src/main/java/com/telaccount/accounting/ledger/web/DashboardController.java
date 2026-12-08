@@ -34,17 +34,17 @@ class DashboardController {
             return new Dashboard(cards, counts, List.of());
         }
         String open = "select coalesce(sum((base_total - base_settled) * if(document_type = '%s', -1, 1)), 0) from trade_document "
-                + "where tenant_id = :tenant and company_id = :company and status = 'POSTED' and not is_deleted and document_type in ('%s','%s') %%s";
+                + "where tenant_id = :tenant and company_id = :company and status = 'POSTED' and not is_deleted and document_type in ('%s','%s','%s') %%s";
         String period = "select coalesce(sum(base_total * if(document_type = '%s', -1, 1)), 0) from trade_document "
-                + "where tenant_id = :tenant and company_id = :company and status = 'POSTED' and not is_deleted and document_type in ('%s','%s') "
+                + "where tenant_id = :tenant and company_id = :company and status = 'POSTED' and not is_deleted and document_type in ('%s','%s','%s') "
                 + "and document_date between :from and :to %%s";
         if (can("AR.INVOICE.VIEW")) {
-            cards.add(new Card("receivable", "Accounts receivable", value(open.formatted("SALES_CREDIT", "SALES_INVOICE", "SALES_CREDIT"), from, to), true, "Outstanding customer balances", "cash", "emerald", "/reports/customer-ageing"));
-            cards.add(new Card("sales", "Sales", value(period.formatted("SALES_CREDIT", "SALES_INVOICE", "SALES_CREDIT"), from, to), true, "Posted in the period", "cart", "indigo", "/trade/invoices"));
+            cards.add(new Card("receivable", "Accounts receivable", value(open.formatted("SALES_CREDIT", "SALES_INVOICE", "SALES_CREDIT", "SALES_DEBIT"), from, to), true, "Outstanding customer balances", "cash", "emerald", "/reports/customer-ageing"));
+            cards.add(new Card("sales", "Sales", value(period.formatted("SALES_CREDIT", "SALES_INVOICE", "SALES_CREDIT", "SALES_DEBIT"), from, to), true, "Posted in the period", "cart", "indigo", "/trade/invoices"));
         }
         if (can("AP.BILL.VIEW")) {
-            cards.add(new Card("payable", "Accounts payable", value(open.formatted("PURCHASE_DEBIT", "PURCHASE_BILL", "PURCHASE_DEBIT"), from, to), true, "Outstanding supplier balances", "receipt", "violet", "/reports/supplier-ageing"));
-            cards.add(new Card("purchases", "Purchases", value(period.formatted("PURCHASE_DEBIT", "PURCHASE_BILL", "PURCHASE_DEBIT"), from, to), true, "Posted in the period", "truck", "amber", "/trade/bills"));
+            cards.add(new Card("payable", "Accounts payable", value(open.formatted("PURCHASE_DEBIT", "PURCHASE_BILL", "PURCHASE_DEBIT", "PURCHASE_BILL"), from, to), true, "Outstanding supplier balances", "receipt", "violet", "/reports/supplier-ageing"));
+            cards.add(new Card("purchases", "Purchases", value(period.formatted("PURCHASE_DEBIT", "PURCHASE_BILL", "PURCHASE_DEBIT", "PURCHASE_BILL"), from, to), true, "Posted in the period", "truck", "amber", "/trade/bills"));
         }
         if (can("APR.INBOX.VIEW")) {
             cards.add(new Card("approvals", "Awaiting approval", value("select count(*) from approval_request where tenant_id = :tenant and company_id = :company and status = 'PENDING' %s", from, to), false, "Documents in the queue", "check", "rose", "/approvals"));
@@ -60,8 +60,8 @@ class DashboardController {
             for (int i = 0; i < 6; i++) {
                 LocalDate first = start.plusMonths(i), last = first.plusMonths(1).minusDays(1);
                 trend.add(new Month(first.getMonth().name().substring(0, 3),
-                        value(period.formatted("SALES_CREDIT", "SALES_INVOICE", "SALES_CREDIT"), first, last),
-                        value(period.formatted("PURCHASE_DEBIT", "PURCHASE_BILL", "PURCHASE_DEBIT"), first, last)));
+                        value(period.formatted("SALES_CREDIT", "SALES_INVOICE", "SALES_CREDIT", "SALES_DEBIT"), first, last),
+                        value(period.formatted("PURCHASE_DEBIT", "PURCHASE_BILL", "PURCHASE_DEBIT", "PURCHASE_BILL"), first, last)));
             }
         }
         return new Dashboard(cards, counts, trend);
