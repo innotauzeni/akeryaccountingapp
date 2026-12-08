@@ -161,6 +161,40 @@ class ReportController {
         return new Ledger(account.getCode() + " " + account.getName(), opening, entries, balance, raw.size() > LIMIT);
     }
 
+    record Flow(String activity, String code, String name, BigDecimal amount) {
+    }
+
+    record CashFlow(LocalDate from, LocalDate to, BigDecimal opening, List<Flow> rows, BigDecimal closing) {
+    }
+
+    /**
+     * Where cash came from and went (direct method). Money accounts are the bank register, the tills and accounts
+     * 1100 to 1199; the other side of each journal that touches them says what the money was for.
+     */
+    @GetMapping("/cash-flow")
+    @PreAuthorize("hasAuthority('RPT.CASHFLOW.VIEW')")
+    CashFlow cashFlow(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        if (to.isBefore(from)) {
+            throw ApiException.bad("The end date is before the start date");
+        }
+        String money = "(select a.id from account a where a.company_id = :company and a.tenant_id = :tenant and a.account_type = 'ASSET' "
+                + "and (a.code like '11%%' or a.id in (select account_id from bank_account) or a.id in (select cash_account_id from pos_till) "
+                + "or a.id in (select account_id from pos_till_cash)))";
+        BigDecimal opening = scoped("select coalesce(sum(b.debit - b.credit), 0) from account_daily_balance b where b.tenant_id = :tenant "
+                + "and b.company_id = :company and b.balance_date < :from and b.account_id in " + money + " %s")
+                .param("from", from).query(BigDecimal.class).single();
+        List<Flow> rows = scoped("select case when a.account_type = 'EQUITY' or a.code like '27%%' or g.name = 'Non-current liabilities' then 'Financing' "
+                + "when a.account_type = 'ASSET' and g.name = 'Non-current assets' then 'Investing' else 'Operating' end activity, a.code, a.name, "
+                + "sum(l.base_credit - l.base_debit) amount from journal_line l join journal j on j.id = l.journal_id join account a on a.id = l.account_id "
+                + "left join account_category g on g.id = a.category_id where j.tenant_id = :tenant and j.company_id = :company "
+                + "and j.status in ('POSTED','REVERSED') and j.journal_date between :from and :to and l.account_id not in " + money
+                + " and exists (select 1 from journal_line m where m.journal_id = j.id and m.account_id in " + money + ") %s "
+                + "group by activity, a.code, a.name having amount <> 0 order by field(activity, 'Operating', 'Investing', 'Financing'), a.code", "j")
+                .param("from", from).param("to", to).query(Flow.class).list();
+        BigDecimal closing = rows.stream().map(Flow::amount).reduce(opening, BigDecimal::add);
+        return new CashFlow(from, to, opening, rows, closing);
+    }
+
     /** Every account with a balance or movement, each with its entries, for a full general ledger. */
     @GetMapping("/general-ledger")
     @PreAuthorize("hasAuthority('RPT.LEDGER.VIEW')")

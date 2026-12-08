@@ -78,7 +78,7 @@ public class SalesController {
     record Quantity(@NotNull Long lineId, @NotNull @PositiveOrZero BigDecimal quantity) {
     }
 
-    record DeliverRequest(@NotNull LocalDate date, @Size(max = 60) String deliveryNote, @NotEmpty List<@Valid Quantity> lines) {
+    record DeliverRequest(@NotNull LocalDate date, @Size(max = 60) String deliveryNote, @NotEmpty List<@Valid Quantity> lines, Long warehouseId) {
     }
 
     record DeliveryRow(long id, String number, String date, String orderNumber, String party, String reference, String status, String invoice) {
@@ -282,7 +282,7 @@ public class SalesController {
                 .params(Arrays.asList(c.tenantId(), c.companyId(), branch, number, id, r.date(), r.deliveryNote(), c.actor()))
                 .update(key);
         long delivery = key.getKey().longValue();
-        var source = new StockService.Source("DELIVERY_NOTE", delivery, number, r.date());
+        var source = new StockService.Source("DELIVERY_NOTE", delivery, number, r.date(), r.warehouseId());
         BigDecimal cost = BigDecimal.ZERO;
         Set<Long> seen = new HashSet<>();
         for (Quantity in : r.lines()) {

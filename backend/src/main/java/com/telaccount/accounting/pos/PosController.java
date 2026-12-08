@@ -41,7 +41,7 @@ class PosController {
 
     /** cashAccountId is for the base currency; otherCash lists the further currencies the till takes. */
     record TillRequest(@NotBlank @Size(max = 60) String name, @NotNull Long cashAccountId, boolean pricesIncludeTax, Boolean active,
-                       List<@Valid @NotNull Cash> otherCash) {
+                       List<@Valid @NotNull Cash> otherCash, Long warehouseId) {
     }
 
     record Open(@NotNull @PositiveOrZero BigDecimal openingFloat, Map<String, @PositiveOrZero BigDecimal> otherFloats) {
@@ -63,11 +63,11 @@ class PosController {
     }
 
     record Till(long id, String name, long branchId, long cashAccountId, long customerId, boolean pricesIncludeTax, boolean active,
-                Long shiftId, String openedBy, List<Cash> otherCash) {
+                Long shiftId, String openedBy, List<Cash> otherCash, Long warehouseId) {
     }
 
     private record TillRow(long id, String name, long branchId, long cashAccountId, long customerId, boolean pricesIncludeTax,
-                           boolean active, Long shiftId, String openedBy) {
+                           boolean active, Long shiftId, String openedBy, Long warehouseId) {
     }
 
     private record Drawer(String currencyCode, BigDecimal opening) {
@@ -128,6 +128,8 @@ class PosController {
         } catch (DuplicateKeyException e) {
             throw ApiException.bad("This branch already has a till with that name");
         }
+        warehouse(jdbc.sql("select id from pos_till where branch_id = ? and tenant_id = ? and name = ?")
+                .params(branch, c.tenantId(), r.name().trim()).query(Long.class).single(), branch, r.warehouseId());
         otherCash(jdbc.sql("select id from pos_till where branch_id = ? and tenant_id = ? and name = ?")
                 .params(branch, c.tenantId(), r.name().trim()).query(Long.class).single(), r.otherCash());
         logs.audit("CREATE", "Till", branch, null, r);
@@ -149,7 +151,17 @@ class PosController {
         if (till.shiftId() == null) {
             otherCash(id, r.otherCash());
         }
+        warehouse(id, till.branchId(), r.warehouseId());
         logs.audit("UPDATE", "Till", id, null, r);
+    }
+
+    /** Where the till's goods come from; none means the main store. */
+    private void warehouse(long till, long branch, Long warehouse) {
+        if (warehouse != null && jdbc.sql("select count(*) from warehouse where id = ? and branch_id = ? and active")
+                .params(warehouse, branch).query(Long.class).single() == 0) {
+            throw ApiException.bad("Choose a warehouse of this branch");
+        }
+        jdbc.sql("update pos_till set warehouse_id = ? where id = ?").params(Arrays.asList(warehouse, till)).update();
     }
 
     private void otherCash(long till, List<Cash> cash) {
@@ -366,7 +378,7 @@ class PosController {
         long customer = r.customerId() == null ? till.customerId() : r.customerId();
         LocalDate today = LocalDate.now();
         TradeDocument invoice = trade.create(Kind.INVOICE, new TradeService.Draft(customer, today, today, currency, currency.equals(base) ? null : rate,
-                till.pricesIncludeTax(), "POS " + till.name(), null, null, lines));
+                till.pricesIncludeTax(), "POS " + till.name(), null, null, lines, till.warehouseId()));
         trade.post(Kind.INVOICE, invoice.getId());
 
         BigDecimal total = invoice.getTotal();
@@ -507,13 +519,13 @@ class PosController {
         RequestContext c = RequestContext.get();
         return jdbc.sql("""
                         select t.id, t.name, t.branch_id, t.cash_account_id, t.customer_id, t.prices_include_tax, t.active,
-                          s.id shift_id, s.opened_by
+                          s.id shift_id, s.opened_by, t.warehouse_id
                         from pos_till t left join pos_shift s on s.till_id = t.id and s.status = 'OPEN'
                         where t.company_id = :company and t.tenant_id = :tenant and (:branch is null or t.branch_id = :branch)""" + extra + " order by t.name")
                 .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).query(TillRow.class).list().stream()
                 .map(t -> new Till(t.id(), t.name(), t.branchId(), t.cashAccountId(), t.customerId(), t.pricesIncludeTax(), t.active(),
                         t.shiftId(), t.openedBy(), jdbc.sql("select currency_code, account_id from pos_till_cash where till_id = ? order by currency_code")
-                        .param(t.id()).query(Cash.class).list()))
+                        .param(t.id()).query(Cash.class).list(), t.warehouseId()))
                 .toList();
     }
 

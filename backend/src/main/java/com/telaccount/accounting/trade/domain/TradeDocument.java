@@ -47,6 +47,7 @@ public class TradeDocument extends TenantEntity {
     private Long journalId;
     private Long originalDocumentId;
     /** Set on a bill raised from goods already received, which therefore does not move stock again. */
+    private Long warehouseId;
     private Long goodsReceiptId;
     private Long stockJournalId;
     /** Set on an invoice raised from a delivery, whose stock has already left. */

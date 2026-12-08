@@ -419,6 +419,10 @@ class LedgerSetupController {
     @PreAuthorize("hasAuthority('FIN.PERIOD.EDIT')")
     public void openOrClose(@PathVariable long id, @RequestBody Active body) {
         guard.requireCompanyWide();
+        if (body.active() && jdbc.sql("select count(*) from accounting_period p join fiscal_year y on y.id = p.fiscal_year_id where p.id = ? and y.closed_at is not null")
+                .param(id).query(Long.class).single() > 0) {
+            throw ApiException.bad("That year is closed. Reopen it under Year End first");
+        }
         AccountingPeriod p = periods.findById(id).filter(x -> x.getCompanyId().equals(company()))
                 .orElseThrow(ApiException::notFound);
         p.setOpen(body.active());

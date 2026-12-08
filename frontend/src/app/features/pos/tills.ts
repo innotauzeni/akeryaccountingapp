@@ -1,3 +1,4 @@
+import { WarehousePicker } from '../../shared/warehouse-picker';
 import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
@@ -12,7 +13,7 @@ interface Shift { currency: string; id: number; till: string; status: string; op
 
 /** Setting up tills, and the history of every shift and cash-up. */
 @Component({
-  imports: [FormsModule, DecimalPipe, RouterLink],
+  imports: [WarehousePicker, FormsModule, DecimalPipe, RouterLink],
   template: `
     <div class="page-head">
       <div class="mr-auto"><h1 class="text-2xl font-bold">Tills & cash-up</h1><p class="text-slate-500">One till for each drawer. Cash goes to the account you choose.</p></div>
@@ -25,6 +26,7 @@ interface Shift { currency: string; id: number; till: string; status: string; op
         @for (c of others(); track c) {
           <label class="min-w-60"><span class="label">{{ c }} cash account</span><select class="input" [name]="'account' + c" [attr.name]="'account' + c" [(ngModel)]="form.other[c]"><option [ngValue]="undefined">Not accepted</option>@for (a of accounts(); track a.id) { <option [ngValue]="a.id">{{ a.name }}</option> }</select></label>
         }
+        <app-warehouse-picker label="Sells from" [(value)]="form.warehouseId" />
         <label class="flex items-center gap-2 pb-2"><input type="checkbox" name="inclusive" [(ngModel)]="form.pricesIncludeTax" /> Product prices include tax</label>
         @if (form.id) { <label class="flex items-center gap-2 pb-2"><input type="checkbox" name="active" [(ngModel)]="form.active" /> Active</label><button type="button" class="btn-light" (click)="reset()">Cancel</button> }
         <button class="btn" [disabled]="!form.cashAccountId">{{ form.id ? 'Save' : 'Add till' }}</button>
@@ -71,7 +73,7 @@ export class Tills implements OnInit {
   }
 
   private blank() {
-    return { id: 0, name: '', cashAccountId: null as number | null, pricesIncludeTax: true, active: true, other: {} as Record<string, number | undefined> };
+    return { id: 0, name: '', cashAccountId: null as number | null, pricesIncludeTax: true, active: true, other: {} as Record<string, number | undefined>, warehouseId: null as number | null | undefined };
   }
 
   reset(): void {
@@ -90,7 +92,7 @@ export class Tills implements OnInit {
   }
 
   edit(t: Till): void {
-    this.form = { id: t.id, name: t.name, cashAccountId: t.cashAccountId, pricesIncludeTax: t.pricesIncludeTax, active: t.active, other: Object.fromEntries(t.otherCash.map(c => [c.currencyCode, c.accountId])) };
+    this.form = { id: t.id, name: t.name, cashAccountId: t.cashAccountId, pricesIncludeTax: t.pricesIncludeTax, active: t.active, warehouseId: t.warehouseId, other: Object.fromEntries(t.otherCash.map(c => [c.currencyCode, c.accountId])) };
   }
 
   save(): Promise<void> {

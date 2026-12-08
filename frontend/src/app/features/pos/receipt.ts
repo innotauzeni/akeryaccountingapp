@@ -1,7 +1,7 @@
 import { Session } from '../../core/session';
 import { money, SheetData } from '../inventory/sheet';
 
-export interface Till { id: number; name: string; branchId: number; cashAccountId: number; pricesIncludeTax: boolean; active: boolean; shiftId: number | null; openedBy: string | null; otherCash: { currencyCode: string; accountId: number }[] }
+export interface Till { id: number; name: string; branchId: number; cashAccountId: number; pricesIncludeTax: boolean; active: boolean; shiftId: number | null; openedBy: string | null; otherCash: { currencyCode: string; accountId: number }[]; warehouseId: number | null }
 
 /** The till slip, printed with the company's "Till receipt" design. */
 export function receipt(s: any, session: Session): SheetData {

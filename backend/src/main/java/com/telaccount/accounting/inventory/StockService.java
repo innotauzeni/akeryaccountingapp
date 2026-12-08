@@ -27,7 +27,10 @@ public class StockService {
     }
 
     /** What is being moved and why. */
-    public record Source(String type, long id, String number, LocalDate date) {
+    public record Source(String type, long id, String number, LocalDate date, Long warehouse) {
+        public Source(String type, long id, String number, LocalDate date) {
+            this(type, id, number, date, null);
+        }
     }
 
     private record Balance(BigDecimal quantity, BigDecimal stockValue) {
@@ -55,6 +58,11 @@ public class StockService {
             throw ApiException.bad("Only " + plain(b.quantity()) + " of " + item(product).name() + " in stock at this branch, "
                     + plain(quantity) + " needed");
         }
+        BigDecimal there = held(branch, product, source.warehouse(), b);
+        if (there.compareTo(quantity) < 0) {
+            throw ApiException.bad("Only " + plain(there) + " of " + item(product).name() + " in the " + (source.warehouse() == null ? "main store" : "chosen warehouse")
+                    + ", " + plain(quantity) + " needed. Move goods under Product > Warehouses, or choose another");
+        }
         // The last units take whatever value is left, so rounding never strands cents.
         BigDecimal value = b.quantity().compareTo(quantity) == 0 ? b.stockValue()
                 : money(b.stockValue().multiply(quantity).divide(b.quantity(), 8, RoundingMode.HALF_UP));
@@ -64,10 +72,10 @@ public class StockService {
 
     /** Undoes everything a document did, at the same values. */
     public void reverse(String sourceType, long sourceId, LocalDate date) {
-        record Movement(long branchId, long productId, BigDecimal quantity, BigDecimal stockValue, String documentNumber) {
+        record Movement(long branchId, long productId, BigDecimal quantity, BigDecimal stockValue, String documentNumber, Long warehouseId) {
         }
         List<Movement> done = jdbc.sql("""
-                        select branch_id, product_id, quantity, stock_value, document_number from stock_movement
+                        select branch_id, product_id, quantity, stock_value, document_number, warehouse_id from stock_movement
                         where source_type = ? and source_id = ? and tenant_id = ? and not reversal order by id desc""")
                 .params(sourceType, sourceId, RequestContext.get().tenantId()).query(Movement.class).list();
         for (Movement m : done) {
@@ -78,7 +86,7 @@ public class StockService {
                         + "Correct it with a return or an adjustment instead");
             }
             write(m.branchId(), m.productId(), b, m.quantity().negate(), m.stockValue().negate(),
-                    new Source(sourceType, sourceId, m.documentNumber(), date), true);
+                    new Source(sourceType, sourceId, m.documentNumber(), date, m.warehouseId()), true);
         }
     }
 
@@ -108,11 +116,38 @@ public class StockService {
                 .params(newQuantity, newValue, branch, product).update();
         jdbc.sql("""
                         insert into stock_movement (tenant_id, company_id, branch_id, product_id, movement_date, source_type, source_id,
-                          document_number, reversal, quantity, stock_value, balance_quantity, balance_value, created_by, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                          document_number, reversal, quantity, stock_value, balance_quantity, balance_value, created_by, created_at, warehouse_id)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6), ?)""")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), branch, product, s.date(), s.type(), s.id(), s.number(), reversal,
-                        quantity, value, newQuantity, newValue, c.actor()))
+                        quantity, value, newQuantity, newValue, c.actor(), s.warehouse()))
                 .update();
+        if (s.warehouse() != null) {
+            place(branch, product, s.warehouse(), quantity);
+        }
+    }
+
+    /** What is in one warehouse, or in the main store when none is named. */
+    private BigDecimal held(long branch, long product, Long warehouse, Balance b) {
+        if (warehouse != null) {
+            return jdbc.sql("select s.quantity from warehouse_stock s join warehouse w on w.id = s.warehouse_id "
+                            + "where s.warehouse_id = ? and s.product_id = ? and w.branch_id = ?")
+                    .params(warehouse, product, branch).query(BigDecimal.class).optional().orElse(BigDecimal.ZERO);
+        }
+        return b.quantity().subtract(jdbc.sql("select coalesce(sum(s.quantity), 0) from warehouse_stock s join warehouse w on w.id = s.warehouse_id "
+                + "where s.product_id = ? and w.branch_id = ?").params(product, branch).query(BigDecimal.class).single());
+    }
+
+    private void place(long branch, long product, long warehouse, BigDecimal quantity) {
+        if (jdbc.sql("select count(*) from warehouse where id = ? and branch_id = ? and tenant_id = ?")
+                .params(warehouse, branch, RequestContext.get().tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("That warehouse belongs to another branch");
+        }
+        jdbc.sql("insert into warehouse_stock (warehouse_id, product_id, quantity) values (?, ?, ?) on duplicate key update quantity = quantity + values(quantity)")
+                .params(warehouse, product, quantity).update();
+        if (jdbc.sql("select quantity from warehouse_stock where warehouse_id = ? and product_id = ?").params(warehouse, product)
+                .query(BigDecimal.class).single().signum() < 0) {
+            throw ApiException.bad(item(product).name() + " is no longer in that warehouse");
+        }
     }
 
     private Item item(long product) {

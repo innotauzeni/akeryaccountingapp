@@ -37,11 +37,11 @@ class TradeController {
     record DocumentRequest(@NotNull Long partyId, @NotNull LocalDate documentDate, LocalDate dueDate,
                            @NotBlank String currencyCode, BigDecimal exchangeRate, boolean taxInclusive,
                            @Size(max = 60) String reference, @Size(max = 500) String notes, Long originalDocumentId,
-                           @NotNull @Size(max = 500) List<@Valid LineRequest> lines) {
+                           @NotNull @Size(max = 500) List<@Valid LineRequest> lines, Long warehouseId) {
         TradeService.Draft draft() {
             return new TradeService.Draft(partyId, documentDate, dueDate, currencyCode, exchangeRate, taxInclusive,
                     reference, notes, originalDocumentId, lines.stream().map(l -> new TradeService.Line(l.productId(), l.accountId(), l.description(),
-                            l.quantity(), l.unitPrice(), l.discountPercent(), l.taxCodeId(), l.costCentreId())).toList());
+                            l.quantity(), l.unitPrice(), l.discountPercent(), l.taxCodeId(), l.costCentreId())).toList(), warehouseId);
         }
     }
 
@@ -55,7 +55,7 @@ class TradeController {
 
     record Detail(Row document, BigDecimal exchangeRate, boolean taxInclusive, String reference, String notes,
                   BigDecimal netTotal, BigDecimal taxTotal, BigDecimal baseTotal, boolean needsApproval,
-                  Long journalId, Long originalDocumentId, List<LineView> lines) {
+                  Long journalId, Long originalDocumentId, List<LineView> lines, Long warehouseId) {
     }
 
     record OnDate(@NotNull LocalDate date) {
@@ -129,7 +129,7 @@ class TradeController {
                 d.isTaxInclusive(), d.getReference(), d.getNotes(), d.getNetTotal(), d.getTaxTotal(), d.getBaseTotal(),
                 open && trade.rule(d).isPresent(), d.getJournalId(), d.getOriginalDocumentId(),
                 d.getLines().stream().map(l -> new LineView(l.getProductId(), l.getAccountId(), l.getDescription(), l.getQuantity(),
-                        l.getUnitPrice(), l.getDiscountPercent(), l.getTaxCodeId(), l.getNet(), l.getTax(), l.getCostCentreId())).toList());
+                        l.getUnitPrice(), l.getDiscountPercent(), l.getTaxCodeId(), l.getNet(), l.getTax(), l.getCostCentreId())).toList(), d.getWarehouseId());
     }
 
     @PostMapping("/trade/{slug}")

@@ -1,3 +1,4 @@
+import { WarehousePicker } from '../../shared/warehouse-picker';
 import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
@@ -35,7 +36,7 @@ const SCREENS = {
 
 /** Purchase receipts and delivery notes. */
 @Component({
-  imports: [FormsModule, FormHead, Icon, Pager, DecimalPipe, RouterLink, Sheet],
+  imports: [WarehousePicker, FormsModule, FormHead, Icon, Pager, DecimalPipe, RouterLink, Sheet],
   template: `
     <div class="mx-auto max-w-6xl space-y-4">
       <app-form-head [icon]="screen.icon" [title]="screen.title" [subtitle]="screen.subtitle" />
@@ -89,6 +90,7 @@ const SCREENS = {
                 </select></label>
               <label><span class="label">Received on *</span><input type="date" class="input" name="date" [(ngModel)]="form.date" required /></label>
               <label><span class="label">Delivery note</span><input class="input" name="deliveryNote" [(ngModel)]="form.deliveryNote" maxlength="60" /></label>
+              <app-warehouse-picker label="Receive into" [(value)]="form.warehouseId" />
               <label><span class="label">Currency</span>
                 <select class="input" name="currencyCode" [(ngModel)]="form.currencyCode">
                   @for (c of o.currencies; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
@@ -217,7 +219,7 @@ export class NotesScreen implements OnInit {
   }
 
   private blank() {
-    return { partyId: null as number | null, date: today(), deliveryNote: '', currencyCode: this.options()?.baseCurrency ?? 'USD', exchangeRate: null as number | null, lines: [this.blankLine()] };
+    return { partyId: null as number | null, date: today(), deliveryNote: '', currencyCode: this.options()?.baseCurrency ?? 'USD', exchangeRate: null as number | null, warehouseId: null as number | null | undefined, lines: [this.blankLine()] };
   }
 
   private async run(work: () => Promise<unknown>): Promise<void> {

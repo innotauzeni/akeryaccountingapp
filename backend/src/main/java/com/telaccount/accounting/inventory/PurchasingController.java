@@ -67,7 +67,7 @@ public class PurchasingController {
     }
 
     record ReceiveRequest(@NotNull LocalDate date, @Size(max = 60) String deliveryNote, @Positive BigDecimal exchangeRate,
-                          @NotEmpty List<@Valid ReceiveLine> lines) {
+                          @NotEmpty List<@Valid ReceiveLine> lines, Long warehouseId) {
     }
 
     record ReceiptRow(long id, String number, String date, long orderId, String orderNumber, String party, String deliveryNote,
@@ -76,7 +76,7 @@ public class PurchasingController {
 
     record DirectRequest(@NotNull Long partyId, @NotNull LocalDate date, @NotBlank String currencyCode,
                          @Positive BigDecimal exchangeRate, @Size(max = 60) String deliveryNote,
-                         @NotEmpty @Size(max = 500) List<@Valid OrderLine> lines) {
+                         @NotEmpty @Size(max = 500) List<@Valid OrderLine> lines, Long warehouseId) {
     }
 
     record BillRequest(@NotNull LocalDate date, @Size(max = 60) String reference) {
@@ -300,7 +300,7 @@ public class PurchasingController {
                         journal, c.actor()))
                 .update(key);
         long receipt = key.getKey().longValue();
-        var source = new StockService.Source("GOODS_RECEIPT", receipt, number, r.date());
+        var source = new StockService.Source("GOODS_RECEIPT", receipt, number, r.date(), r.warehouseId());
         for (Object[] row : received) {
             LineView line = (LineView) row[0];
             BigDecimal quantity = (BigDecimal) row[1], value = (BigDecimal) row[2];
@@ -328,7 +328,7 @@ public class PurchasingController {
         }
         status(id, "OPEN");
         return receive(id, new ReceiveRequest(d.date(), d.deliveryNote(), d.exchangeRate(),
-                lines(id).stream().map(l -> new ReceiveLine(l.id(), l.quantity())).toList()));
+                lines(id).stream().map(l -> new ReceiveLine(l.id(), l.quantity())).toList(), d.warehouseId()));
     }
 
     @GetMapping("/receipts/{id}")

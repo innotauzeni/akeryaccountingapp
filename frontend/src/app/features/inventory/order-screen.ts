@@ -1,3 +1,4 @@
+import { WarehousePicker } from '../../shared/warehouse-picker';
 import { DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
@@ -63,7 +64,7 @@ const SCREENS = {
 };
 
 @Component({
-  imports: [FormsModule, FormHead, Icon, Pager, DecimalPipe, Sheet],
+  imports: [WarehousePicker, FormsModule, FormHead, Icon, Pager, DecimalPipe, Sheet],
   template: `
     <div class="mx-auto max-w-6xl space-y-4">
       <app-form-head [icon]="screen.icon" [title]="screen.title" [subtitle]="screen.subtitle" />
@@ -129,6 +130,7 @@ const SCREENS = {
               <div class="mt-4 grid gap-4 sm:grid-cols-3">
                 <label><span class="label">{{ screen.fulfil!.date }}</span><input type="date" class="input" name="date" [(ngModel)]="receipt.date" /></label>
                 <label><span class="label">Reference</span><input class="input" name="deliveryNote" [(ngModel)]="receipt.deliveryNote" maxlength="60" /></label>
+                <app-warehouse-picker [label]="screen.permission === 'AP.ORDER' ? 'Receive into' : 'Deliver from'" [(value)]="receipt.warehouseId" />
                 @if (screen.permission === 'AP.ORDER' && v.order.currencyCode !== options()?.baseCurrency) {
                   <label><span class="label">Exchange rate</span><input type="number" step="any" class="input" name="rate" [(ngModel)]="receipt.exchangeRate" /></label>
                 }
@@ -244,7 +246,7 @@ export class OrderScreen implements OnInit {
   editingId = 0;
   form = this.blank();
   arrived: Record<number, number> = {};
-  receipt = { date: today(), deliveryNote: '', exchangeRate: null as number | null };
+  receipt = { date: today(), deliveryNote: '', exchangeRate: null as number | null, warehouseId: null as number | null | undefined };
 
   async ngOnInit(): Promise<void> {
     await this.load();
@@ -359,7 +361,7 @@ export class OrderScreen implements OnInit {
 
   startReceiving(v: View): void {
     this.arrived = Object.fromEntries(v.lines.map(l => [l.id, l.quantity - l.fulfilled]));
-    this.receipt = { date: today(), deliveryNote: '', exchangeRate: v.order.exchangeRate };
+    this.receipt = { date: today(), deliveryNote: '', exchangeRate: v.order.exchangeRate, warehouseId: null };
     this.receiving.set(true);
   }
 

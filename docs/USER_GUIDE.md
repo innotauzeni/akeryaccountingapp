@@ -589,3 +589,37 @@ To change the slip's look, design a **Till receipt (point of sale)** document in
 **Accounting → Ledger Setup → Tax Codes**, edit the code and type the new rate. If it has been used, the old rate is kept as a switched-off code (for example `STD-15`) so past invoices do not change, and your products, leases and unfinished orders move to the new rate. Do this on the day the rate takes effect.
 
 Leave the two tax account boxes empty unless your accountant wants this code kept apart. They cannot be cash or bank accounts.
+
+## 44. Warehouses
+
+**Product → Warehouses** (with a branch selected). Add warehouses or store rooms, then **Move goods** between them, with a bin or shelf if you like. The branch's quantity and value do not change and nothing is posted. Invoices, bills, goods received, deliveries and each till can name a warehouse (**Goods from**, **Receive into**, **Sells from**); left empty they use the **main store**, which is whatever is not recorded in a warehouse. Adjustments, branch transfers and production use the main store.
+
+## 45. CRM
+
+- **Leads:** people who might buy. **Follow up** adds a call to the list; **Make customer** adds them to your customers.
+- **Pipeline:** opportunities by stage with value and chance of winning. Drag a card, or pick its stage.
+- **Follow-ups:** calls, meetings, visits and tasks, with overdue ones in red.
+- **Email** a lead from the leads list (needs **Settings → Email Configuration**); it is noted on the follow-ups.
+- **Calendar:** download your follow-ups as a file, or get a private address to subscribe to from Google Calendar, Outlook or a phone. It only works if that program can reach this server. It is one way: changes made in the calendar do not come back.
+
+## 46. Projects
+
+**Projects → New project.** Each project gets a cost centre with the same code. Choose it on invoices, bills, expenses and journals and the project shows its income, cost and profit from your books, against the contract value and cost budget. Tasks and time are for managing the job; time is costed here but not posted (post wages through payroll).
+
+**Bill time** charges the hours not yet billed at your hourly rate, as a draft invoice to check and post. Cancelling or deleting that invoice makes the hours billable again.
+
+## 47. Manufacturing
+
+1. Switch **Track stock** on for materials and finished goods.
+2. **Bills of Materials:** say what goes into how many of a product.
+3. **Production Orders:** plan a quantity (shortages show in red). **Start** moves the materials into work in progress; **Complete** (adding any labour and overheads) brings the goods into stock. Materials leave stock at average cost and the goods arrive at that cost plus the extras. **Undo** reverses it while the goods are still in stock.
+
+Labour and overheads added are credited to **Labour and overheads put into production** (change the account under Posting Accounts; by default it is general expenses).
+
+**Schedule:** add machines or benches with their hours a day, then give a bill of materials a work centre and the hours it takes. Each new order takes the first free hours; change its date to move it. The grid shows how full each day is.
+
+## 48. Cash flow, recurring journals and year end
+
+- **Reports & Analytics → Cash Flow:** money in and out by operating, investing and financing activities. Cash means the bank register, the tills and accounts 1100–1199.
+- **Accounting → Recurring Journals:** pick a posted journal, how often and from when. **Make the ones due** creates them (and posts them if ticked and no approval is needed), including any missed. They are not made by themselves.
+- **Accounting → Year End:** closes a finished year once nothing in it is unposted. Its periods are locked and its profit carries into equity on later reports; no closing journal is posted. The latest closed year can be reopened.

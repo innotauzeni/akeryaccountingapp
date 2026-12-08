@@ -1,3 +1,4 @@
+import { WarehousePicker } from '../../shared/warehouse-picker';
 import { Sheet, SheetData, money } from '../inventory/sheet';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -15,13 +16,13 @@ import { TRADE, TradeKind, TradeOptions } from './kinds';
 
 interface Row { id: number; number: string | null; date: string; dueDate: string; partyId: number; party: string; currencyCode: string; total: number; outstanding: number; status: string; fiscal: string | null }
 interface Line { productId: number | null; accountId: number | null; description: string; quantity: number | null; unitPrice: number | null; discountPercent: number | null; taxCodeId: number | null; costCentreId: number | null }
-interface Detail { document: Row; exchangeRate: number; taxInclusive: boolean; reference: string; notes: string; netTotal: number; taxTotal: number; baseTotal: number; needsApproval: boolean; originalDocumentId: number | null; lines: Line[] }
+interface Detail { document: Row; exchangeRate: number; taxInclusive: boolean; reference: string; notes: string; netTotal: number; taxTotal: number; baseTotal: number; needsApproval: boolean; originalDocumentId: number | null; warehouseId?: number | null; lines: Line[] }
 interface Fiscal { configured: boolean; auto: boolean; deviceId?: string | null; receipt: { status: string; fiscalDayNo: number | null; receiptGlobalNo: number | null; qrUrl: string | null; errorMessage: string | null; gatewayId: string | null } | null }
-interface Form { id?: number; partyId: number | null; documentDate: string; dueDate: string | null; currencyCode: string; exchangeRate: number | null; taxInclusive: boolean; reference: string; notes: string; originalDocumentId: number | null; lines: Line[] }
+interface Form { warehouseId?: number | null; id?: number; partyId: number | null; documentDate: string; dueDate: string | null; currencyCode: string; exchangeRate: number | null; taxInclusive: boolean; reference: string; notes: string; originalDocumentId: number | null; lines: Line[] }
 
 /** Invoices, credit notes, bills and debit notes share this screen. */
 @Component({
-  imports: [Sheet, FormsModule, DatePipe, DecimalPipe, HasPermission, Icon, RouterLink],
+  imports: [WarehousePicker, Sheet, FormsModule, DatePipe, DecimalPipe, HasPermission, Icon, RouterLink],
   template: `
     @if (!form()) {
       <div class="mb-4 flex flex-wrap items-end gap-2">
@@ -137,6 +138,7 @@ interface Form { id?: number; partyId: number | null; documentDate: string; dueD
               <input type="number" step="any" class="input" name="exchangeRate" [(ngModel)]="f.exchangeRate" [disabled]="f.currencyCode === options()?.baseCurrency" placeholder="Rate on the date" /></label>
             <label><span class="label">Reference</span><input class="input" name="reference" [(ngModel)]="f.reference" maxlength="60" /></label>
             <label class="flex items-end gap-2 pb-2"><input type="checkbox" name="taxInclusive" [(ngModel)]="f.taxInclusive" /> Prices include tax</label>
+            <app-warehouse-picker [label]="sales ? 'Goods from' : 'Goods into'" [(value)]="f.warehouseId" />
             @if (slug !== 'invoices' && slug !== 'bills') {
               <label class="md:col-span-2"><span class="label">Original document (needed to fiscalise it)</span>
                 <select class="input" name="originalDocumentId" [(ngModel)]="f.originalDocumentId">
@@ -330,7 +332,7 @@ export class Documents implements OnInit {
       this.detail.set(d);
       this.form.set({
         id, partyId: d.document.partyId, documentDate: d.document.date, dueDate: d.document.dueDate, currencyCode: d.document.currencyCode,
-        exchangeRate: d.exchangeRate, taxInclusive: d.taxInclusive, reference: d.reference, notes: d.notes, originalDocumentId: d.originalDocumentId,
+        exchangeRate: d.exchangeRate, taxInclusive: d.taxInclusive, reference: d.reference, notes: d.notes, originalDocumentId: d.originalDocumentId, warehouseId: d.warehouseId,
         lines: d.lines.map(l => ({ ...l })),
       });
     });

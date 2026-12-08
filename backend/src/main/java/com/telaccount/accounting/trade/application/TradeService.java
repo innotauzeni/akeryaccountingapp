@@ -44,7 +44,11 @@ public class TradeService {
 
     public record Draft(Long partyId, LocalDate documentDate, LocalDate dueDate, String currencyCode,
                         BigDecimal exchangeRate, boolean taxInclusive, String reference, String notes, Long originalDocumentId,
-                        List<Line> lines) {
+                        List<Line> lines, Long warehouseId) {
+        public Draft(Long partyId, LocalDate documentDate, LocalDate dueDate, String currencyCode, BigDecimal exchangeRate,
+                     boolean taxInclusive, String reference, String notes, Long originalDocumentId, List<Line> lines) {
+            this(partyId, documentDate, dueDate, currencyCode, exchangeRate, taxInclusive, reference, notes, originalDocumentId, lines, null);
+        }
     }
 
     private final TradeDocumentRepository documents;
@@ -254,7 +258,7 @@ public class TradeService {
             return;
         }
         var source = new com.telaccount.accounting.inventory.StockService.Source(d.getDocumentType(), d.getId(),
-                d.getDocumentNumber(), d.getDocumentDate());
+                d.getDocumentNumber(), d.getDocumentDate(), d.getWarehouseId());
         BigDecimal cost = BigDecimal.ZERO, billed = BigDecimal.ZERO;
         Map<Long, BigDecimal> costByCentre = new HashMap<>();
         for (TradeLine line : d.getLines()) {
@@ -439,6 +443,7 @@ public class TradeService {
         }
         d.setOriginalDocumentId(kind.reducesBalance() || kind == Kind.SALES_DEBIT ? draft.originalDocumentId() : null);
         d.setPartyId(party.getId());
+        d.setWarehouseId(draft.warehouseId());
         d.setDocumentDate(draft.documentDate());
         d.setDueDate(draft.dueDate() != null ? draft.dueDate() : draft.documentDate().plusDays(party.getPaymentTermsDays()));
         d.setCurrencyCode(currency);

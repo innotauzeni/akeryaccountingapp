@@ -1,0 +1,1 @@
+ALTER TABLE mfg_order MODIFY status VARCHAR(12) NOT NULL;
