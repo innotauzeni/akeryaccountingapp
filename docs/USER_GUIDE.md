@@ -521,11 +521,23 @@ Money in is positive, in the bank account's currency. `accountId` is the account
 
 **Settings → Document Designer.** One designer for invoices, proformas, quotations, orders, delivery and transfer notes, purchase documents, receipts, payslips, loan schedules and rent statements.
 
-1. Start from **Classic**, **Modern band**, **Minimal** or **Till receipt**.
-2. Drag blocks in the left list to reorder them; add or remove blocks. Click a block on the page to set its width, alignment, size, colours, border and table style.
-3. Choose **Used for** (one document type, or **All documents**), tick **Default**, and save.
+Start from **Classic**, **Fiscal rose**, **Modern band**, **Minimal** or **Till receipt**. The canvas works in millimetres.
 
-A document prints with the default for its own type; otherwise the default for all documents; otherwise Classic. If a design leaves out the title, customer, dates, lines, totals, notes or bank details, they are printed at the end so nothing is lost.
+| To | Do this |
+|---|---|
+| Add | Pick from **Add to the page**: text, a single invoice value, logo, picture, box or circle, line, company, customer, dates, items table, totals, notes, bank details, signature, ZIMRA QR, fiscal details, footer |
+| Move or resize | Drag it, or drag a handle; or type X, Y, Width, Height. Arrow keys nudge (Shift moves 10 mm) |
+| Arrange | **Front**, **Back**, **Centre**, **Full width**; the **Layers** list picks things that are underneath |
+| Protect, copy, remove | Lock, duplicate (Ctrl+D), delete |
+| Style | Font, size, colour, bold, italic, underline, capitals, alignment, spacing, fill, gradient, border, corners, opacity |
+| Go back | Undo and redo (Ctrl+Z, Ctrl+Y) |
+| Check | **Preview** hides the grid and handles |
+
+In text boxes, `{company} {address} {phone} {email} {tin} {vat} {number} {total} {party}` are filled in when printing; a label such as "TIN: {tin}" is left out when there is no value.
+
+Choose **Used for** (one type, or **All documents**), tick **Default**, and **Save**. A document prints with the default for its type, otherwise the default for all, otherwise Classic. The items table grows with its lines and everything below it moves down. Anything essential that a design has no place for (title, number, customer, dates, lines, totals, notes, bank details, fiscal QR) prints at the end.
+
+**Fiscal tax invoice.** An invoice is titled **Fiscal tax invoice** (and a credit note **Fiscal credit note**) once ZIMRA has accepted it through FiscalHub. Until then it prints as **Tax invoice** for a VAT-registered company, so an unfiscalised document never claims to be fiscal.
 
 **Moving designs.** **Export** saves a file that **Import a design** opens in any company.
 

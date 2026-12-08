@@ -1,113 +1,210 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import type { SheetData } from '../../features/inventory/sheet';
 import { Session } from '../../core/session';
 import { CompanyDetails } from '../company-details';
-import { Block, block, BlockType, Template } from './model';
+import { Element, element, FONTS, PAGE_SIZES, Template } from './model';
 
-/** Whatever a design leaves out, these still print if the document has them: a layout must not lose content. */
-const ESSENTIAL: BlockType[] = ['title', 'party', 'facts', 'items', 'totals', 'notes', 'extras'];
-
-/** Draws a document with a design. All content is bound as text, so nothing in a design or a document can run. */
+/**
+ * Draws a document with a design. All content is bound as text, so nothing in a design or a document can run.
+ * When printing, the items table grows with its lines and whatever was placed under it moves down.
+ */
 @Component({
   selector: 'app-template-view',
-  imports: [CompanyDetails],
+  imports: [CompanyDetails, NgTemplateOutlet],
   template: `
-    <article class="sheet mx-auto flex flex-wrap content-start bg-white text-slate-900 shadow-2xl"
-      [style.max-width]="template().page.size === 'receipt' ? '80mm' : template().page.size === 'letter' ? '216mm' : '210mm'"
-      [style.padding.mm]="template().page.margin" [style.font-size.px]="template().page.fontSize" [style.font-family]="font()">
-      @for (b of blocks(); track $index; let i = $index) {
-        <div class="relative px-1.5 py-1.5" [style.width]="width(b)" [style.margin-left]="b.align === 'right' && b.width !== 'full' ? 'auto' : null"
-          [style.text-align]="b.align" [style.color]="b.color || null" [style.background]="b.type !== 'line' ? b.background || null : null"
-          [style.font-size.px]="b.fontSize || null" [style.font-weight]="b.bold ? 700 : null"
-          [style.border-top]="edge(b, 'top')" [style.border-bottom]="edge(b, 'bottom')" [style.border-left]="edge(b, 'left')" [style.border-right]="edge(b, 'right')"
-          [class.cursor-pointer]="selectable()" [class.outline-2]="selectable() && selected() === i" [class.outline-dashed]="selectable() && selected() === i"
-          [class.outline-amber-500]="selectable() && selected() === i" (click)="selectable() && picked.emit(i)">
-          @switch (b.type) {
-            @case ('logo') { @if (logo()) { <img [src]="logo()" alt="" class="inline-block max-w-full" [style.max-height.px]="b.height || 64" /> } @else if (selectable()) { <span class="text-slate-400">[Your logo]</span> } }
-            @case ('image') { @if (b.src) { <img [src]="b.src" alt="" class="inline-block max-w-full" [style.max-height.px]="b.height || 120" /> } @else if (selectable()) { <span class="text-slate-400">[Choose a picture]</span> } }
-            @case ('company') { <app-company-details [showLogo]="false" /> }
-            @case ('title') {
-              <div class="font-bold tracking-wide uppercase" style="font-size: 2em" [style.color]="b.color || template().page.color">{{ data().title }}</div>
-              <div class="font-semibold">{{ data().number }}</div>
-            }
-            @case ('party') {
-              <div class="text-[0.85em] uppercase opacity-60">{{ data().party[0] }}</div><div class="font-semibold" style="font-size: 1.25em">{{ data().party[1] }}</div>
-              @for (l of data().partyDetails; track $index) { <div>{{ l }}</div> }
-            }
-            @case ('facts') { @for (f of data().facts; track f[0]) { @if (f[1]) { <div class="break-words"><span class="opacity-60">{{ f[0] }}: </span><span class="font-medium">{{ f[1] }}</span></div> } } }
-            @case ('items') {
-              <table class="w-full" [style.border-collapse]="'collapse'">
-                <thead><tr [style.background]="b.tableStyle === 'plain' ? null : template().page.color" [style.color]="b.tableStyle === 'plain' ? null : '#ffffff'"
-                  [style.border-bottom]="b.tableStyle === 'plain' ? '2px solid #1e293b' : null">
-                  @for (h of data().headings; track h; let first = $first) { <th class="px-2 py-1.5 font-semibold" [style.text-align]="first ? 'left' : 'right'">{{ h }}</th> }</tr></thead>
-                <tbody>
-                  @for (row of data().rows; track $index; let odd = $odd) {
-                    <tr [style.background]="b.tableStyle === 'striped' && odd ? '#f1f5f9' : null" [style.border-bottom]="b.tableStyle === 'lines' ? '1px solid #e2e8f0' : null">
-                      @for (cell of row; track $index; let first = $first) {
-                        <td class="px-2 py-1.5" [style.text-align]="first ? 'left' : 'right'" [style.border]="b.tableStyle === 'grid' ? '1px solid #cbd5e1' : null">{{ cell }}</td>
-                      }
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            }
-            @case ('totals') {
-              @for (t of data().totals; track t[0]; let last = $last) {
-                <div class="flex justify-between gap-4 py-0.5" [style.border-top]="last ? '2px solid ' + template().page.color : null" [style.font-weight]="last ? 700 : null" [style.font-size]="last ? '1.2em' : null"><span>{{ t[0] }}</span><span>{{ t[1] }}</span></div>
-              }
-            }
-            @case ('notes') { <div class="whitespace-pre-line">{{ data().notes }}</div> }
-            @case ('extras') { @for (x of data().blocks; track x[0]) { <div class="mb-2"><strong>{{ x[0] }}</strong><div class="break-words whitespace-pre-line">{{ x[1] }}</div></div> } }
-            @case ('text') { <div class="whitespace-pre-line">{{ fill(b.text) }}</div> }
-            @case ('signature') {
-              @if (data().signature || selectable()) {
-                <div class="mt-10 flex gap-10 text-left"><div class="flex-1 border-t border-current pt-1">{{ data().signature || 'Signature' }}: name and signature</div><div class="w-32 border-t border-current pt-1">Date</div></div>
-              }
-            }
-            @case ('line') { <div [style.height.px]="b.height || 1" [style.background]="b.color || '#cbd5e1'"></div> }
-            @case ('spacer') { <div [style.height.px]="b.height || 16"></div> }
-            @case ('footer') { @if (!data().noFooter) { <div class="whitespace-pre-line opacity-70">{{ b.text ? fill(b.text) : settings()['print.footer'] }}</div> } }
-          }
+    <article class="sheet relative mx-auto text-slate-900 shadow-2xl" [style.width.mm]="width()" [style.background]="template().page.color"
+      [style.min-height.mm]="template().page.size === 'receipt' ? null : height()" [style.height.mm]="design() ? height() : null" [class.overflow-hidden]="design()">
+      @if (design()) {
+        @for (el of template().elements; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y }" /> }
+      } @else {
+        @if (stamp()) { <div class="absolute top-1 right-2 z-10 border-2 border-red-600 px-2 py-0.5 text-sm font-bold text-red-600">{{ stamp() }}</div> }
+        <div class="relative" [style.height.mm]="layout().top">
+          @for (el of layout().above; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y }" /> }
         </div>
+        @if (layout().items; as table) {
+          <div class="relative" [style.margin-left.mm]="table.x" [style.width.mm]="table.w" [style.min-height.mm]="table.h">
+            <ng-container *ngTemplateOutlet="content; context: { el: table }" />
+          </div>
+        }
+        <div class="relative" style="break-inside: avoid" [style.height.mm]="layout().below">
+          @for (el of layout().under; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y - layout().split }" /> }
+        </div>
+        @if (extra().length) {
+          <div class="relative px-[12mm] pb-[8mm]">
+            @for (el of extra(); track $index) { <div class="mt-3"><ng-container *ngTemplateOutlet="content; context: { el: el }" /></div> }
+          </div>
+        }
       }
     </article>
+
+    <ng-template #draw let-el="el" let-top="top">
+      <div class="absolute flex flex-col" [style.left.mm]="el.x" [style.top.mm]="top" [style.width.mm]="el.w" [style.height.mm]="el.h" [style.opacity]="el.opacity"
+        [style.background]="background(el)" [style.border]="el.borderWidth ? el.borderWidth + 'mm solid ' + (el.borderColor || '#94a3b8') : null"
+        [style.border-radius]="el.shape === 'ellipse' ? '50%' : el.radius + 'mm'" [style.padding.mm]="el.padding"
+        [style.justify-content]="el.valign === 'middle' ? 'center' : el.valign === 'bottom' ? 'flex-end' : 'flex-start'">
+        <ng-container *ngTemplateOutlet="content; context: { el: el }" />
+      </div>
+    </ng-template>
+
+    <ng-template #content let-el="el">
+      <div class="max-w-full" [style.font-family]="font(el)" [style.font-size.pt]="el.size" [style.color]="el.color" [style.font-weight]="el.bold ? 700 : null"
+        [style.font-style]="el.italic ? 'italic' : null" [style.text-decoration]="el.underline ? 'underline' : null" [style.text-transform]="el.upper ? 'uppercase' : null"
+        [style.text-align]="el.align" [style.letter-spacing.em]="el.spacing" [style.line-height]="el.lineHeight">
+        @switch (el.type) {
+          @case ('text') { <div class="break-words whitespace-pre-line">{{ fill(el.text) }}</div> }
+          @case ('value') { @if (value(el.field)) { <div class="break-words whitespace-pre-line">{{ el.text ? el.text + ' ' : '' }}{{ value(el.field) }}</div> } }
+          @case ('logo') { @if (logo()) { <img [src]="logo()" alt="" class="inline-block max-w-full object-contain" [style.max-height.mm]="el.h" /> } @else if (design()) { <span class="text-slate-400">[Your logo]</span> } }
+          @case ('picture') { @if (el.src) { <img [src]="el.src" alt="" class="inline-block max-w-full object-contain" [style.max-height.mm]="el.h" /> } @else if (design()) { <span class="text-slate-400">[Choose a picture]</span> } }
+          @case ('company') { <app-company-details [showLogo]="false" /> }
+          @case ('party') {
+            <div class="uppercase opacity-60" style="font-size: 0.85em">{{ data().party[0] }}</div><div class="font-semibold" style="font-size: 1.2em">{{ data().party[1] }}</div>
+            @for (l of data().partyDetails; track $index) { <div>{{ l }}</div> }
+          }
+          @case ('details') { @for (f of data().facts; track f[0]) { @if (f[1]) { <div class="break-words"><span class="opacity-60">{{ f[0] }}: </span><span class="font-medium">{{ f[1] }}</span></div> } } }
+          @case ('items') {
+            <table class="w-full" style="border-collapse: collapse">
+              <thead><tr [style.background]="el.tableStyle === 'plain' ? null : el.headFill || template().page.accent" [style.color]="el.tableStyle === 'plain' ? null : el.headColor"
+                [style.border-bottom]="el.tableStyle === 'plain' ? '1.5px solid #1e293b' : null">
+                @if (el.numbers) { <th class="px-1.5 py-1 text-left">#</th> }
+                @for (h of data().headings; track h; let first = $first) { <th class="px-1.5 py-1 font-semibold" [style.text-align]="first ? 'left' : 'right'">{{ h }}</th> }</tr></thead>
+              <tbody>
+                @for (row of data().rows; track $index; let odd = $odd; let n = $index) {
+                  <tr [style.background]="el.tableStyle === 'striped' && odd ? '#f1f5f9' : null" [style.border-bottom]="el.tableStyle === 'lines' || el.tableStyle === 'striped' ? '1px solid #e2e8f0' : null">
+                    @if (el.numbers) { <td class="px-1.5 py-1 text-left" [style.border]="el.tableStyle === 'grid' ? '1px solid #cbd5e1' : null">{{ n + 1 }}</td> }
+                    @for (cell of row; track $index; let first = $first) {
+                      <td class="px-1.5 py-1" [style.text-align]="first ? 'left' : 'right'" [style.border]="el.tableStyle === 'grid' ? '1px solid #cbd5e1' : null">{{ cell }}</td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+          @case ('totals') {
+            @for (t of data().totals; track t[0]; let last = $last) {
+              <div class="flex justify-between gap-4 py-0.5" [style.border-top]="last ? '2px solid ' + template().page.accent : null" [style.font-weight]="last ? 700 : null" [style.font-size]="last ? '1.2em' : null"><span>{{ t[0] }}</span><span>{{ t[1] }}</span></div>
+            }
+          }
+          @case ('notes') { <div class="whitespace-pre-line">{{ data().notes }}</div> }
+          @case ('extras') { @for (x of data().blocks; track x[0]) { <div class="mb-1.5"><strong>{{ x[0] }}</strong><div class="break-words whitespace-pre-line">{{ x[1] }}</div></div> } }
+          @case ('signature') {
+            @if (data().signature) {
+              <div class="flex gap-10 pt-6 text-left"><div class="flex-1 border-t border-current pt-1">{{ data().signature }}: name and signature</div><div class="w-32 border-t border-current pt-1">Date</div></div>
+            }
+          }
+          @case ('qr') { @if (qr()) { <img [src]="qr()" alt="ZIMRA verification QR code" class="inline-block" [style.width.mm]="size(el)" [style.height.mm]="size(el)" /> } @else if (design()) { <span class="text-slate-400">[QR]</span> } }
+          @case ('fiscal') {
+            @if (data().fiscal; as f) {
+              <div class="break-all">Fiscal receipt no: {{ f.receiptGlobalNo ?? '—' }} · Fiscal day: {{ f.fiscalDayNo ?? '—' }}</div>
+              @if (f.receiptId) { <div class="break-all">Receipt ID: {{ f.receiptId }}</div> }
+              @if (f.qrUrl) { <div class="break-all">Verify at: {{ f.qrUrl }}</div> }
+            }
+          }
+          @case ('footer') { @if (!data().noFooter) { <div class="whitespace-pre-line">{{ el.text ? fill(el.text) : settings()['print.footer'] }}</div> } }
+        }
+      </div>
+    </ng-template>
   `,
 })
 export class TemplateView {
   private readonly session = inject(Session);
   readonly template = input.required<Template>();
   readonly data = input.required<SheetData>();
-  readonly selectable = input(false);
-  readonly selected = input<number | null>(null);
-  readonly picked = output<number>();
+  /** In the designer everything stays exactly where it was put. */
+  readonly design = input(false);
+  readonly qr = signal('');
 
+  readonly width = computed(() => PAGE_SIZES[this.template().page.size][0]);
+  readonly height = computed(() => PAGE_SIZES[this.template().page.size][1]);
   readonly settings = computed(() => this.session.me()?.settings ?? {});
   readonly logo = computed(() => this.settings()['print.showLogo'] !== 'false' ? this.settings()['brand.logo'] || '' : '');
-  readonly blocks = computed(() => {
-    const blocks = this.template().blocks;
-    const missing = ESSENTIAL.filter(t => !blocks.some(b => b.type === t)).map(t => block(t));
-    return [...blocks, ...missing];
+
+  readonly layout = computed(() => {
+    const all = this.template().elements;
+    const items = all.find(e => e.type === 'items');
+    const bottom = (list: Element[], from: number) => list.reduce((m, e) => Math.max(m, e.y + e.h - from), 0);
+    if (!items) return { items: null, above: all, under: [] as Element[], top: bottom(all, 0), below: 0, split: 0 };
+    const split = items.y + items.h;
+    const above = all.filter(e => e !== items && e.y < split - 0.5);
+    const under = all.filter(e => e !== items && e.y >= split - 0.5);
+    return { items, above, under, top: items.y, below: bottom(under, split), split };
   });
-  readonly font = computed(() => ({ sans: 'Inter, "Segoe UI", sans-serif', serif: 'Georgia, "Times New Roman", serif', mono: '"Consolas", "Courier New", monospace' })[this.template().page.font]);
 
-  width(b: Block): string {
-    return { full: '100%', half: '50%', third: '33.333%', 'two-thirds': '66.666%' }[b.width];
+  /** A design must not lose content: what it has no place for is printed after it. */
+  readonly extra = computed(() => {
+    const d = this.data(), all = this.template().elements;
+    const has = (type: string) => all.some(e => e.type === type);
+    const shows = (field: string) => all.some(e => e.type === 'value' && e.field === field || e.type === 'text' && e.text.includes(`{${field}}`));
+    const missing: Element[] = [];
+    const add = (type: Element['type'], more: Partial<Element> = {}) => missing.push(element(type, 0, 0, 182, 0, more));
+    if (!shows('title')) add('value', { field: 'title', bold: true, upper: true, size: 14 });
+    if (!shows('number')) add('value', { field: 'number', bold: true });
+    if (!has('party') && !shows('party')) add('party');
+    if (!has('details') && !(shows('date') && shows('currency'))) add('details');
+    if (!has('items')) add('items');
+    if (!has('totals') && d.totals.length) add('totals');
+    if (!has('notes') && d.notes) add('notes');
+    if (!has('extras') && d.blocks?.length) add('extras');
+    if (!has('signature') && d.signature) add('signature');
+    if (d.fiscal && !has('qr')) add('qr', { w: 28, h: 28 });
+    if (d.fiscal && !has('fiscal')) add('fiscal');
+    return missing;
+  });
+
+  /** "DRAFT" or "CANCELLED" is stamped on the page when no list of details is there to say it. */
+  readonly stamp = computed(() => this.template().elements.some(e => e.type === 'details') ? '' : this.data().facts.find(f => f[0] === 'Status')?.[1] ?? '');
+
+  constructor() {
+    effect(async () => {
+      const url = this.data().fiscal?.qrUrl;
+      if (!url) {
+        this.qr.set('');
+        return;
+      }
+      const { toDataURL } = await import('qrcode');
+      this.qr.set(await toDataURL(url, { margin: 0, width: 300 }));
+    });
   }
 
-  edge(b: Block, side: string): string | null {
-    const on = b.border === 'box' || b.border === side;
-    return on ? `${side === 'left' && b.border === 'left' ? 4 : 1}px solid ${side === 'left' && b.border === 'left' ? this.template().page.color : '#94a3b8'}` : null;
+  size(el: Element): number {
+    return Math.min(el.w || 28, el.h || 28);
   }
 
-  fill(text: string): string {
+  font(el: Element): string {
+    return FONTS[el.font];
+  }
+
+  background(el: Element): string | null {
+    if (!el.fill && el.type !== 'line') return null;
+    if (el.type === 'line') return el.fill || '#cbd5e1';
+    const to = { right: 'to right', down: 'to bottom', diagonal: '135deg' }[el.gradient];
+    return el.fill2 ? `linear-gradient(${to}, ${el.fill}, ${el.fill2})` : el.fill;
+  }
+
+  value(field: string): string {
     const me = this.session.me();
     const c = me?.companies.find(x => x.id === me.companyId);
+    const b = c?.branches.find(x => x.id === me?.branchId);
     const d = this.data();
+    const fact = (name: string) => d.facts.find(f => f[0] === name)?.[1];
     const values: Record<string, string | null | undefined> = {
-      'company.name': c?.tradingName || c?.name, 'company.phone': c?.phone, 'company.email': c?.email, 'company.address': c?.address,
-      'company.vatNumber': c?.vatNumber, 'company.tin': c?.taxNumber, 'document.title': d.title, 'document.number': d.number,
-      'party.name': d.party[1], total: d.totals.at(-1)?.[1],
+      title: d.title, number: d.number, date: fact('Date'), due: fact('Due'), currency: fact('Currency'), reference: fact('Reference'),
+      party: d.party[1], partyDetails: d.partyDetails?.join('\n'), total: d.totals.at(-1)?.[1],
+      company: b?.tradingName || c?.tradingName || c?.name, address: c?.address, phone: b?.phone || c?.phone, email: b?.email || c?.email,
+      website: c?.website, tin: c?.taxNumber, vat: c?.vatNumber, bp: c?.bpNumber, branch: b?.name,
     };
-    return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (all, key) => key in values ? values[key] ?? '' : all);
+    return values[field] ?? '';
+  }
+
+  /** {phone}, {number} and the like are filled in; anything else in braces is left as written. */
+  fill(text: string): string {
+    return text.split('\n').map(line => {
+      // "TIN: {tin}" goes altogether when there is no TIN, and so does a line left with nothing in it.
+      const filled = line.replace(/(?:[A-Za-z][A-Za-z ]*:[ \t]*)?\{(\w+)\}/g, (all, key) =>
+        !KNOWN.has(key) ? all : this.value(key) ? all.replace('{' + key + '}', () => this.value(key)) : '');
+      return line.includes('{') && !filled.trim() ? null : filled.trim();
+    }).filter(line => line !== null).join('\n');
   }
 }
+
+const KNOWN = new Set(['title', 'number', 'date', 'due', 'currency', 'reference', 'party', 'partyDetails', 'total', 'company', 'address', 'phone', 'email', 'website', 'tin', 'vat', 'bp', 'branch']);

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, inject, input, OnInit, output, signal } from '@angular/core';
+import { Component, inject, input, OnDestroy, OnInit, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Icon } from '../../shared/icon';
 import { PRESETS, Template, typeOf } from '../../shared/templates/model';
@@ -22,6 +22,8 @@ export interface SheetData {
   signature?: string;
   /** Internal documents such as payslips leave off the customer footer. */
   noFooter?: boolean;
+  /** Present once ZIMRA has the receipt. */
+  fiscal?: { receiptGlobalNo: number | null; fiscalDayNo: number | null; receiptId: string | null; qrUrl: string | null };
 }
 
 /** A document laid out for paper, shown over the screen, in the company's default design. Printing prints only this. */
@@ -30,7 +32,7 @@ export interface SheetData {
   imports: [Icon, TemplateView],
   template: `
     <div class="sheet-backdrop modal-backdrop !items-start overflow-auto">
-      <div class="w-full max-w-[210mm]">
+      <div class="w-max max-w-full">
         <div class="mb-3 flex justify-end gap-2 print:hidden">
           <button class="btn" [disabled]="!template()" (click)="print()"><app-icon name="print" /> Print or save as PDF</button>
           <button class="btn-light" (click)="closed.emit()">Close</button>
@@ -40,7 +42,14 @@ export interface SheetData {
     </div>
   `,
 })
-export class Sheet implements OnInit {
+export class Sheet implements OnInit, OnDestroy {
+  /** The design places everything itself, so the paper takes no margin of its own (later pages keep one top and bottom). */
+  private readonly paper = document.head.appendChild(document.createElement('style'));
+
+  ngOnDestroy(): void {
+    this.paper.remove();
+  }
+
   private readonly http = inject(HttpClient);
   readonly data = input.required<SheetData>();
   readonly closed = output<void>();
@@ -54,7 +63,10 @@ export class Sheet implements OnInit {
     } catch {
       // The document must still print.
     }
-    this.template.set(chosen ?? PRESETS[0].template);
+    const template = chosen?.elements ? chosen : PRESETS[0].template;
+    const size = { A4: 'A4', letter: 'letter', receipt: '80mm 297mm' }[template.page.size];
+    this.paper.textContent = `@page { size: ${size}; margin: 10mm 0; } @page :first { margin: 0; }`;
+    this.template.set(template);
   }
 
   print(): void {

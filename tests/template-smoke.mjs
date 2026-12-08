@@ -15,8 +15,8 @@ const sql = text => execSync(`"${MYSQL}" -uroot -N telaccount`, { input: text })
 let failures = 0, token, company, branch, answer = 'ok';
 const asked = [];
 
-const design = { page: { size: 'A4', font: 'serif', fontSize: 12, margin: 10, color: '#aa0000' }, blocks: [
-  { type: 'title', width: 'full', align: 'center' }, { type: 'script', text: 'x' }, { type: 'items', color: 'red;}body{', tableStyle: 'striped' }] };
+const design = { page: { size: 'A4', color: '#ffffff', accent: '#aa0000' }, elements: [
+  { type: 'value', field: 'title', x: 10, y: 10, w: 80, h: 9 }, { type: 'script', text: 'x' }, { type: 'items', x: 9999, color: 'red;}body{', tableStyle: 'striped' }] };
 const stub = createServer((req, res) => {
   let body = '';
   req.on('data', d => body += d);
@@ -60,7 +60,7 @@ try {
   const first = await make('First', '*', true);
   check('design saved', first.status === 200, first.body);
   const list = (await call('GET', '/api/document-templates')).body;
-  check('unknown blocks and unsafe colours are dropped', list[0].spec.blocks.length === 2 && list[0].spec.blocks[1].color === '', list[0].spec);
+  check('unknown elements, unsafe colours and wild positions are corrected', list[0].spec.elements.length === 2 && list[0].spec.elements[1].color === '#0f172a' && list[0].spec.elements[1].x === 250, list[0].spec);
   await make('Second', '*', true);
   await make('Invoices only', 'invoice', true);
   const after = (await call('GET', '/api/document-templates')).body;
@@ -82,7 +82,7 @@ try {
   ({ token, company, branch } = user);
 
   let r = await call('POST', '/api/document-templates/generate', { prompt: 'a red one', documentType: 'invoice' });
-  check('AI design comes back cleaned', r.status === 200 && r.body.spec.page.color === '#aa0000' && r.body.spec.blocks.length === 2, r.body);
+  check('AI design comes back cleaned', r.status === 200 && r.body.spec.page.accent === '#aa0000' && r.body.spec.elements.length === 2, r.body);
   const req = asked.at(-1);
   check('request has model, schema and fallback', req.body.model === 'claude-opus-5-5' && req.body.output_config.format.type === 'json_schema' && req.body.fallbacks === 'default' && String(req.headers['anthropic-beta']).includes('server-side-fallback'), { url: req.url, body: Object.keys(req.body) });
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';

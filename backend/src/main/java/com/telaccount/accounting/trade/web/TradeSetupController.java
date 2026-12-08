@@ -61,7 +61,7 @@ class TradeSetupController {
     }
 
     record ProductChoice(Long id, String name, String description, BigDecimal salesPrice, BigDecimal purchasePrice,
-                         Long taxCodeId, Long salesAccountId, Long purchaseAccountId) {
+                         Long taxCodeId, Long salesAccountId, Long purchaseAccountId, String hsCode) {
     }
 
     record TaxChoice(Long id, String name, BigDecimal rate) {
@@ -110,7 +110,7 @@ class TradeSetupController {
         return Map.ofEntries(
                 Map.entry("products", jdbc.sql("""
                         select id, concat(code, ' ', name) name, coalesce(description, name) description, sales_price, purchase_price,
-                               tax_code_id, sales_account_id, purchase_account_id from product
+                               tax_code_id, sales_account_id, purchase_account_id, hs_code from product
                         where company_id = ? and tenant_id = ? and active and not is_deleted order by name""")
                         .params(company, RequestContext.get().tenantId()).query(ProductChoice.class).list()),
                 Map.entry("baseCurrency", companies.findById(company).map(Company::getBaseCurrency).orElseThrow(ApiException::notFound)),

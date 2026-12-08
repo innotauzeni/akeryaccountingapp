@@ -16,7 +16,7 @@ import { TRADE, TradeKind, TradeOptions } from './kinds';
 interface Row { id: number; number: string | null; date: string; dueDate: string; partyId: number; party: string; currencyCode: string; total: number; outstanding: number; status: string; fiscal: string | null }
 interface Line { productId: number | null; accountId: number | null; description: string; quantity: number | null; unitPrice: number | null; discountPercent: number | null; taxCodeId: number | null; costCentreId: number | null }
 interface Detail { document: Row; exchangeRate: number; taxInclusive: boolean; reference: string; notes: string; netTotal: number; taxTotal: number; baseTotal: number; needsApproval: boolean; originalDocumentId: number | null; lines: Line[] }
-interface Fiscal { configured: boolean; auto: boolean; receipt: { status: string; receiptGlobalNo: number | null; qrUrl: string | null; errorMessage: string | null; gatewayId: string | null } | null }
+interface Fiscal { configured: boolean; auto: boolean; receipt: { status: string; fiscalDayNo: number | null; receiptGlobalNo: number | null; qrUrl: string | null; errorMessage: string | null; gatewayId: string | null } | null }
 interface Form { id?: number; partyId: number | null; documentDate: string; dueDate: string | null; currencyCode: string; exchangeRate: number | null; taxInclusive: boolean; reference: string; notes: string; originalDocumentId: number | null; lines: Line[] }
 
 /** Invoices, credit notes, bills and debit notes share this screen. */
@@ -442,26 +442,31 @@ export class Documents implements OnInit {
     const settings = this.session.me()?.settings ?? {};
     const rate = (id: number | null) => o.taxes.find(t => t.id === id)?.rate;
     const discounted = d.lines.some(l => l.discountPercent);
+    const hs = (id: number | null) => (o.products as { id: number; hsCode?: string | null }[]).find(p => p.id === id)?.hsCode ?? '';
+    const coded = d.lines.some((l: any) => hs(l.productId));
     const invoice = this.slug === 'invoices';
     const banks = this.banks().map(b => [b.currencyCode + ':', b.bankName, b.bankBranch, b.accountName, b.accountNumber, b.swiftCode && 'SWIFT ' + b.swiftCode].filter(Boolean).join(' '));
     const blocks: [string, string][] = [];
     if (invoice && (banks.length || settings['print.bankDetails'])) blocks.push(['Bank details', banks.length ? banks.join('\n') : settings['print.bankDetails']]);
     if (invoice && settings['print.terms']) blocks.push(['Terms', settings['print.terms']]);
-    const fiscal = this.fiscal()?.receipt;
-    const titles: Record<string, string> = { invoices: party['vatNumber'] || this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.vatNumber ? 'Tax invoice' : 'Invoice',
-      'credit-notes': 'Credit note', bills: 'Purchase invoice', 'debit-notes': 'Debit note' };
+    const receipt = this.fiscal()?.receipt;
+    // Only a receipt ZIMRA has accepted makes the document fiscal.
+    const fiscal = receipt?.gatewayId && receipt.qrUrl ? receipt : null;
+    const vat = party['vatNumber'] || this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.vatNumber;
+    const titles: Record<string, string> = { invoices: fiscal ? 'Fiscal tax invoice' : vat ? 'Tax invoice' : 'Invoice',
+      'credit-notes': fiscal ? 'Fiscal credit note' : 'Credit note', bills: 'Purchase invoice', 'debit-notes': 'Debit note' };
     this.sheet.set({
       title: titles[this.slug], number: doc.number ?? 'Draft ' + doc.id,
       party: [customer ? 'Bill to' : 'Supplier', doc.party],
       partyDetails: [party['address'], [party['city'], party['country']].filter(Boolean).join(', '), party['tin'] && 'TIN: ' + party['tin'], party['vatNumber'] && 'VAT: ' + party['vatNumber'], party['phone'], party['email']].filter(Boolean),
       facts: [['Date', doc.date], ['Due', doc.dueDate], ['Currency', doc.currencyCode], ['Reference', d.reference ?? ''],
-        ['Status', doc.status === 'POSTED' ? '' : doc.status === 'CANCELLED' ? 'CANCELLED' : 'DRAFT - NOT VALID'],
-        ['Fiscal receipt', fiscal?.gatewayId ? String(fiscal.receiptGlobalNo ?? '') : ''], ['Verify at', fiscal?.qrUrl ?? '']],
-      headings: ['Description', 'Quantity', 'Unit price', ...(discounted ? ['Disc %'] : []), 'Tax %', 'Amount'],
-      rows: d.lines.map((l: any) => [l.description, l.quantity, money(l.unitPrice), ...(discounted ? [l.discountPercent || ''] : []), rate(l.taxCodeId) ?? '', money(d.taxInclusive ? l.net + l.tax : l.net)]),
+        ['Status', doc.status === 'POSTED' ? '' : doc.status === 'CANCELLED' ? 'CANCELLED' : 'DRAFT - NOT VALID']],
+      headings: ['Description', ...(coded ? ['HS Code'] : []), 'Quantity', 'Unit price', ...(discounted ? ['Disc %'] : []), 'Tax %', 'Amount'],
+      rows: d.lines.map((l: any) => [l.description, ...(coded ? [hs(l.productId)] : []), l.quantity, money(l.unitPrice), ...(discounted ? [l.discountPercent || ''] : []), rate(l.taxCodeId) ?? '', money(d.taxInclusive ? l.net + l.tax : l.net)]),
       totals: [['Net', money(d.netTotal)], ['Tax', money(d.taxTotal)], ...(doc.status === 'POSTED' && doc.outstanding !== doc.total ? [['Paid or credited', money(doc.total - doc.outstanding)], ['Balance due', money(doc.outstanding)]] as [string, string][] : []),
         [`Total ${doc.currencyCode}`, money(doc.total)]],
       notes: d.notes, blocks,
+      fiscal: fiscal ? { receiptGlobalNo: fiscal.receiptGlobalNo, fiscalDayNo: fiscal.fiscalDayNo, receiptId: fiscal.gatewayId, qrUrl: fiscal.qrUrl } : undefined,
     });
   }
 

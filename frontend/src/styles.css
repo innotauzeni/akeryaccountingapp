@@ -98,12 +98,13 @@ body { @apply bg-slate-100 text-slate-800 text-sm antialiased dark:bg-slate-950 
 /* Password fields have their own show button; hide the one Edge adds. */
 input::-ms-reveal { display: none; }
 
-/* Printing a document sheet prints the sheet and nothing else. */
+/* Printing a document sheet prints the sheet and nothing else. What is behind it is taken out of the layout, not just
+   hidden: otherwise its width makes the browser shrink the page. */
 @media print {
-  body:has(.sheet) * { visibility: hidden; }
-  body:has(.sheet) .sheet, body:has(.sheet) .sheet * { visibility: visible; }
-  .sheet-backdrop { position: static !important; background: none !important; padding: 0 !important; display: block !important; backdrop-filter: none !important; overflow: visible !important; }
-  .sheet { position: absolute; inset: 0 0 auto 0; margin: 0 auto; box-shadow: none !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body:has(.sheet-backdrop) *:not(:has(.sheet-backdrop), .sheet-backdrop, .sheet-backdrop *) { display: none !important; }
+  body:has(.sheet-backdrop) *:has(.sheet-backdrop) { display: block !important; width: auto !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; }
+  .sheet-backdrop, .sheet-backdrop > div { position: static !important; display: block !important; width: auto !important; max-width: none !important; background: none !important; padding: 0 !important; backdrop-filter: none !important; overflow: visible !important; }
+  .sheet { margin: 0 auto; box-shadow: none !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .sheet th, .sheet td { color: inherit !important; }
 }
 
