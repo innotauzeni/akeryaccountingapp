@@ -10,7 +10,7 @@ import { Toast } from '../../shared/toast';
 import { money, Sheet, SheetData } from '../inventory/sheet';
 import { receipt, Till } from './receipt';
 
-interface Product { id: number; code: string; name: string; barcode: string | null; price: number; trackStock: boolean; taxRate: number; quantity: number | null; category: string | null }
+interface Product { id: number; code: string; name: string; barcode: string | null; price: number; trackStock: boolean; taxRate: number; quantity: number | null; category: string | null; hsCode: string | null }
 interface Line { product: Product; quantity: number; unitPrice: number; discount: number }
 interface Summary { cash: { currency: string; opening: number; expected: number }[]; methods: { method: string; currency: string; amount: number }[]; sales: { id: number; number: string; currency: string; total: number; voided: boolean; createdAt: string; fiscalised: number | boolean }[] }
 
@@ -57,6 +57,7 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
                 <div class="font-semibold">{{ p.name }}</div>
                 <div class="text-xs text-slate-400">{{ p.code }}@if (p.trackStock) { · <span [class.text-red-600]="(p.quantity ?? 0) <= 0">{{ p.quantity ?? 0 | number }} in stock</span> }</div>
                 <div class="mt-1 text-lg font-bold tabular-nums">{{ priceOf(p) | number: '1.2-2' }}</div>
+                @if (needsHsCode() && !p.hsCode) { <span class="badge badge-red">No HS code: cannot be fiscalised</span> }
               </button>
             } @empty { <p class="col-span-full py-8 text-center text-slate-400">No product matches</p> }
           </div>
@@ -169,6 +170,7 @@ export class Sell implements OnInit {
   readonly shift = signal<Summary | null>(null);
   readonly printing = signal<SheetData | null>(null);
   readonly fiscalDevice = signal(false);
+  readonly needsHsCode = signal(false);
   readonly base = computed(() => this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.baseCurrency ?? '');
   readonly currency = computed(() => this.chosenCurrency() || this.base());
   readonly rate = computed(() => this.currencies().find(c => c.code === this.currency())?.rate ?? 1);
@@ -227,10 +229,11 @@ export class Sell implements OnInit {
   }
 
   private async loadProducts(): Promise<void> {
-    const o = await firstValueFrom(this.http.get<{ products: Product[]; methods: { name: string; currency: string | null }[]; customers: { id: number; name: string }[]; currencies: { code: string; rate: number }[]; fiscal: boolean }>(
+    const o = await firstValueFrom(this.http.get<{ products: Product[]; methods: { name: string; currency: string | null }[]; customers: { id: number; name: string }[]; currencies: { code: string; rate: number }[]; fiscal: boolean; needsHsCode: boolean }>(
       '/api/pos/products', { params: { tillId: this.till()!.id } }));
     this.currencies.set(o.currencies);
     this.fiscalDevice.set(o.fiscal);
+    this.needsHsCode.set(o.needsHsCode);
     this.products.set(o.products);
     this.methods.set(o.methods);
     this.customers.set(o.customers);

@@ -209,7 +209,7 @@ export const RESOURCES: Resource[] = [
     columns: [col('number', 'Document'), col('type', 'Type'), col('date', 'Date'), col('customer', 'Customer'), col('total', 'Total'), col('currency', 'Currency'), col('status', 'Status'), col('receiptNo', 'Fiscal no.'), col('error', 'Problem'), col('qrUrl', 'Verification link', { hidden: true })],
   },
   {
-    key: 'tax-codes', code: 'FIN.TAX', title: 'Tax codes', subtitle: 'Enter the rates your company is registered for. A new rate is a new code', url: '/api/tax-codes',
+    key: 'tax-codes', code: 'FIN.TAX', title: 'Tax codes', subtitle: 'The rates you are registered for. Changing the rate of a used code keeps the old one for past documents and moves your products to the new rate', url: '/api/tax-codes',
     create: true, edit: true, search: 'Search code or name', optionsUrl: TRADE, defaultSort: 'code,asc',
     columns: [sorted('code', 'Code'), sorted('name', 'Name'), sorted('rate', 'Rate %'), col('fiscalTaxId', 'Fiscal tax ID'), activeColumn],
     filters: [activeFilter],

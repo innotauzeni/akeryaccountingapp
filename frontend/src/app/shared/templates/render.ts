@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { afterEveryRender, Component, computed, effect, ElementRef, inject, input, signal } from '@angular/core';
 import type { SheetData } from '../../features/inventory/sheet';
 import { Session } from '../../core/session';
 import { CompanyDetails } from '../company-details';
@@ -17,18 +17,28 @@ import { Element, element, FONTS, PAGE_SIZES, Template } from './model';
       [style.min-height.mm]="template().page.size === 'receipt' ? null : height()" [style.height.mm]="design() ? height() : null" [class.overflow-hidden]="design()">
       @if (design()) {
         @for (el of template().elements; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y }" /> }
+      } @else if (template().page.size === 'receipt') {
+        @if (stamp()) { <div class="mx-2 border-2 border-red-600 py-0.5 text-center text-sm font-bold text-red-600">{{ stamp() }}</div> }
+        <div class="flex flex-col gap-[2mm] py-[3mm]">
+          @for (el of flowing(); track $index) {
+            <div [style.margin-left.mm]="el.x" [style.width.mm]="el.w" [style.background]="background(el)" [style.height.mm]="el.type === 'line' ? el.h : null">
+              <ng-container *ngTemplateOutlet="content; context: { el: el }" />
+            </div>
+          }
+          @for (el of extra(); track $index) { <div class="mx-[3mm]"><ng-container *ngTemplateOutlet="content; context: { el: el }" /></div> }
+        </div>
       } @else {
         @if (stamp()) { <div class="absolute top-1 right-2 z-10 border-2 border-red-600 px-2 py-0.5 text-sm font-bold text-red-600">{{ stamp() }}</div> }
-        <div class="relative" [style.height.mm]="layout().top">
-          @for (el of layout().above; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y }" /> }
+        <div class="relative" [style.height.mm]="layout().top + grown().above">
+          @for (el of layout().above; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y + shift(el) }" /> }
         </div>
         @if (layout().items; as table) {
           <div class="relative" [style.margin-left.mm]="table.x" [style.width.mm]="table.w" [style.min-height.mm]="table.h">
             <ng-container *ngTemplateOutlet="content; context: { el: table }" />
           </div>
         }
-        <div class="relative" style="break-inside: avoid" [style.height.mm]="layout().below">
-          @for (el of layout().under; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y - layout().split }" /> }
+        <div class="relative" style="break-inside: avoid" [style.height.mm]="layout().below + grown().under">
+          @for (el of layout().under; track $index) { <ng-container *ngTemplateOutlet="draw; context: { el: el, top: el.y - layout().split + shift(el) }" /> }
         </div>
         @if (extra().length) {
           <div class="relative px-[12mm] pb-[8mm]">
@@ -48,7 +58,7 @@ import { Element, element, FONTS, PAGE_SIZES, Template } from './model';
     </ng-template>
 
     <ng-template #content let-el="el">
-      <div class="max-w-full" [style.font-family]="font(el)" [style.font-size.pt]="el.size" [style.color]="el.color" [style.font-weight]="el.bold ? 700 : null"
+      <div class="max-w-full shrink-0" [attr.data-at]="template().elements.indexOf(el)" [style.font-family]="font(el)" [style.font-size.pt]="el.size" [style.color]="el.color" [style.font-weight]="el.bold ? 700 : null"
         [style.font-style]="el.italic ? 'italic' : null" [style.text-decoration]="el.underline ? 'underline' : null" [style.text-transform]="el.upper ? 'uppercase' : null"
         [style.text-align]="el.align" [style.letter-spacing.em]="el.spacing" [style.line-height]="el.lineHeight">
         @switch (el.type) {
@@ -161,7 +171,48 @@ export class TemplateView {
   /** "DRAFT" or "CANCELLED" is stamped on the page when no list of details is there to say it. */
   readonly stamp = computed(() => this.template().elements.some(e => e.type === 'details') ? '' : this.data().facts.find(f => f[0] === 'Status')?.[1] ?? '');
 
+  /** On a till slip everything follows on in the order it was placed, top to bottom. */
+  readonly flowing = computed(() => [...this.template().elements].sort((a, b) => a.y - b.y || a.x - b.x));
+  /** How far each element is pushed down by longer text above it, in millimetres. */
+  private readonly shifts = signal<number[]>([]);
+  readonly grown = signal({ above: 0, under: 0 });
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+
+  shift(el: Element): number {
+    return this.shifts()[this.template().elements.indexOf(el)] ?? 0;
+  }
+
+  /** Measures the printed text and moves things out of its way. The designer shows boxes exactly as placed. */
+  private reflow(): void {
+    if (this.design() || this.template().page.size === 'receipt') return;
+    const elements = this.template().elements;
+    const heights = elements.map((e, i) => {
+      const content = this.host.querySelector<HTMLElement>(`[data-at="${i}"]`);
+      // Backgrounds and pictures keep their size; only words can outgrow their box.
+      return content && TEXTUAL.has(e.type) ? Math.max(e.h, content.offsetHeight / PX_PER_MM + 2 * e.padding) : e.h;
+    });
+    const shifts = elements.map(() => 0);
+    const order = elements.map((_, i) => i).sort((a, b) => elements[a].y - elements[b].y);
+    for (const i of order) {
+      const e = elements[i];
+      for (const j of order) {
+        const f = elements[j];
+        const moved = shifts[j] > 0 || heights[j] > f.h + 0.5;
+        if (moved && f.y < e.y && f.x < e.x + e.w && e.x < f.x + f.w) shifts[i] = Math.max(shifts[i], f.y + shifts[j] + heights[j] + 1 - e.y);
+      }
+    }
+    const { above, under, top, below, split } = this.layout();
+    const extra = (list: Element[], from: number, size: number) =>
+      Math.max(0, ...list.map(e => { const i = elements.indexOf(e); return e.y - from + shifts[i] + heights[i] - size; }));
+    const grown = { above: extra(above, 0, top), under: extra(under, split, below) };
+    const round = (n: number) => Math.round(n * 2) / 2;
+    const next = shifts.map(round);
+    if (next.join() !== this.shifts().join()) this.shifts.set(next);
+    if (round(grown.above) !== this.grown().above || round(grown.under) !== this.grown().under) this.grown.set({ above: round(grown.above), under: round(grown.under) });
+  }
+
   constructor() {
+    afterEveryRender(() => this.reflow());
     effect(async () => {
       const url = this.data().fiscal?.qrUrl;
       if (!url) {
@@ -229,4 +280,6 @@ export class TemplateView {
   }
 }
 
+const PX_PER_MM = 96 / 25.4;
+const TEXTUAL = new Set(['text', 'value', 'company', 'party', 'details', 'totals', 'notes', 'extras', 'fiscal', 'footer', 'signature']);
 const KNOWN = new Set(['title', 'number', 'date', 'due', 'currency', 'reference', 'party', 'partyDetails', 'total', 'company', 'address', 'phone', 'email', 'website', 'tin', 'vat', 'bp', 'branch']);

@@ -278,17 +278,50 @@ class TradeSetupController {
         TaxCode t = taxes.findById(id).filter(x -> x.getCompanyId().equals(company())).orElseThrow(ApiException::notFound);
         boolean used = jdbc.sql("select exists(select 1 from trade_line where tax_code_id = ?)").param(id)
                 .query(Boolean.class).single();
-        // A rate change is a new code, so old documents keep meaning what they said.
         if (used && t.getRate().compareTo(r.rate()) != 0) {
-            throw ApiException.bad("This code is used. Add a new code for the new rate and deactivate this one");
+            replace(t, r);
+            return;
         }
         save(t, r);
+    }
+
+    /**
+     * A new rate for a code already on documents: the old one is kept, renamed and switched off, so those documents keep
+     * meaning what they said, and the new rate takes over its name, products, leases and unfinished orders.
+     */
+    private void replace(TaxCode old, TaxRequest r) {
+        guard.requireCompanyWide();
+        String suffix = "-" + old.getRate().stripTrailingZeros().toPlainString();
+        String stem = old.getCode().substring(0, Math.min(old.getCode().length(), 20 - suffix.length() - 2));
+        Set<String> taken = taxes.findByCompanyIdOrderByCode(company()).stream().map(TaxCode::getCode).collect(java.util.stream.Collectors.toSet());
+        String retired = stem + suffix;
+        for (int n = 2; taken.contains(retired); n++) {
+            retired = stem + suffix + "-" + n;
+        }
+        old.setCode(retired);
+        old.setActive(false);
+        taxes.saveAndFlush(old);
+        TaxCode next = new TaxCode();
+        next.setCompanyId(company());
+        save(next, r);
+        taxes.flush();
+        long tenant = RequestContext.get().tenantId();
+        jdbc.sql("update product set tax_code_id = ? where tax_code_id = ? and tenant_id = ?").params(next.getId(), old.getId(), tenant).update();
+        jdbc.sql("update rental_lease set tax_code_id = ? where tax_code_id = ? and tenant_id = ?").params(next.getId(), old.getId(), tenant).update();
+        // Tax is charged at the rate in force when the invoice is raised.
+        jdbc.sql("update sales_order_line l join sales_order o on o.id = l.order_id set l.tax_code_id = ? "
+                        + "where l.tax_code_id = ? and o.tenant_id = ? and o.status in ('DRAFT', 'SENT', 'OPEN', 'PARTIAL', 'APPROVED')")
+                .params(next.getId(), old.getId(), tenant).update();
+        jdbc.sql("update purchase_order_line l join purchase_order o on o.id = l.order_id set l.tax_code_id = ? "
+                        + "where l.tax_code_id = ? and o.tenant_id = ? and o.status in ('DRAFT', 'OPEN', 'PARTIAL', 'APPROVED')")
+                .params(next.getId(), old.getId(), tenant).update();
     }
 
     private void save(TaxCode t, TaxRequest r) {
         guard.requireCompanyWide();
         requireAccount(r.outputAccountId());
         requireAccount(r.inputAccountId());
+        requireTaxAccounts(r);
         t.setCode(r.code().trim());
         t.setName(r.name());
         t.setRate(r.rate());
@@ -298,6 +331,20 @@ class TradeSetupController {
         t.setActive(r.active());
         taxes.save(t);
         logs.audit("SAVE", "TaxCode", t.getId(), null, r);
+    }
+
+    /** VAT collected is owed to ZIMRA, and VAT paid is claimed back: neither is money in a till or bank. */
+    private void requireTaxAccounts(TaxRequest r) {
+        if (r.outputAccountId() != null && jdbc.sql("select count(*) from account where id = ? and account_type = 'LIABILITY'")
+                .param(r.outputAccountId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Tax on sales is owed to ZIMRA: choose a liability account such as VAT output, or leave it empty for the default");
+        }
+        if (r.inputAccountId() != null && jdbc.sql("""
+                        select count(*) from account a where a.id = ? and a.account_type in ('ASSET', 'LIABILITY')
+                        and a.code not in ('1100', '1110', '1400') and not exists (select 1 from bank_account b where b.account_id = a.id)""")
+                .param(r.inputAccountId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Tax on purchases cannot go to a cash or bank account: choose VAT input, or leave it empty for the default");
+        }
     }
 
     // ---- posting accounts

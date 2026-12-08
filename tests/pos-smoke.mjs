@@ -82,6 +82,10 @@ check('and cannot be sent from the till', (await call('POST', `/api/pos/sales/${
 await setDevice({});
 const auto = (await sell(`i-${run}`, 1, [{ method: 'Cash', amount: 1.15 }])).body;
 check('switched on: the sale is fiscalised as it is made', auto.fiscal === 'DONE' && sent.length === 1, auto);
+await call('PUT', `/api/companies/${company}`, { ...(await call('GET', `/api/companies/${company}`)).body.company, vatNumber: '220000000' });
+const refused = await sell(`hs-${run}`, 1, [{ method: 'Cash', amount: 1.15 }]);
+check('a product without an HS code is stopped before payment', refused.status === 400 && refused.body.detail.includes('HS code') && sent.length === 1, refused);
+await call('PUT', `/api/products/${bread.id}`, { code: 'BRD', name: 'Bread', productType: 'SERVICE', salesPrice: 1.15, purchasePrice: 0, barcode: '600100', hsCode: '19059010', taxCodeId: (await call('GET', '/api/trade-options')).body.taxes[0].id, trackStock: false, active: true });
 check('sale fiscalised', (await call('POST', `/api/pos/sales/${split.id}/fiscalise`)).status === 200);
 check('ZIMRA is told how it was paid', JSON.stringify(sent.at(-1).payments.map(p => p.moneyType).sort()) === '["Cash","MobileWallet"]', sent.at(-1).payments);
 check('a fiscalised sale cannot be voided', (await call('POST', `/api/pos/sales/${split.id}/void`)).status === 400);

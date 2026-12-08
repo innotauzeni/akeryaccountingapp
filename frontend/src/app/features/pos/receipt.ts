@@ -16,7 +16,7 @@ export function receipt(s: any, session: Session): SheetData {
     partyDetails: s.tin ? [`TIN: ${s.tin}`] : [],
     facts: [['Date', s.date], ['Currency', s.currency], ['Served by', s.cashier], ['Status', s.voided ? 'VOIDED' : !fiscal && s.fiscalExpected ? 'NOT YET FISCALISED' : '']],
     headings: ['Item', 'Qty', 'Price', 'Amount'],
-    rows: s.lines.map((l: any) => [l.description, l.quantity, money(l.unitPrice), money(s.taxInclusive ? l.net + l.tax : l.net)]),
+    rows: s.lines.map((l: any) => [l.hsCode ? `${l.description} (HS ${l.hsCode})` : l.description, l.quantity, money(l.unitPrice), money(s.taxInclusive ? l.net + l.tax : l.net)]),
     totals: [
       ['Tax', money(s.taxTotal)],
       ...s.payments.map((p: any) => [p.method, money(p.method === 'Cash' ? p.amount + s.changeGiven : p.amount)] as [string, string]),

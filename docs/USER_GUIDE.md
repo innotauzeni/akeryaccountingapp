@@ -583,3 +583,9 @@ Each sale is a posted invoice with its receipt, so stock, VAT and the books upda
 **Other currencies (USD and ZWG).** On the till, choose a cash account for each further currency it takes, and keep an exchange rate under **Exchange rates**. Buttons then appear on the selling screen: prices are converted at the latest rate, and the whole sale, its payments and its change are in that currency. Each currency has its own float and is counted on its own at cash-up. One sale cannot be paid partly in each. A payment method is offered only in the currencies its account takes.
 
 To change the slip's look, design a **Till receipt (point of sale)** document in the Document Designer.
+
+## 43. Changing a tax rate
+
+**Accounting → Ledger Setup → Tax Codes**, edit the code and type the new rate. If it has been used, the old rate is kept as a switched-off code (for example `STD-15`) so past invoices do not change, and your products, leases and unfinished orders move to the new rate. Do this on the day the rate takes effect.
+
+Leave the two tax account boxes empty unless your accountant wants this code kept apart. They cannot be cash or bank accounts.

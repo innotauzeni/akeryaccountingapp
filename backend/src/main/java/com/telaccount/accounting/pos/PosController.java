@@ -73,7 +73,7 @@ class PosController {
     private record Drawer(String currencyCode, BigDecimal opening) {
     }
 
-    private record Product(long id, String name, BigDecimal salesPrice, Long taxCodeId, Long salesAccountId) {
+    private record Product(long id, String name, BigDecimal salesPrice, Long taxCodeId, Long salesAccountId, String hsCode) {
     }
 
     private final JdbcClient jdbc;
@@ -283,9 +283,9 @@ class PosController {
                 latestRate(other.currencyCode()).ifPresent(rate -> currencies.add(Map.of("code", other.currencyCode(), "rate", rate)));
             }
         }
-        return Map.of("currencies", currencies, "fiscal", fiscal.onPointOfSale(c.branchId()),
+        return Map.of("currencies", currencies, "fiscal", fiscal.onPointOfSale(c.branchId()), "needsHsCode", needsHsCode(),
                 "products", jdbc.sql("""
-                                select p.id, p.code, p.name, p.barcode, p.sales_price price, p.track_stock trackStock, coalesce(t.rate, 0) taxRate,
+                                select p.id, p.code, p.name, p.barcode, p.sales_price price, p.hs_code hsCode, p.track_stock trackStock, coalesce(t.rate, 0) taxRate,
                                   b.quantity, g.name category
                                 from product p left join tax_code t on t.id = p.tax_code_id
                                   left join stock_balance b on b.product_id = p.id and b.branch_id = :branch
@@ -344,12 +344,16 @@ class PosController {
         BigDecimal rate = rate(currency);
         int scale = posting.decimals(currency);
         boolean mayPrice = c.permissions().contains("POS.SALE.EDIT");
+        boolean needsHsCode = needsHsCode();
         List<TradeService.Line> lines = new ArrayList<>();
         for (Item item : r.items()) {
-            Product p = jdbc.sql("select id, name, sales_price, tax_code_id, sales_account_id from product "
+            Product p = jdbc.sql("select id, name, sales_price, tax_code_id, sales_account_id, hs_code from product "
                             + "where id = ? and company_id = ? and tenant_id = ? and active and not is_deleted")
                     .params(item.productId(), c.companyId(), c.tenantId()).query(Product.class).optional()
                     .orElseThrow(() -> ApiException.bad("A product on this sale is no longer sold"));
+            if (needsHsCode && (p.hsCode() == null || p.hsCode().isBlank())) {
+                throw ApiException.bad(p.name() + " has no HS code, and ZIMRA refuses a sale without one. Add it on the product, then sell it");
+            }
             // Prices are kept in the base currency; in another they are converted at the latest rate.
             BigDecimal listed = currency.equals(base) ? p.salesPrice() : p.salesPrice().divide(rate, scale, RoundingMode.HALF_UP);
             BigDecimal price = item.unitPrice() == null ? listed : item.unitPrice();
@@ -544,6 +548,13 @@ class PosController {
                 .params(id, c.companyId(), c.tenantId(), currency).query(Long.class).single() == 0) {
             throw ApiException.bad("Choose a cash account that takes " + currency);
         }
+    }
+
+    /** ZIMRA wants an HS code on every line from a VAT registered business. */
+    private boolean needsHsCode() {
+        RequestContext c = RequestContext.get();
+        return fiscal.onPointOfSale(c.branchId()) && jdbc.sql("select count(*) from company where id = ? and tenant_id = ? and coalesce(vat_number, '') <> ''")
+                .params(c.companyId(), c.tenantId()).query(Long.class).single() > 0;
     }
 
     private String baseCurrency() {
