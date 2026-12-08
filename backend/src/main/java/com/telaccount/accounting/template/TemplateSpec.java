@@ -19,6 +19,7 @@ final class TemplateSpec {
     static final List<String> SIZES = List.of("A4", "letter", "receipt");
     static final List<String> VALUES = List.of("title", "number", "date", "due", "currency", "reference", "party", "partyDetails",
             "total", "company", "address", "phone", "email", "website", "tin", "vat", "bp", "branch");
+    static final List<String> FITS = List.of("contain", "cover", "stretch");
     private static final Pattern COLOUR = Pattern.compile("#[0-9a-fA-F]{6}");
     private static final Pattern IMAGE = Pattern.compile("data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+");
 
@@ -79,6 +80,7 @@ final class TemplateSpec {
         out.put("tableStyle", choice(in.get("tableStyle"), TABLES));
         out.put("headFill", colour(in.get("headFill"), ""));
         out.put("headColor", colour(in.get("headColor"), "#ffffff"));
+        out.put("fit", choice(in.get("fit"), FITS));
         if (in.get("src") instanceof String src && src.length() <= 700_000 && IMAGE.matcher(src).matches()) {
             out.put("src", src);
         }

@@ -7,8 +7,9 @@ import { Icon } from '../../shared/icon';
 import { DOCUMENT_TYPES, Element, element, ElementType, PAGE_SIZES, PRESETS, SAMPLE, Template, TOOLS, VALUES } from '../../shared/templates/model';
 import { TemplateView } from '../../shared/templates/render';
 import { Toast } from '../../shared/toast';
+import { Cropper } from './cropper';
 
-interface Saved { id: number; name: string; documentType: string; isDefault: boolean; spec: Template }
+interface Saved { id: number; name: string; documentType: string; isDefault: boolean; shared: boolean; spec: Template }
 interface Ai { available: boolean; owner: boolean; model?: string; enabled?: boolean; hasKey?: boolean }
 interface Attachment { name: string; mediaType: string; data: string }
 interface Drag { x: number; y: number; start: Element; before: Template; handle: string; moved: boolean }
@@ -19,7 +20,7 @@ const usable = (t: Template | undefined): t is Template => !!t?.page && Array.is
 
 /** List of print designs, and a free-form designer for them. */
 @Component({
-  imports: [FormsModule, Icon, TemplateView],
+  imports: [FormsModule, Icon, TemplateView, Cropper],
   host: { '(document:keydown)': 'key($event)', '(document:pointermove)': 'drag($event)', '(document:pointerup)': 'release()' },
   template: `
     @if (!editing()) {
@@ -38,7 +39,7 @@ const usable = (t: Template | undefined): t is Template => !!t?.page && Array.is
             <div class="card flex items-center gap-3">
               <div class="mr-auto min-w-0">
                 <div class="truncate font-bold">{{ t.name }}</div>
-                <div class="text-xs text-slate-500">{{ typeName(t.documentType) }} @if (t.isDefault) { <span class="badge badge-green">Default</span> }</div>
+                <div class="text-xs text-slate-500">{{ typeName(t.documentType) }} @if (t.isDefault) { <span class="badge badge-green">Default</span> @if (t.shared) { <span class="badge badge-amber">{{ everywhere() }}</span> } }</div>
               </div>
               <button class="action" title="Open" aria-label="Open" (click)="open(t)"><app-icon name="pencil" /></button>
               @if (can('CREATE')) { <button class="action" title="Make a copy" aria-label="Copy" (click)="duplicateDesign(t)"><app-icon name="copy" /></button> }
@@ -81,6 +82,7 @@ const usable = (t: Template | undefined): t is Template => !!t?.page && Array.is
           <input class="input !w-56" name="name" [(ngModel)]="name" maxlength="80" aria-label="Name" />
           <select class="input !w-auto" name="documentType" [(ngModel)]="documentType" aria-label="Used for">@for (t of types; track t[0]) { <option [value]="t[0]">{{ t[1] }}</option> }</select>
           <label class="flex cursor-pointer items-center gap-2 px-1"><input type="checkbox" name="isDefault" [(ngModel)]="isDefault" /> Default</label>
+          <label class="flex cursor-pointer items-center gap-2 px-1" title="Also used where a company has no default of its own"><input type="checkbox" name="shared" [(ngModel)]="shared" /> {{ everywhere() }}</label>
           <span class="mr-auto"></span>
           <button class="btn-light" title="Undo (Ctrl+Z)" aria-label="Undo" [disabled]="!past.length" (click)="undo()">↶</button>
           <button class="btn-light" title="Redo (Ctrl+Y)" aria-label="Redo" [disabled]="!future.length" (click)="redo()">↷</button>
@@ -168,7 +170,19 @@ const usable = (t: Template | undefined): t is Template => !!t?.page && Array.is
                   <label class="block"><span class="label">Words</span><textarea class="input" rows="4" aria-label="Words" maxlength="2000" [ngModel]="el.text" (ngModelChange)="set('text', $event)"></textarea></label>
                   <div class="flex flex-wrap gap-1">@for (p of placeholders; track p) { <button class="badge cursor-pointer" (click)="set('text', el.text + p)">{{ p }}</button> }</div>
                 }
-                @if (el.type === 'picture') { <label class="btn-light w-full cursor-pointer">Choose picture<input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" (change)="picture($event)" /></label> }
+                @if (el.type === 'logo' || el.type === 'picture') {
+                  <label class="btn w-full cursor-pointer">{{ el.type === 'logo' ? 'Upload logo' : 'Upload picture' }}<input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" (change)="picture($event)" /></label>
+                  <div class="flex flex-wrap gap-2">
+                    @if (pictureOf(el)) { <button class="btn-light flex-1" (click)="crop(el)">Crop / turn</button> }
+                    @if (el.type === 'logo' && el.src) {
+                      <button class="btn-light flex-1" (click)="set('src', undefined)">Use company logo</button>
+                      @if (canBrand()) { <button class="btn-light w-full" (click)="makeCompanyLogo(el.src)">Make this the company logo</button> }
+                    }
+                  </div>
+                  <label class="block"><span class="label">How it fills the box</span><select class="input" aria-label="Fit" [ngModel]="el.fit || 'contain'" (ngModelChange)="set('fit', $event)">
+                    <option value="contain">Whole picture, keep shape</option><option value="cover">Fill the box, trim edges</option><option value="stretch">Stretch to the box</option></select></label>
+                  <p class="text-xs text-slate-500">Drag the corners on the page to resize.</p>
+                }
                 @if (el.type === 'box') { <label class="block"><span class="label">Shape</span><select class="input" [ngModel]="el.shape" (ngModelChange)="set('shape', $event)"><option value="box">Box</option><option value="ellipse">Circle / oval</option></select></label> }
                 @if (el.type === 'items') {
                   <label class="block"><span class="label">Table style</span><select class="input" [ngModel]="el.tableStyle" (ngModelChange)="set('tableStyle', $event)"><option value="lines">Lines</option><option value="striped">Striped</option><option value="grid">Grid</option><option value="plain">Plain</option></select></label>
@@ -222,6 +236,7 @@ const usable = (t: Template | undefined): t is Template => !!t?.page && Array.is
           }
         </div>
       </div>
+      @if (cropping(); as source) { <app-cropper [source]="source" (done)="cropped($event)" (cancelled)="cropping.set(null)" /> }
     }
   `,
 })
@@ -249,6 +264,7 @@ export class Designer implements OnInit {
   readonly selected = signal<number | null>(null);
   readonly busy = signal(false);
   readonly zoom = signal(1);
+  readonly cropping = signal<string | null>(null);
 
   design: Template = copy(PRESETS[0].template);
   past: Template[] = [];
@@ -258,6 +274,7 @@ export class Designer implements OnInit {
   name = '';
   documentType = '*';
   isDefault = false;
+  shared = true;
   prompt = '';
   file: Attachment | null = null;
   aiForm = { apiKey: '', model: 'claude-opus-5-5', enabled: true };
@@ -271,6 +288,12 @@ export class Designer implements OnInit {
       this.ai.set(ai);
       if (ai.owner) this.aiForm = { apiKey: '', model: ai.model!, enabled: ai.enabled! };
     });
+  }
+
+  /** What sharing reaches from where you are. */
+  everywhere(): string {
+    const me = this.session.me();
+    return me?.systemOwner && me.tenantId === me.homeTenantId ? 'Every organisation' : 'All companies';
   }
 
   can(action: string): boolean {
@@ -305,6 +328,7 @@ export class Designer implements OnInit {
     this.name = this.unique(name);
     this.documentType = '*';
     this.isDefault = false;
+    this.shared = true;
     this.show(template);
   }
 
@@ -313,6 +337,7 @@ export class Designer implements OnInit {
     this.name = t.name;
     this.documentType = t.documentType;
     this.isDefault = t.isDefault;
+    this.shared = t.shared;
     this.show(t.spec);
   }
 
@@ -503,11 +528,11 @@ export class Designer implements OnInit {
     }
     this.busy.set(true);
     await this.run(async () => {
-      const body = { name: this.name, documentType: this.documentType, isDefault: this.isDefault, spec: this.design };
+      const body = { name: this.name, documentType: this.documentType, isDefault: this.isDefault, shared: this.shared, spec: this.design };
       if (this.id) await firstValueFrom(this.http.put(`/api/document-templates/${this.id}`, body));
       else this.id = (await firstValueFrom(this.http.post<{ id: number }>('/api/document-templates', body))).id;
       this.past = [];
-      this.toast.success(this.isDefault ? `Saved. ${this.typeName(this.documentType)} now print with this design` : 'Saved');
+      this.toast.success(this.isDefault ? `Saved. ${this.typeName(this.documentType)} now print with this design${this.shared ? '' : ' in this company only'}` : 'Saved. Tick Default to print with it');
       await this.load();
     });
     this.busy.set(false);
@@ -532,7 +557,8 @@ export class Designer implements OnInit {
       }));
       if (!spec.elements.length) throw new Error('The AI sent an empty design. Please try again');
       // Pictures already placed are put back.
-      this.commit({ page: spec.page, elements: [...spec.elements, ...before.elements.filter(e => e.type === 'picture' && e.src)] });
+      const logo = before.elements.find(e => e.type === 'logo' && e.src)?.src;
+      this.commit({ page: spec.page, elements: [...spec.elements.map(e => e.type === 'logo' && logo ? { ...e, src: logo } : e), ...before.elements.filter(e => e.type === 'picture' && e.src)] });
       this.selected.set(null);
       this.file = null;
       this.toast.success('Here it is. Change anything, then save (Ctrl+Z goes back)');
@@ -548,12 +574,36 @@ export class Designer implements OnInit {
   async picture(event: Event): Promise<void> {
     const file = this.chosen(event);
     if (!file) return;
-    if (file.size > 500 * 1024) {
-      this.toast.error('The picture must be 500 KB or smaller');
-      return;
-    }
     const { mediaType, data } = await this.encode(file);
-    this.set('src', `data:${mediaType};base64,${data}`);
+    // Cropping also shrinks a large photo to a size that can be stored.
+    this.cropping.set(`data:${mediaType};base64,${data}`);
+  }
+
+  pictureOf(el: Element): string {
+    return el.src || (el.type === 'logo' ? this.session.me()?.settings['brand.logo'] ?? '' : '');
+  }
+
+  crop(el: Element): void {
+    this.cropping.set(this.pictureOf(el));
+  }
+
+  cropped(result: string): void {
+    this.cropping.set(null);
+    this.set('src', result);
+  }
+
+  canBrand(): boolean {
+    return this.session.can('SET.GENERAL.EDIT');
+  }
+
+  /** The company logo is used by the sidebar and every design that has no picture of its own. */
+  makeCompanyLogo(src: string): Promise<void> {
+    return this.run(async () => {
+      await firstValueFrom(this.http.put('/api/settings/COMPANY', { 'brand.logo': src }));
+      await this.session.load();
+      this.set('src', undefined);
+      this.toast.success('Company logo changed');
+    });
   }
 
   /** Our own exported file opens directly; anything from another system is copied by the AI. */

@@ -96,6 +96,24 @@ try {
   r = await call('POST', '/api/document-templates/generate', { prompt: 'x', documentType: 'invoice' });
   check('a refusal is explained', r.status === 400 && r.body.detail.includes('declined'), r.body);
 
+  // A design shared by the platform reaches organisations that have none of their own. Payslips are used so that
+  // nothing already set up on this machine is disturbed.
+  const kept = { token, company, branch };
+  const payslip = async () => (await call('GET', '/api/document-templates/active')).body.payslip;
+  company = branch = null;
+  token = await signIn(value('username'), value('password'));
+  const platform = await call('POST', '/api/document-templates', { name: `Shared ${run}`, documentType: 'payslip', isDefault: true, shared: true, spec: design });
+  const other = `other-${run}@example.test`;
+  await call('POST', '/api/public/signup', { organisationName: `Other ${run}`, companyName: 'Other Co', baseCurrency: 'USD', fullName: 'Other', email: other, password });
+  token = await signIn(other, password);
+  check('a platform design reaches another organisation', (await payslip())?.page.accent === '#aa0000', await call('GET', '/api/document-templates/active'));
+  await call('POST', '/api/document-templates', { name: 'Own', documentType: '*', isDefault: true, spec: { page: { accent: '#00aa00' }, elements: [] } });
+  const own = (await call('GET', '/api/document-templates/active')).body;
+  check('their own design for all documents wins', !own.payslip && own['*'].page.accent === '#00aa00', own);
+  token = await signIn(value('username'), value('password'));
+  await call('DELETE', `/api/document-templates/${platform.body.id}`);
+  ({ token, company, branch } = kept);
+
   await call('POST', '/api/accounts/standard');
   await call('POST', '/api/customers', { name: 'Buyer Ltd', paymentTermsDays: 30, active: true });
   const options = (await call('GET', '/api/sales/options')).body;

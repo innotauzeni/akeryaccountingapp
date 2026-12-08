@@ -54,8 +54,14 @@ import { Element, element, FONTS, PAGE_SIZES, Template } from './model';
         @switch (el.type) {
           @case ('text') { <div class="break-words whitespace-pre-line">{{ fill(el.text) }}</div> }
           @case ('value') { @if (value(el.field)) { <div class="break-words whitespace-pre-line">{{ el.text ? el.text + ' ' : '' }}{{ value(el.field) }}</div> } }
-          @case ('logo') { @if (logo()) { <img [src]="logo()" alt="" class="inline-block max-w-full object-contain" [style.max-height.mm]="el.h" /> } @else if (design()) { <span class="text-slate-400">[Your logo]</span> } }
-          @case ('picture') { @if (el.src) { <img [src]="el.src" alt="" class="inline-block max-w-full object-contain" [style.max-height.mm]="el.h" /> } @else if (design()) { <span class="text-slate-400">[Choose a picture]</span> } }
+          @case ('logo') {
+            @if (el.src || logo()) { <img [src]="el.src || logo()" alt="" class="block w-full" [style.height.mm]="inner(el)" [style.object-fit]="fit(el)" [style.object-position]="el.align + ' center'" /> }
+            @else if (design()) { <span class="text-slate-400">[Your logo: upload one on the right]</span> }
+          }
+          @case ('picture') {
+            @if (el.src) { <img [src]="el.src" alt="" class="block w-full" [style.height.mm]="inner(el)" [style.object-fit]="fit(el)" [style.object-position]="el.align + ' center'" /> }
+            @else if (design()) { <span class="text-slate-400">[Choose a picture]</span> }
+          }
           @case ('company') { <app-company-details [showLogo]="false" /> }
           @case ('party') {
             <div class="uppercase opacity-60" style="font-size: 0.85em">{{ data().party[0] }}</div><div class="font-semibold" style="font-size: 1.2em">{{ data().party[1] }}</div>
@@ -164,6 +170,15 @@ export class TemplateView {
       const { toDataURL } = await import('qrcode');
       this.qr.set(await toDataURL(url, { margin: 0, width: 300 }));
     });
+  }
+
+  /** The room inside the box, which the picture fills. */
+  inner(el: Element): number {
+    return Math.max(1, el.h - 2 * (el.padding + el.borderWidth));
+  }
+
+  fit(el: Element): string {
+    return el.fit === 'stretch' ? 'fill' : el.fit || 'contain';
   }
 
   size(el: Element): number {

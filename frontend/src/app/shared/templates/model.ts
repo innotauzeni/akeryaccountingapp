@@ -11,6 +11,8 @@ export interface Element {
   align: 'left' | 'center' | 'right'; valign: 'top' | 'middle' | 'bottom'; spacing: number; lineHeight: number;
   fill: string; fill2: string; gradient: 'right' | 'down' | 'diagonal'; borderColor: string; borderWidth: number; radius: number; padding: number; opacity: number;
   text: string; field: string; shape: 'box' | 'ellipse'; tableStyle: 'lines' | 'striped' | 'grid' | 'plain'; headFill: string; headColor: string; numbers: boolean;
+  /** How a logo or picture fills its box. */
+  fit: 'contain' | 'cover' | 'stretch';
   src?: string;
 }
 export interface Template { page: { size: 'A4' | 'letter' | 'receipt'; color: string; accent: string }; elements: Element[] }
@@ -70,7 +72,7 @@ export function element(type: ElementType, x: number, y: number, w: number, h: n
   return {
     type, x, y, w, h, locked: false, font: 'sans', size: 10, color: '#0f172a', bold: false, italic: false, underline: false, upper: false,
     align: 'left', valign: 'top', spacing: 0, lineHeight: 1.35, fill: '', fill2: '', gradient: 'right', borderColor: '', borderWidth: 0, radius: 0,
-    padding: 0, opacity: 1, text: '', field: type === 'value' ? 'number' : '', shape: 'box', tableStyle: 'lines', headFill: '', headColor: '#ffffff', numbers: false, ...extra,
+    padding: 0, opacity: 1, text: '', field: type === 'value' ? 'number' : '', shape: 'box', tableStyle: 'lines', headFill: '', headColor: '#ffffff', numbers: false, fit: 'contain', ...extra,
   };
 }
 

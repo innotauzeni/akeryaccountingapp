@@ -526,6 +526,7 @@ Start from **Classic**, **Fiscal rose**, **Modern band**, **Minimal** or **Till 
 | To | Do this |
 |---|---|
 | Add | Pick from **Add to the page**: text, a single invoice value, logo, picture, box or circle, line, company, customer, dates, items table, totals, notes, bank details, signature, ZIMRA QR, fiscal details, footer |
+| Logo and pictures | Select it, then **Upload logo** (or picture). A crop window opens: drag to trim, **Turn** to rotate. **Crop / turn** changes it later. Drag the corners to resize; choose how it fills the box. An uploaded logo applies to this design only, unless you press **Make this the company logo** |
 | Move or resize | Drag it, or drag a handle; or type X, Y, Width, Height. Arrow keys nudge (Shift moves 10 mm) |
 | Arrange | **Front**, **Back**, **Centre**, **Full width**; the **Layers** list picks things that are underneath |
 | Protect, copy, remove | Lock, duplicate (Ctrl+D), delete |
@@ -535,7 +536,9 @@ Start from **Classic**, **Fiscal rose**, **Modern band**, **Minimal** or **Till 
 
 In text boxes, `{company} {address} {phone} {email} {tin} {vat} {number} {total} {party}` are filled in when printing; a label such as "TIN: {tin}" is left out when there is no value.
 
-Choose **Used for** (one type, or **All documents**), tick **Default**, and **Save**. A document prints with the default for its type, otherwise the default for all, otherwise Classic. The items table grows with its lines and everything below it moves down. Anything essential that a design has no place for (title, number, customer, dates, lines, totals, notes, bank details, fiscal QR) prints at the end.
+Choose **Used for** (one type, or **All documents**), tick **Default**, and **Save**. A document prints with the default for its type, otherwise the default for all, otherwise Classic.
+
+Leave **All companies** ticked (shown as **Every organisation** to the system owner in the platform company) so the design also prints in companies that have no default of their own. A company's own default always wins. The items table grows with its lines and everything below it moves down. Anything essential that a design has no place for (title, number, customer, dates, lines, totals, notes, bank details, fiscal QR) prints at the end.
 
 **Fiscal tax invoice.** An invoice is titled **Fiscal tax invoice** (and a credit note **Fiscal credit note**) once ZIMRA has accepted it through FiscalHub. Until then it prints as **Tax invoice** for a VAT-registered company, so an unfiscalised document never claims to be fiscal.
 
