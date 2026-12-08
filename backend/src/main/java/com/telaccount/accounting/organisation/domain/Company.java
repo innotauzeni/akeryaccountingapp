@@ -25,5 +25,10 @@ public class Company extends TenantEntity {
     private String phone;
     private String email;
     private String website;
+    private String tradingName;
+    private String bpNumber;
+    private String taxClearance;
+    private java.time.LocalDate taxClearanceExpiry;
+    private String tradeLicence;
     private boolean active = true;
 }

@@ -18,7 +18,7 @@ import java.util.*;
 @Service
 @Transactional
 public class ReconciliationService {
-    public record Line(Long id, LocalDate date, String number, String description, BigDecimal amount) {
+    public record Line(Long id, LocalDate date, String number, String description, BigDecimal amount, boolean onStatement) {
     }
 
     public record Past(Long id, LocalDate statementDate, BigDecimal statementBalance, String status, String createdBy) {
@@ -53,7 +53,8 @@ public class ReconciliationService {
                 .params(c.tenantId(), c.companyId(), accountId).query(BigDecimal.class).single();
         List<Line> open = jdbc.sql("""
                         select l.id, j.journal_date date, j.journal_number number, coalesce(l.description, j.description) description,
-                               l.base_debit - l.base_credit amount
+                               l.base_debit - l.base_credit amount,
+                               exists(select 1 from bank_statement_match m where m.journal_line_id = l.id) on_statement
                         from journal_line l join journal j on j.id = l.journal_id
                         where j.tenant_id = ? and j.company_id = ? and l.account_id = ? and l.reconciliation_id is null
                           and j.status in ('POSTED', 'REVERSED') and j.journal_date <= ?

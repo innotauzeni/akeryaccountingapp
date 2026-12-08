@@ -19,5 +19,10 @@ public class Branch extends TenantEntity {
     private String name;
     private boolean headOffice;
     private String address;
+    private String tradingName;
+    private String phone;
+    private String altPhone;
+    private String email;
+    private String altEmail;
     private boolean active = true;
 }

@@ -13,7 +13,7 @@ interface Entry { key: string; folder: string | null; items: MenuItem[] }
 
 /** A full-page form belongs to the menu entry of its list: /products/new is under /m/products. */
 function listOf(url: string): string {
-  return url.split('?')[0].replace(/^\/(products|approval-rules|customers|suppliers)\/.+$/, '/m/$1');
+  return url.split('?')[0].replace(/^\/cash\/statements$/, '/cash/reconciliation').replace(/^\/(products|approval-rules|customers|suppliers|companies|branches)\/.+$/, '/m/$1');
 }
 
 @Component({

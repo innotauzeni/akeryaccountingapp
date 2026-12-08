@@ -46,6 +46,13 @@ const SCREENS = {
     discount: true, note: 'Prices exclude tax. Nothing is posted',
     statuses: ['DRAFT', 'SENT', 'ACCEPTED', 'DECLINED'],
   },
+  proforma: {
+    title: 'Proforma invoices', subtitle: 'An invoice in advance, for payment or approval before the goods. Nothing is posted', sheet: 'Proforma invoice', one: 'proforma', icon: 'receipt',
+    url: '/api/sales/proformas', options: '/api/sales/options', permission: 'AR.PROFORMA', party: 'Customer',
+    issue: 'Mark as sent', stop: 'Declined', fulfil: null,
+    discount: true, note: 'Prices exclude tax. Nothing is posted; this is not a tax invoice',
+    statuses: ['DRAFT', 'SENT', 'ACCEPTED', 'DECLINED'],
+  },
   sales: {
     title: 'Sales orders', subtitle: 'What customers have ordered, and what is still to deliver', sheet: 'Sales order', one: 'order', icon: 'briefcase',
     url: '/api/sales/orders', options: '/api/sales/options', permission: 'AR.ORDER', party: 'Customer',
@@ -217,11 +224,11 @@ export class OrderScreen implements OnInit {
 
   private readonly router = inject(Router);
   private readonly kind = inject(ActivatedRoute).snapshot.data['screen'] as keyof typeof SCREENS;
-  readonly screen = { ...SCREENS[this.kind], expected: this.kind === 'quotation' ? 'Valid until' : 'Expected' };
+  readonly screen = { ...SCREENS[this.kind], expected: this.kind === 'quotation' || this.kind === 'proforma' ? 'Valid until' : 'Expected' };
   readonly badge = STATUS_BADGE;
   readonly statuses = this.screen.statuses;
   readonly canFulfil = !!this.screen.fulfil && this.session.can(this.screen.fulfil.permission);
-  readonly canAccept = this.kind === 'quotation' && this.session.can('AR.ORDER.CREATE');
+  readonly canAccept = (this.kind === 'quotation' || this.kind === 'proforma') && this.session.can('AR.ORDER.CREATE');
   readonly sheet = signal<SheetData | null>(null);
   readonly rows = signal<Row[]>([]);
   readonly total = signal(0);

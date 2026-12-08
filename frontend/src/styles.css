@@ -103,7 +103,8 @@ input::-ms-reveal { display: none; }
   body:has(.sheet) * { visibility: hidden; }
   body:has(.sheet) .sheet, body:has(.sheet) .sheet * { visibility: visible; }
   .sheet-backdrop { position: static !important; background: none !important; padding: 0 !important; display: block !important; backdrop-filter: none !important; overflow: visible !important; }
-  .sheet { position: absolute; inset: 0 0 auto 0; box-shadow: none !important; }
+  .sheet { position: absolute; inset: 0 0 auto 0; margin: 0 auto; box-shadow: none !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet th, .sheet td { color: inherit !important; }
 }
 
 /* Paper: black on white, full width, table headings repeated on every page. */

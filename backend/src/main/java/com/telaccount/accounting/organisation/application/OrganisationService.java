@@ -18,10 +18,12 @@ import java.util.Objects;
 public class OrganisationService {
     public record CompanyData(String code, String name, String baseCurrency, Long businessCategoryId, String taxNumber,
                               String vatNumber,
-                              String address, boolean active, String phone, String email, String website) {
+                              String address, boolean active, String phone, String email, String website, String tradingName,
+                              String bpNumber, String taxClearance, java.time.LocalDate taxClearanceExpiry, String tradeLicence) {
     }
 
-    public record BranchData(String code, String name, boolean headOffice, String address, boolean active) {
+    public record BranchData(String code, String name, boolean headOffice, String address, boolean active, String tradingName,
+                             String phone, String altPhone, String email, String altEmail) {
     }
 
     private final CompanyRepository companies;
@@ -63,9 +65,7 @@ public class OrganisationService {
     public Company updateCompany(long id, CompanyData data) {
         requireCurrentCompany(id);
         Company company = companies.findById(id).orElseThrow(ApiException::notFound);
-        CompanyData before = new CompanyData(company.getCode(), company.getName(), company.getBaseCurrency(),
-                company.getBusinessCategoryId(), company.getTaxNumber(), company.getVatNumber(), company.getAddress(),
-                company.isActive(), company.getPhone(), company.getEmail(), company.getWebsite());
+        CompanyData before = data(company);
         if (!before.baseCurrency().equals(data.baseCurrency())) {
             throw ApiException.bad("The base currency cannot be changed");
         }
@@ -79,6 +79,7 @@ public class OrganisationService {
         branch.setCompanyId(RequestContext.get().companyId());
         apply(branch, data);
         branches.save(branch);
+        keepOneHeadOffice(branch);
         logs.audit("CREATE", "Branch", branch.getId(), null, data);
         return branch;
     }
@@ -86,10 +87,29 @@ public class OrganisationService {
     public Branch updateBranch(long id, BranchData data) {
         Branch branch = branches.findById(id).orElseThrow(ApiException::notFound);
         requireCurrentCompany(branch.getCompanyId());
-        BranchData before = new BranchData(branch.getCode(), branch.getName(), branch.isHeadOffice(),
-                branch.getAddress(), branch.isActive());
-        logs.audit("UPDATE", "Branch", id, before, data);
-        return apply(branch, data);
+        logs.audit("UPDATE", "Branch", id, data(branch), data);
+        apply(branch, data);
+        keepOneHeadOffice(branch);
+        return branch;
+    }
+
+    /** Naming a new head office takes the title from the old one. */
+    private void keepOneHeadOffice(Branch head) {
+        if (head.isHeadOffice()) {
+            branches.findByCompanyIdOrderByName(head.getCompanyId()).stream()
+                    .filter(b -> !b.getId().equals(head.getId())).forEach(b -> b.setHeadOffice(false));
+        }
+    }
+
+    private static CompanyData data(Company c) {
+        return new CompanyData(c.getCode(), c.getName(), c.getBaseCurrency(), c.getBusinessCategoryId(), c.getTaxNumber(),
+                c.getVatNumber(), c.getAddress(), c.isActive(), c.getPhone(), c.getEmail(), c.getWebsite(), c.getTradingName(),
+                c.getBpNumber(), c.getTaxClearance(), c.getTaxClearanceExpiry(), c.getTradeLicence());
+    }
+
+    private static BranchData data(Branch b) {
+        return new BranchData(b.getCode(), b.getName(), b.isHeadOffice(), b.getAddress(), b.isActive(), b.getTradingName(),
+                b.getPhone(), b.getAltPhone(), b.getEmail(), b.getAltEmail());
     }
 
     private void requireCurrency(String code) {
@@ -116,6 +136,11 @@ public class OrganisationService {
         c.setPhone(d.phone());
         c.setEmail(d.email());
         c.setWebsite(d.website());
+        c.setTradingName(d.tradingName());
+        c.setBpNumber(d.bpNumber());
+        c.setTaxClearance(d.taxClearance());
+        c.setTaxClearanceExpiry(d.taxClearanceExpiry());
+        c.setTradeLicence(d.tradeLicence());
         c.setActive(d.active());
         return c;
     }
@@ -125,6 +150,11 @@ public class OrganisationService {
         b.setName(d.name());
         b.setHeadOffice(d.headOffice());
         b.setAddress(d.address());
+        b.setTradingName(d.tradingName());
+        b.setPhone(d.phone());
+        b.setAltPhone(d.altPhone());
+        b.setEmail(d.email());
+        b.setAltEmail(d.altEmail());
         b.setActive(d.active());
         return b;
     }

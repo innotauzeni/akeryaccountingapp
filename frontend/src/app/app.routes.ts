@@ -44,8 +44,8 @@ export const routes: Routes = [
       {
         path: 'reports/trial-balance',
         canActivate: [permitted],
-        data: { permission: 'RPT.TRIAL.VIEW', report: 'trial' },
-        loadComponent: () => import('./features/ledger/reports').then(m => m.Reports),
+        data: { permission: 'RPT.TRIAL.VIEW' },
+        loadComponent: () => import('./features/ledger/trial-balance').then(m => m.TrialBalance),
       },
       {
         path: 'reports/ledger',
@@ -65,7 +65,7 @@ export const routes: Routes = [
         data: { permission: kind === 'receipts' ? 'AR.RECEIPT.VIEW' : 'AP.PAYMENT.VIEW', kind },
         loadComponent: () => import('./features/trade/payments').then(m => m.Payments),
       })),
-      ...([['profit-and-loss', 'RPT.PL'], ['balance-sheet', 'RPT.BS'], ['customer-ageing', 'AR.AGEING'], ['supplier-ageing', 'AP.AGEING']] as const).map(
+      ...([['profit-and-loss', 'RPT.PL'], ['customer-ageing', 'AR.AGEING'], ['supplier-ageing', 'AP.AGEING']] as const).map(
         ([report, code]) => ({
           path: `reports/${report}`,
           canActivate: [permitted],
@@ -370,6 +370,16 @@ export const routes: Routes = [
         data: { permission: 'SET.APIKEY.VIEW' },
         loadComponent: () => import('./features/integrations/keys').then(m => m.SystemKeys),
       },
+      { path: 'companies/new', canActivate: [permitted], data: { permission: 'ORG.COMPANY.CREATE', kind: 'companies' }, loadComponent: () => import('./features/organisation/form').then(m => m.OrganisationForm) },
+      { path: 'companies/:id/edit', canActivate: [permitted], data: { permission: 'ORG.COMPANY.EDIT', kind: 'companies' }, loadComponent: () => import('./features/organisation/form').then(m => m.OrganisationForm) },
+      { path: 'companies/:id', canActivate: [permitted], data: { permission: 'ORG.COMPANY.VIEW', kind: 'companies' }, loadComponent: () => import('./features/organisation/profile').then(m => m.OrganisationProfile) },
+      { path: 'branches/new', canActivate: [permitted], data: { permission: 'ORG.BRANCH.CREATE', kind: 'branches' }, loadComponent: () => import('./features/organisation/form').then(m => m.OrganisationForm) },
+      { path: 'branches/:id/edit', canActivate: [permitted], data: { permission: 'ORG.BRANCH.EDIT', kind: 'branches' }, loadComponent: () => import('./features/organisation/form').then(m => m.OrganisationForm) },
+      { path: 'branches/:id', canActivate: [permitted], data: { permission: 'ORG.BRANCH.VIEW', kind: 'branches' }, loadComponent: () => import('./features/organisation/profile').then(m => m.OrganisationProfile) },
+      { path: 'cash/statements', canActivate: [permitted], data: { permission: 'CSH.RECON.VIEW' }, loadComponent: () => import('./features/banking/statements').then(m => m.BankStatements) },
+      { path: 'reports/balance-sheet', canActivate: [permitted], data: { permission: 'RPT.BS.VIEW' }, loadComponent: () => import('./features/ledger/balance-sheet').then(m => m.BalanceSheet) },
+      { path: 'sales/proformas', canActivate: [permitted], data: { permission: 'AR.PROFORMA.VIEW', screen: 'proforma' }, loadComponent: () => import('./features/inventory/order-screen').then(m => m.OrderScreen) },
+      { path: 'settings/templates', canActivate: [permitted], data: { permission: 'SET.TEMPLATE.VIEW' }, loadComponent: () => import('./features/settings/designer').then(m => m.Designer) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile').then(m => m.Profile) },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
     ],

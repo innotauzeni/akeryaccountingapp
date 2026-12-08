@@ -456,3 +456,79 @@ The bell lists what needs attention: approvals waiting, overdue customer invoice
 
 ### Compulsory cost centres
 **General Settings > Accounting > Require a cost centre on income and expense lines.** It applies to journals, invoices, bills and cash entries, not to entries the system raises itself.
+
+## 34. Forgotten passwords and sign-in protection
+
+**Forgot password?** on the sign-in page emails a 6-digit code (15 minutes, five tries). Choosing a new password lifts any lock and signs the account out everywhere. It works once the system owner has set a default email provider (section 18); until then an administrator sets passwords under **Users**. The system owner's account is never reset by email.
+
+**Protection**
+- Five wrong passwords lock that account for 15 minutes.
+- One computer with 30 failed sign-ins in 15 minutes is paused, whichever accounts it tried.
+- One computer can create 5 organisations an hour.
+
+Administrators can change these with `FAILED_LOGINS_PER_15_MIN` and `SIGNUPS_PER_HOUR`. An office sharing one internet address shares one allowance. **Behind a web proxy, set `SERVER_FORWARD_HEADERS_STRATEGY=native`**, or every visitor appears to be the proxy and they all share one limit.
+
+## 35. Company and branch details
+
+**Organisation → Companies**, then the eye icon, opens a company's profile: contacts, legal numbers, logo and branches. **Edit company** changes the company you are working in; for another one, press **Work in this company** first. The base currency is fixed once the company exists.
+
+| Detail | Where it shows |
+|---|---|
+| Trading as | Heading of printed documents, with the registered name underneath |
+| Phone, email, address, website | Printed heading |
+| TIN, VAT, BP number | Printed heading |
+| Logo | Sidebar and printed documents. Uploading needs permission to edit General Settings |
+| Tax clearance expiry | Marked **Expired** on the profile once past |
+
+**Branches** have their own trading name, location, two phones and two emails. When you work in a branch, its trading name, phone and email print instead of the company's. Only one branch is the head office: ticking it on another moves it.
+
+## 36. Trial balance, Excel and PDF
+
+**Reports & Analytics → Trial Balance.** Click an account to see the entries behind its balance, click a journal number to open the journal, or **Open in general ledger**. Click a group heading to fold it, or **Totals only**. The search box finds an account by code or name.
+
+Trial balance, general ledger, profit and loss, balance sheet and ageing each have **Excel** and **PDF** buttons (with the report's export permission). In Excel the totals, closing and running balances are formulas, so changing a figure carries through.
+
+**Balance sheet** shows assets beside liabilities and equity, each compared with the end of the previous year. Click an account to see its entries. Negative amounts are in brackets.
+
+## 37. Bank statements
+
+**Accounting → Bank Reconciliation → Import bank statement.**
+
+1. Choose the bank account and **Import statement**. CSV, OFX, QFX, QIF and MT940 are accepted; save an Excel statement as CSV first.
+2. Check the preview. For CSV, correct what each column means if needed. Dates are read day first unless you tick month first.
+3. Lines with exactly one possible entry (same amount, within 7 days, or quoting its number or reference) match by themselves.
+4. For the rest: **Match** to one or more entries that add up to the amount; **Record** to enter money not yet in the books (bank charges, interest); or **Ignore**. Record needs a branch selected, and remembers the account for similar lines. For customer and supplier money use Receipts and Payments, then match.
+5. Open **Reconciliation**: matched entries are already ticked. Enter the statement's closing balance and complete.
+
+Importing the same period again adds nothing.
+
+### Automatic feed from a bank or another system
+Create a system key (Settings → System keys), not read-only, and send:
+
+```
+POST /api/bank-statements
+Authorization: Bearer ak_…
+{"accountId": 12, "lines": [{"date": "2026-03-05", "description": "ZIPIT J MOYO", "reference": "FT123", "amount": 150.00}]}
+```
+
+Money in is positive, in the bank account's currency. `accountId` is the account's ledger account.
+
+## 38. Proforma invoices
+
+**Sales → Proforma Invoices** (beside quotations). A proforma asks for payment or approval before goods are supplied. It posts nothing and is not a tax invoice. **Mark as sent**, then **Accepted: make a sales order** when the customer agrees. Its number format is set under document numbering.
+
+## 39. Document designer
+
+**Settings → Document Designer.** One designer for invoices, proformas, quotations, orders, delivery and transfer notes, purchase documents, receipts, payslips, loan schedules and rent statements.
+
+1. Start from **Classic**, **Modern band**, **Minimal** or **Till receipt**.
+2. Drag blocks in the left list to reorder them; add or remove blocks. Click a block on the page to set its width, alignment, size, colours, border and table style.
+3. Choose **Used for** (one document type, or **All documents**), tick **Default**, and save.
+
+A document prints with the default for its own type; otherwise the default for all documents; otherwise Classic. If a design leaves out the title, customer, dates, lines, totals, notes or bank details, they are printed at the end so nothing is lost.
+
+**Moving designs.** **Export** saves a file that **Import a design** opens in any company.
+
+**AI designer.** Describe what you want, or **Copy from an invoice** (PDF, picture, HTML, XML or RDL from another system). The result is a starting point: check it, change it, then save. It copies the arrangement and colours, not an exact pixel copy, and does not bring across logos (upload yours on the company page). What you attach is sent to Anthropic, so use a sample with no sensitive figures if that matters. Each organisation can generate 20 designs an hour.
+
+*System owner:* set the Claude API key at the bottom of the Document Designer page. It is stored encrypted, and usage is billed to that key.

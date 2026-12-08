@@ -29,7 +29,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * Quotations, sales orders and delivery notes. Quotations and orders post nothing. A delivery takes the goods out of
+ * Quotations, proforma invoices, sales orders and delivery notes. Only deliveries post anything. A delivery takes the goods out of
  * stock and posts their cost; the invoice raised from it posts the sale.
  */
 @RestController
@@ -39,9 +39,10 @@ public class SalesController {
     private static final String ORDER_TYPE = "SALES_ORDER";
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
-    /** The two documents sharing one table, told apart by the address used. */
+    /** The documents sharing one table, told apart by the address used. */
     enum Doc {
-        quotations("QUOTE", "SALES_QUOTE", "AR.QUOTE"), orders("ORDER", ORDER_TYPE, "AR.ORDER");
+        quotations("QUOTE", "SALES_QUOTE", "AR.QUOTE"), orders("ORDER", ORDER_TYPE, "AR.ORDER"),
+        proformas("PROFORMA", "SALES_PROFORMA", "AR.PROFORMA");
 
         final String kind, type, permission;
 
@@ -112,7 +113,7 @@ public class SalesController {
 
     @GetMapping("/options")
     public Map<String, Object> options() {
-        allowAny("AR.QUOTE.VIEW", "AR.ORDER.VIEW", "AR.DELIVERY.VIEW");
+        allowAny("AR.QUOTE.VIEW", "AR.ORDER.VIEW", "AR.DELIVERY.VIEW", "AR.PROFORMA.VIEW");
         RequestContext c = RequestContext.get();
         return Map.of(
                 "baseCurrency", baseCurrency(),
@@ -129,7 +130,7 @@ public class SalesController {
                         .params(c.companyId(), c.tenantId()).query().listOfRows());
     }
 
-    @GetMapping("/{doc:quotations|orders}")
+    @GetMapping("/{doc:quotations|orders|proformas}")
     public PageResult<Row> list(@PathVariable Doc doc, @RequestParam Map<String, String> params) {
         allow(doc, "VIEW");
         RequestContext c = RequestContext.get();
@@ -148,14 +149,14 @@ public class SalesController {
         return Listing.inMemory(rows, params, r -> r.number() + " " + r.party());
     }
 
-    @GetMapping("/{doc:quotations|orders}/{id}")
+    @GetMapping("/{doc:quotations|orders|proformas}/{id}")
     public Map<String, Object> one(@PathVariable Doc doc, @PathVariable long id) {
         allow(doc, "VIEW");
         Order o = find(doc, id);
         return Map.of("order", o, "lines", lines(id), "needsApproval", open(o) && rule(doc, o).isPresent());
     }
 
-    @PostMapping("/{doc:quotations|orders}")
+    @PostMapping("/{doc:quotations|orders|proformas}")
     public Map<String, Long> create(@PathVariable Doc doc, @Valid @RequestBody Request r) {
         allow(doc, "CREATE");
         long branch = branch();
@@ -166,7 +167,7 @@ public class SalesController {
         return Map.of("id", id);
     }
 
-    @PutMapping("/{doc:quotations|orders}/{id}")
+    @PutMapping("/{doc:quotations|orders|proformas}/{id}")
     public void update(@PathVariable Doc doc, @PathVariable long id, @Valid @RequestBody Request r) {
         allow(doc, "EDIT");
         require(find(doc, id), "DRAFT", "REJECTED");
@@ -175,7 +176,7 @@ public class SalesController {
         logs.audit("UPDATE", doc.type, id, null, r);
     }
 
-    @DeleteMapping("/{doc:quotations|orders}/{id}")
+    @DeleteMapping("/{doc:quotations|orders|proformas}/{id}")
     public void delete(@PathVariable Doc doc, @PathVariable long id) {
         allow(doc, "DELETE");
         require(find(doc, id), "DRAFT", "REJECTED");
@@ -185,7 +186,7 @@ public class SalesController {
     }
 
     /** A quotation is sent to the customer; an order is confirmed and can be delivered. */
-    @PostMapping("/{doc:quotations|orders}/{id}/issue")
+    @PostMapping("/{doc:quotations|orders|proformas}/{id}/issue")
     public void issue(@PathVariable Doc doc, @PathVariable long id) {
         allow(doc, "POST");
         Order o = find(doc, id);
@@ -198,11 +199,11 @@ public class SalesController {
         logs.audit("POST", doc.type, id, null, null);
     }
 
-    @PostMapping("/{doc:quotations|orders}/{id}/cancel")
+    @PostMapping("/{doc:quotations|orders|proformas}/{id}/cancel")
     public void cancel(@PathVariable Doc doc, @PathVariable long id) {
         allow(doc, "REVERSE");
         Order o = find(doc, id);
-        if (doc == Doc.quotations) {
+        if (doc != Doc.orders) {
             require(o, "SENT");
             status(id, "DECLINED");
         } else {
@@ -214,11 +215,11 @@ public class SalesController {
     }
 
     /** The customer said yes: the quotation becomes a draft sales order. */
-    @PostMapping("/quotations/{id}/accept")
-    public Map<String, Long> accept(@PathVariable long id, @Valid @RequestBody OnDate body) {
+    @PostMapping("/{doc:quotations|proformas}/{id}/accept")
+    public Map<String, Long> accept(@PathVariable Doc doc, @PathVariable long id, @Valid @RequestBody OnDate body) {
         allow(Doc.orders, "CREATE");
         lock(id);
-        Order quote = find(Doc.quotations, id);
+        Order quote = find(doc, id);
         require(quote, "SENT");
         long branch = branch();
         long order = insert(Doc.orders, branch, quote.partyId(), body.date(), quote.currencyCode(), id);
@@ -227,7 +228,7 @@ public class SalesController {
                         l.discountPercent(), l.taxCodeId())).toList()));
         number(Doc.orders, order, branch, body.date(), "SAVE");
         status(id, "ACCEPTED");
-        logs.audit("ACCEPT", "SALES_QUOTE", id, null, Map.of("order", order));
+        logs.audit("ACCEPT", doc.type, id, null, Map.of("order", order));
         return Map.of("id", order);
     }
 

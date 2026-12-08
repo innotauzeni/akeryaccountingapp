@@ -6,10 +6,11 @@ import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
 import { Lookups, Signup } from './signup';
+import { ForgotPassword } from './forgot-password';
 
 
 @Component({
-  imports: [FormsModule, Icon, Signup],
+  imports: [FormsModule, Icon, Signup, ForgotPassword],
   template: `
     <div class="grid min-h-screen lg:grid-cols-2">
       <section class="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style="background: linear-gradient(160deg, var(--sidebar), var(--sidebar-end))">
@@ -46,6 +47,8 @@ import { Lookups, Signup } from './signup';
             <h1 class="mb-6 text-center text-2xl font-bold">Create your organisation</h1>
             @if (error()) { <div class="error mb-4" role="alert">{{ error() }}</div> }
             <app-signup [lookups]="lookups()" (created)="registered($event)" />
+          } @else if (forgot()) {
+            <app-forgot-password [email]="form.email" (done)="forgot.set(false); form.email = $event; form.password = ''" />
           } @else {
             <form class="space-y-4" (ngSubmit)="submit()">
               <div>
@@ -56,7 +59,8 @@ import { Lookups, Signup } from './signup';
               <label class="block"><span class="label">Email or username</span>
                 <input class="input !py-2.5" name="email" [(ngModel)]="form.email" required autocomplete="username" autofocus /></label>
               <div>
-                <label class="label" for="password">Password</label>
+                <div class="flex items-baseline justify-between"><label class="label" for="password">Password</label>
+                  <button type="button" class="cursor-pointer text-xs font-medium text-[var(--primary)]" (click)="forgot.set(true); error.set('')">Forgot password?</button></div>
                 <div class="relative">
                   <input id="password" class="input !py-2.5 !pr-11" name="password" [type]="reveal() ? 'text' : 'password'"
                     [(ngModel)]="form.password" required autocomplete="current-password" />
@@ -72,7 +76,7 @@ import { Lookups, Signup } from './signup';
           }
           <p class="mt-4 text-center text-slate-500">
             {{ register() ? 'Already registered?' : 'New here?' }}
-            <button type="button" class="cursor-pointer font-medium text-[var(--primary)]" (click)="register.set(!register()); error.set('')">
+            <button type="button" class="cursor-pointer font-medium text-[var(--primary)]" (click)="register.set(!register()); forgot.set(false); error.set('')">
               {{ register() ? 'Sign in' : 'Create a new organisation' }}
             </button>
           </p>
@@ -92,6 +96,7 @@ export class Login implements OnInit {
     { icon: 'list', text: 'A full audit trail of who did what, and where' },
   ];
   readonly register = signal(false);
+  readonly forgot = signal(false);
   readonly reveal = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');

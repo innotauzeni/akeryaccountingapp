@@ -42,6 +42,10 @@ app:
   webhooks:
     # Testing only: lets webhooks reach this machine over http.
     allow-private-hosts: ${WEBHOOK_ALLOW_PRIVATE:false}
+  # What one computer may do before being slowed down.
+  throttle:
+    failed-logins: ${FAILED_LOGINS_PER_15_MIN:30}
+    signups-per-hour: ${SIGNUPS_PER_HOUR:5}
   idle-minutes: ${IDLE_MINUTES:30}
   geoip:
     # Looks up the town and provider of public IP addresses. The address is sent to this service.

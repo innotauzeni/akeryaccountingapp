@@ -22,14 +22,14 @@ npm start
 
 Open http://localhost:4200, choose "Create a new organisation", and sign in.
 
-API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true` and `MAIL_API_OVERRIDE=http://localhost:8097`), `node tests/inventory-smoke.mjs`, `node tests/sales-smoke.mjs`, `node tests/costcentre-smoke.mjs`, `node tests/bank-smoke.mjs`, `node tests/loan-smoke.mjs`, `node tests/lending-smoke.mjs`, `node tests/bureau-smoke.mjs`, `node tests/rental-smoke.mjs`, `node tests/investment-smoke.mjs`, `node tests/payroll-smoke.mjs`, `node tests/integration-smoke.mjs` (backend started with `WEBHOOK_ALLOW_PRIVATE=true`), `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
+API checks (backend running): `node tests/api-smoke.mjs` and `node tests/ledger-smoke.mjs`, `node tests/approval-email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true`), `node tests/email-smoke.mjs` (backend started with `MAIL_ALLOW_PRIVATE=true` and `MAIL_API_OVERRIDE=http://localhost:8097`), `node tests/inventory-smoke.mjs`, `node tests/sales-smoke.mjs`, `node tests/costcentre-smoke.mjs`, `node tests/bank-smoke.mjs`, `node tests/loan-smoke.mjs`, `node tests/lending-smoke.mjs`, `node tests/bureau-smoke.mjs`, `node tests/rental-smoke.mjs`, `node tests/investment-smoke.mjs`, `node tests/payroll-smoke.mjs`, `node tests/template-smoke.mjs` (start the backend with `APP_AI_BASEURL=http://localhost:8098`), `node tests/statement-smoke.mjs`, `node tests/security-smoke.mjs`, `node tests/integration-smoke.mjs` (backend started with `WEBHOOK_ALLOW_PRIVATE=true`), `node tests/trade-smoke.mjs` (and `node tests/modules-smoke.mjs`, which needs the backend started with `FISCAL_BASE_URL=http://localhost:8099`)
 
 ## Before production
 
 - Set `JWT_SECRET` (32+ characters), `DB_URL`, `DB_USER`, `DB_PASSWORD`.
 - Set `APP_SECRET_KEY` (24+ characters) to encrypt FiscalHub tokens. Changing it later makes saved tokens unreadable.
 - Serve over HTTPS.
-- Set up a default email provider so sign-up asks for an email code, and add rate limiting to the public sign-up and sign-in endpoints.
+- Set up a default email provider (sign-up codes and password reset), and behind a proxy set `SERVER_FORWARD_HEADERS_STRATEGY=native` so sign-in limits see real addresses.
 - Never set `MAIL_API_OVERRIDE` in production: it is for tests and redirects every provider call.
 - If behind a reverse proxy, configure forwarded headers so logs show the real client IP.
 

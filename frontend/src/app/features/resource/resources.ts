@@ -59,26 +59,15 @@ const PRODUCT = '/api/product-options';
 export const RESOURCES: Resource[] = [
   {
     key: 'companies', code: 'ORG.COMPANY', title: 'Companies', subtitle: 'Legal entities with their own books', url: '/api/companies',
-    create: true, edit: true, search: 'Search code, name, VAT number', optionsUrl: LOOKUPS,
+    create: true, edit: true, formRoute: '/companies', formSuffix: '/edit', viewRoute: '/companies', search: 'Search code, name, VAT number', optionsUrl: LOOKUPS,
     columns: [sorted('code', 'Code'), sorted('name', 'Name'), sorted('baseCurrency', 'Currency'), col('vatNumber', 'VAT number'), col('taxNumber', 'TIN', { hidden: true }), col('address', 'Address', { hidden: true }), activeColumn],
     filters: [choice('baseCurrency', 'Currency', 'currencies'), choice('businessCategoryId', 'Business type', 'categories'), activeFilter],
-    fields: [
-      { key: 'code', label: 'Code', required: true }, { key: 'name', label: 'Name', required: true },
-      { key: 'baseCurrency', label: 'Base currency', type: 'select', options: 'currencies', required: true },
-      { key: 'businessCategoryId', label: 'Business type', type: 'select', options: 'categories' },
-      { key: 'taxNumber', label: 'TIN' }, { key: 'vatNumber', label: 'VAT number' }, { key: 'address', label: 'Address (printed on documents)' },
-      { key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' }, { key: 'website', label: 'Website' }, active,
-    ],
   },
   {
     key: 'branches', code: 'ORG.BRANCH', title: 'Branches', subtitle: 'Branches of the selected company', url: '/api/branches',
-    create: true, edit: true, search: 'Search code, name, address',
+    create: true, edit: true, formRoute: '/branches', formSuffix: '/edit', viewRoute: '/branches', search: 'Search code, name, address',
     columns: [sorted('code', 'Code'), sorted('name', 'Name'), col('address', 'Address'), col('headOffice', 'Head office', { type: 'checkbox' }), activeColumn],
     filters: [choice('headOffice', 'Head office', ['true', 'false']), activeFilter],
-    fields: [
-      { key: 'code', label: 'Code', required: true }, { key: 'name', label: 'Name', required: true },
-      { key: 'address', label: 'Address' }, { key: 'headOffice', label: 'Head office', type: 'checkbox', default: false }, active,
-    ],
   },
   {
     key: 'users', code: 'SEC.USER', title: 'Users', subtitle: 'People in this organisation', url: '/api/users',

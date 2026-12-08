@@ -48,11 +48,11 @@ class AuthController {
     record PasswordChange(@NotBlank String currentPassword, @NotBlank String newPassword) {
     }
 
-    record BranchOption(Long id, String name, boolean headOffice, String address) {
+    record BranchOption(Long id, String name, boolean headOffice, String address, String tradingName, String phone, String email) {
     }
 
     record CompanyOption(Long id, String name, String baseCurrency, boolean allBranches, List<BranchOption> branches, String address,
-                         String phone, String email, String website, String taxNumber, String vatNumber) {
+                         String phone, String email, String website, String taxNumber, String vatNumber, String tradingName, String bpNumber) {
     }
 
     record Me(String fullName, String email, String username, String theme,
@@ -93,9 +93,14 @@ class AuthController {
     @org.springframework.beans.factory.annotation.Autowired
     private com.telaccount.accounting.mail.SignupVerificationController verification;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.telaccount.accounting.platform.security.Throttle throttle;
+
     @PostMapping("/public/signup")
     void signup(@Valid @RequestBody SignupRequest r) {
+        throttle.checkSignup();
         verification.consume(r.email(), r.verificationToken());
+        throttle.signedUp();
         signups.signup(new SignupService.Signup(r.organisationName(), r.companyName(), r.baseCurrency(),
                 r.businessCategoryId(), r.fullName(), null, r.email(), r.password(), false));
     }
@@ -103,7 +108,13 @@ class AuthController {
     @PostMapping("/public/login")
     AuthService.Tokens login(@Valid @RequestBody Login body,
                              @RequestHeader(value = "X-Forwarded-For", required = false) String forwardedFor) {
-        return auth.login(body.identifier(), body.password(), forwardedFor);
+        throttle.checkSignIn();
+        try {
+            return auth.login(body.identifier(), body.password(), forwardedFor);
+        } catch (ApiException e) {
+            throttle.failedSignIn();
+            throw e;
+        }
     }
 
     @PostMapping("/public/refresh")
@@ -164,8 +175,10 @@ class AuthController {
                     return new CompanyOption(company.getId(), company.getName(), company.getBaseCurrency(), all,
                             branches.findByCompanyIdOrderByName(company.getId()).stream().filter(Branch::isActive)
                                     .filter(b -> all || own.stream().anyMatch(g -> b.getId().equals(g.getBranchId())))
-                                    .map(b -> new BranchOption(b.getId(), b.getName(), b.isHeadOffice(), b.getAddress())).toList(), company.getAddress(),
-                            company.getPhone(), company.getEmail(), company.getWebsite(), company.getTaxNumber(), company.getVatNumber());
+                                    .map(b -> new BranchOption(b.getId(), b.getName(), b.isHeadOffice(), b.getAddress(),
+                                            b.getTradingName(), b.getPhone(), b.getEmail())).toList(), company.getAddress(),
+                            company.getPhone(), company.getEmail(), company.getWebsite(), company.getTaxNumber(), company.getVatNumber(),
+                            company.getTradingName(), company.getBpNumber());
                 }).toList();
         String tenantName = tenants.findById(c.tenantId()).map(Tenant::getName).orElse("");
         Map<String, String> effective = settings.effective(c.companyId(), c.branchId());

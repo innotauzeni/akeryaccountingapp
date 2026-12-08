@@ -2,22 +2,24 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
 import { Toast } from '../../shared/toast';
 import { today } from '../ledger/journals';
 
-interface Line { id: number; date: string; number: string; description: string; amount: number }
+interface Line { id: number; date: string; number: string; description: string; amount: number; onStatement: boolean }
 interface Sheet { reconciledBalance: number; open: Line[]; history: { id: number; statementDate: string; statementBalance: number; status: string; createdBy: string }[] }
 
 @Component({
-  imports: [FormsModule, DatePipe, DecimalPipe],
+  imports: [FormsModule, DatePipe, DecimalPipe, RouterLink],
   template: `
     <div class="page-head">
       <div class="mr-auto">
         <h1 class="text-2xl font-bold">Bank reconciliation</h1>
         <p class="text-slate-500">Tick the entries that appear on the bank statement until the difference is zero.</p>
       </div>
+      <a class="btn" routerLink="/cash/statements" [queryParams]="{ account: accountId }">Import bank statement</a>
     </div>
     <div class="card mb-4 grid gap-3 md:grid-cols-3">
       <label><span class="label">Bank or cash account</span>
@@ -45,7 +47,7 @@ interface Sheet { reconciledBalance: number; open: Line[]; history: { id: number
             @for (l of s.open; track l.id) {
               <tr class="border-t border-slate-100 dark:border-slate-800" [class.bg-emerald-50]="ticked().has(l.id)" [class.dark:bg-emerald-950]="ticked().has(l.id)">
                 <td class="px-4 py-2"><input type="checkbox" [attr.aria-label]="'Tick ' + l.number" [checked]="ticked().has(l.id)" (change)="tick(l.id)" /></td>
-                <td class="px-4 py-2 whitespace-nowrap">{{ l.date | date: 'dd MMM yyyy' }}</td><td class="px-4 py-2 whitespace-nowrap">{{ l.number }}</td><td class="px-4 py-2">{{ l.description }}</td>
+                <td class="px-4 py-2 whitespace-nowrap">{{ l.date | date: 'dd MMM yyyy' }}</td><td class="px-4 py-2 whitespace-nowrap">{{ l.number }}</td><td class="px-4 py-2">{{ l.description }} @if (l.onStatement) { <span class="badge badge-green">On statement</span> }</td>
                 <td class="px-4 py-2 text-right tabular-nums">{{ l.amount > 0 ? (l.amount | number: '1.2-2') : '' }}</td>
                 <td class="px-4 py-2 text-right tabular-nums">{{ l.amount < 0 ? (-l.amount | number: '1.2-2') : '' }}</td>
               </tr>
@@ -78,11 +80,12 @@ export class Reconciliation implements OnInit {
   readonly accounts = signal<{ id: number; name: string }[]>([]);
   readonly sheet = signal<Sheet | null>(null);
   readonly ticked = signal(new Set<number>());
-  accountId: number | null = null;
+  accountId: number | null = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('account')) || null;
   date = today();
   balance: number | null = null;
 
   ngOnInit(): void {
+    this.load();
     this.run(async () => this.accounts.set((await firstValueFrom(this.http.get<{ moneyAccounts: { id: number; name: string }[] }>('/api/trade-options'))).moneyAccounts));
   }
 
@@ -90,7 +93,11 @@ export class Reconciliation implements OnInit {
     this.ticked.set(new Set());
     this.sheet.set(null);
     if (!this.accountId || !this.date) return;
-    await this.run(async () => this.sheet.set(await firstValueFrom(this.http.get<Sheet>('/api/reconciliations', { params: { accountId: this.accountId!, to: this.date } }))));
+    await this.run(async () => {
+      const sheet = await firstValueFrom(this.http.get<Sheet>('/api/reconciliations', { params: { accountId: this.accountId!, to: this.date } }));
+      this.ticked.set(new Set(sheet.open.filter(l => l.onStatement).map(l => l.id)));
+      this.sheet.set(sheet);
+    });
   }
 
   cleared(): number {
