@@ -1,0 +1,29 @@
+Setup	SET-01	Sign in with your own account	Enter your email and password	You reach the dashboard of your own company
+Setup	SET-02	Check company details	Organisation > Companies > open the company	Name, address, TIN and VAT number are correct
+Setup	SET-03	Create a user for a cashier	Users & Security > Users, then give a role and branch	The cashier sees only the screens their role allows
+Setup	SET-04	Reset a forgotten password	Use "Forgot password?" on the sign-in page	A code arrives by email and the new password works
+Products & stock	STK-01	Add a product	Product > Products > Add, with price, barcode and HS code	It appears in the list and at the till
+Products & stock	STK-02	Import products from Excel	Product > Products > Import from Excel	All rows are added; prices and opening quantities match the sheet
+Products & stock	STK-03	Check stock on hand	Product > Stock on Hand	Quantities match the shelf count
+Products & stock	STK-04	Record damaged goods	Product > Stock Adjustments with a negative quantity and a reason	Stock goes down and the loss shows in expenses
+Buying	BUY-01	Receive goods from a supplier	Procurement > Purchase Receipts > New receipt	Stock goes up by the quantity received
+Buying	BUY-02	Record the supplier's invoice	Raise the invoice from the receipt and post it	The supplier shows as owed the amount
+Buying	BUY-03	Pay a supplier	Procurement > Payments	The amount owed falls and the bank or cash balance falls
+Point of sale	POS-01	Open the till with a float	Sales > Point of Sale	The till opens with the float entered
+Point of sale	POS-02	Sell for cash	Scan or pick 3 items, enter cash received, Complete sale	Change is correct, the slip prints and stock goes down
+Point of sale	POS-03	Sell by EcoCash or swipe	Enter the amount against the method	The sale is recorded against that method
+Point of sale	POS-04	Cash up	Sales & cash-up, enter the money counted	Any shortage or excess is shown and the till closes
+Point of sale	POS-05	Fiscal receipt	Make a sale at a fiscalising till	The slip shows the ZIMRA QR code and it verifies
+Sales on credit	SAL-01	Invoice a customer	Sales > Invoices, add lines and post	The invoice prints in your design and the customer owes it
+Sales on credit	SAL-02	Receive payment	Sales > Receipts, allocate to the invoice	The invoice shows as paid
+Money & expenses	EXP-01	Record an expense	Accounting > Spend Money (for example ZESA or rent)	It shows in Profit and Loss under the right account
+Money & expenses	EXP-02	Move cash to the bank	Accounting > Bank Transfers	Cash goes down and bank goes up
+Money & expenses	EXP-03	Reconcile the bank	Import the bank statement, match, then reconcile	The difference is zero
+Reports	RPT-01	Profit and loss	Reports & Analytics > Profit and Loss for the month	Sales, cost and expenses agree with your records
+Reports	RPT-02	Trial balance	Reports & Analytics > Trial Balance	It says Balanced and each account can be opened
+Reports	RPT-03	Balance sheet	Reports & Analytics > Balance Sheet	Assets equal liabilities and equity
+Reports	RPT-04	Growth by year	Reports & Analytics > Profit by Year	Each year's income and profit are shown side by side
+Reports	RPT-05	Export to Excel and PDF	Use the buttons on a report	The files open and the totals agree with the screen
+Payroll	PAY-01	Run a month's pay	Payroll > Pay Runs	Payslips show correct PAYE and NSSA and the cost is posted
+Customer follow-up	CRM-01	Record a lead and follow up	CRM > Leads	The follow-up appears with its date
+Backup	OPS-01	Restore a backup	Your supplier restores last night's backup to a test copy	The figures match the live system

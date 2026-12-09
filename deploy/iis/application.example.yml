@@ -1,0 +1,25 @@
+# Copy to C:\akery\config\application.yml and fill in. This file holds secrets: never commit the real one.
+server:
+  address: 127.0.0.1                 # only IIS may reach the application
+  port: 8095
+  forward-headers-strategy: native   # so sign-in limits see the visitor's address, not IIS's
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/telaccount?createDatabaseIfNotExist=true
+    username: akery
+    password: CHANGE-ME
+
+app:
+  jwt-secret: CHANGE-ME-32-OR-MORE-RANDOM-CHARACTERS
+  secret-key: CHANGE-ME-24-OR-MORE-RANDOM-CHARACTERS   # never change once gateway tokens are saved; keep a copy elsewhere
+  system-owner:                      # your own login, created at the first start. Never give it to a client.
+    email: CHANGE-ME
+    username: CHANGE-ME
+    full-name: System Owner
+    password: CHANGE-ME
+  backup:
+    dir: C:\akery\backups
+    mysqldump: C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqldump.exe   # or the Laragon path
+    cron: "0 30 23 * * *"            # every night at 23:30
+    keep-days: 30

@@ -35,6 +35,9 @@ export interface Resource {
   formSuffix?: string;
   viewRoute?: string; // the eye button opens this page instead of the details pop-up
   importCustomers?: boolean;
+  importProducts?: boolean;
+  resolve?: boolean; // a "mark resolved" button on rows whose status is not RESOLVED; needs `${code}.EDIT`
+  bulk?: { label: string; url: string; ask: string; permission: string }[]; // buttons that act on many rows at once
   formRoute?: string; // Add and Edit open a full page instead of the pop-up
   rowTest?: boolean; // a "test connection" button; needs `${code}.EDIT`
   defaultSort?: string;
@@ -101,7 +104,11 @@ export const RESOURCES: Resource[] = [
   },
   {
     key: 'errors', detailUrl: '/api/errors', code: 'LOG.ERROR', title: 'System errors', subtitle: 'Problems in every organisation. Only the system owner sees this', url: '/api/errors',
-    edit: true, search: 'Search message, page, reference', dateRange: true,
+    edit: true, resolve: true, remove: 'Delete this error', search: 'Search message, page, reference', dateRange: true,
+    bulk: [
+      { label: 'Mark all resolved', url: '/api/errors/resolve-all', ask: 'Mark every open error as resolved?', permission: 'EDIT' },
+      { label: 'Delete resolved', url: '/api/errors/clear-resolved', ask: 'Permanently delete every resolved error? Open ones are kept.', permission: 'DELETE' },
+    ],
     columns: [col('createdAt', 'When', { type: 'date' }), col('organisation', 'Organisation'), col('severity', 'Severity'), col('source', 'Source'), col('status', 'Status', { type: 'status' }), col('message', 'Message'), col('endpoint', 'Where'), col('userEmail', 'User'), col('correlationId', 'Reference')],
     filters: [choice('status', 'Status', ['NEW', 'INVESTIGATING', 'RESOLVED']), choice('source', 'Source', ['SERVER', 'BROWSER'])],
     fields: [
@@ -242,7 +249,7 @@ export const RESOURCES: Resource[] = [
     ],
   },
   {
-    key: 'products', formRoute: '/products', code: 'PRD.PRODUCT', title: 'Products', subtitle: 'Goods and services you buy and sell. Leave the code empty to number automatically', url: '/api/products',
+    key: 'products', formRoute: '/products', importProducts: true, code: 'PRD.PRODUCT', title: 'Products', subtitle: 'Goods and services you buy and sell. Leave the code empty to number automatically', url: '/api/products',
     create: true, edit: true, search: 'Search code, name, barcode, HS code', optionsUrl: PRODUCT, defaultSort: 'name,asc',
     columns: [sorted('code', 'Code'), sorted('name', 'Name'), col('productType', 'Type'), col('hsCode', 'HS code'), sorted('salesPrice', 'Sales price'), col('purchasePrice', 'Purchase price'), col('barcode', 'Barcode', { hidden: true }), activeColumn],
     filters: [choice('categoryId', 'Category', 'categories'), choice('productType', 'Type', ['GOODS', 'SERVICE']), activeFilter],

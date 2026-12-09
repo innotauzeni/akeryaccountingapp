@@ -239,4 +239,5 @@ This is a large product. Phases 1 and 2 are the base everything else depends on,
 - **Added:** investments; debit and credit trial balance, full general ledger, company letterhead and printable invoices.
 - **Added:** payroll (PAYE tables from ZIMRA 2025; NSSA and ZIMDEF figures to be confirmed).
 - **Added:** budgets and budget vs actual. Added since: point of sale, warehouses, CRM, projects, manufacturing.
-- Hardening. Done: sign-in and sign-up limits, password reset. To do: security review, backups, deployment.
+- Added: product import from Excel, user acceptance testing, profit by year, in-system database backups, clearing system errors, IIS deployment files.
+- Hardening. Done: sign-in and sign-up limits, password reset, backup and deployment scripts (docs/HOSTING.md). To do: security review, first real server deployment.

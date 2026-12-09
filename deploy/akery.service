@@ -1,0 +1,19 @@
+[Unit]
+Description=Akery Accounting
+After=network.target mysql.service
+Requires=mysql.service
+
+[Service]
+User=akery
+WorkingDirectory=/opt/akery
+EnvironmentFile=/etc/akery/akery.env
+ExecStart=/usr/bin/java -Xmx1g -jar /opt/akery/accounting.jar
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

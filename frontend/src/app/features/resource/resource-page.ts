@@ -10,6 +10,7 @@ import { message, Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
 import { Toast } from '../../shared/toast';
 import { CustomerImport } from '../party/customer-import';
+import { ProductImport } from '../product/product-import';
 import { Details, DetailsPopup } from '../../shared/details';
 import { Field, Resource } from './resources';
 
@@ -17,7 +18,7 @@ type Row = Record<string, any>;
 type Choice = { id: any; name: string };
 
 @Component({
-  imports: [FormsModule, DatePipe, HasPermission, Icon, DetailsPopup, CustomerImport],
+  imports: [FormsModule, DatePipe, HasPermission, Icon, DetailsPopup, CustomerImport, ProductImport],
   host: { '(document:keydown.escape)': 'editing.set(null); passwordFor.set(null)' },
   template: `
     <div class="page-head">
@@ -27,6 +28,10 @@ type Choice = { id: any; name: string };
       </div>
       <button *hasPermission="resource.code + '.EXPORT'" class="btn-light" (click)="exportCsv()"><app-icon name="download" /> Export</button>
       @if (resource.importCustomers) { <app-customer-import (done)="load(0)" /> }
+      @for (b of resource.bulk ?? []; track b.url) {
+        <button *hasPermission="resource.code + '.' + b.permission" class="btn-light" (click)="bulk(b)">{{ b.label }}</button>
+      }
+      @if (resource.importProducts) { <app-product-import (done)="load(0)" /> }
       @if (resource.action; as extra) {
         <button *hasPermission="resource.code + '.CREATE'" class="btn-light" (click)="toolbar(extra.url)">{{ extra.label }}</button>
       }
@@ -98,6 +103,9 @@ type Choice = { id: any; name: string };
                   <button class="btn-icon" title="View details" aria-label="View details" (click)="view(row)"><app-icon name="eye" /></button>
                   @if (resource.edit) {
                     <button *hasPermission="resource.code + '.EDIT'" class="btn-icon" title="Edit" aria-label="Edit" (click)="edit(row)"><app-icon name="pencil" /></button>
+                  }
+                  @if (resource.resolve && row['status'] !== 'RESOLVED') {
+                    <button *hasPermission="resource.code + '.EDIT'" class="btn-icon !text-emerald-600" title="Mark resolved" aria-label="Mark resolved" (click)="resolve(row)"><app-icon name="check" /></button>
                   }
                   @if (resource.resetPassword) {
                     <button *hasPermission="resource.code + '.RESET_PASSWORD'" class="btn-icon" title="Reset password" aria-label="Reset password" (click)="openReset(row)"><app-icon name="key" /></button>
@@ -358,6 +366,23 @@ export class ResourcePage implements OnInit {
       this.toast.success('Done');
       await this.session.load();
       await this.load(this.page());
+    });
+  }
+
+  async resolve(row: Row): Promise<void> {
+    await this.run(async () => {
+      await firstValueFrom(this.http.post(`${this.resource.url}/${row['id']}/resolve`, {}));
+      this.toast.success('Marked as resolved');
+      await this.load(this.page());
+    });
+  }
+
+  async bulk(action: { label: string; url: string; ask: string }): Promise<void> {
+    if (!confirm(action.ask)) return;
+    await this.run(async () => {
+      const r = await firstValueFrom(this.http.post<Record<string, number>>(action.url, {}));
+      this.toast.success(`${Object.values(r)[0] ?? 0} errors updated`);
+      await this.load(0);
     });
   }
 

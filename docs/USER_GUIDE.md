@@ -623,3 +623,75 @@ Labour and overheads added are credited to **Labour and overheads put into produ
 - **Reports & Analytics → Cash Flow:** money in and out by operating, investing and financing activities. Cash means the bank register, the tills and accounts 1100–1199.
 - **Accounting → Recurring Journals:** pick a posted journal, how often and from when. **Make the ones due** creates them (and posts them if ticked and no approval is needed), including any missed. They are not made by themselves.
 - **Accounting → Year End:** closes a finished year once nothing in it is unposted. Its periods are locked and its profit carries into equity on later reports; no closing journal is posted. The latest closed year can be reopened.
+
+## 49. Importing products from Excel
+
+Product > Products > **Import template** downloads a spreadsheet with the headings. Fill it in (replace the example row), then **Import from Excel** (.xlsx or .csv). Only Name and Selling price are required; headings such as "Product", "Qty" or "Cost" are also understood.
+
+- You see what was read, choose the tax for new products and the date of the stock count, then Import.
+- A product whose code or barcode already exists is **updated**; its stock is not changed. Only new products receive their quantity as opening stock, so loading a sheet twice does not double the stock.
+- If any row is wrong, nothing is imported and the rows are named.
+- Quantities need a branch selected at the top right. Up to 3,000 rows at a time.
+- Format barcode columns as text in Excel, otherwise long numbers may be changed by Excel itself.
+
+## 50. User acceptance testing
+
+Settings > User Acceptance Testing.
+
+1. **New session**: name, version, who prepared it, and the areas the client will use.
+2. Work through each test with the client and mark Pass, Fail or Not applicable. A failure needs a comment. You can add your own tests.
+3. **PDF report**: cover with both logos, summary, results by area, open problems and signature lines.
+4. **Sign off** once every test has a result. The session is then locked; failures stay listed as open problems. Print the PDF and have both people sign.
+
+## 51. Profit by year
+
+Reports & Analytics > Profit by Year shows income, expenses and profit for each fiscal year side by side (up to six), with the change in income. A year still running is marked "so far" and not compared. Export to Excel (with formulas) or PDF. Years before you started using the system appear only if you create their fiscal years and enter their totals as journals.
+
+## 52. Hosting and backups
+
+See [HOSTING.md](HOSTING.md).
+
+## 53. Database backups (system owner only)
+
+Platform Control > **Database Backups**. A backup is one compressed file holding every organisation's records.
+
+- **Back up now** takes one at once. The list shows when, size, whether it was automatic or by hand, and whether it worked (a failure shows its reason in red).
+- **Automatic** backups run every night at 23:30 and are kept for 30 days; older ones are deleted. Change this in `application.yml` under `app.backup` (`cron`, `keep-days`, `dir`; `enabled: false` switches it off).
+- The server needs MySQL's `mysqldump` program. If the page says it was not found, set `app.backup.mysqldump` to its full path.
+- **Download** saves a copy to your computer. Do this regularly: a backup on the server's own disk is lost with the disk. Backups contain every client's data, so store them safely and never put them in git or email them.
+- **Restore** is deliberately not a button. Restore into a new, empty database as described in [HOSTING.md](HOSTING.md), check it, and only then point the application at it.
+- Every backup, download and delete is recorded in the audit log.
+
+## 54. Clearing system errors (system owner only)
+
+Platform Control > **System Errors**.
+
+- The green tick on a row marks that error **resolved**. **Mark all resolved** does it for every open error.
+- The red bin deletes one error. **Delete resolved** removes every resolved error and keeps the open ones, so nothing unread is lost.
+- Audit logs cannot be deleted; they are the record of who changed what.
+
+## 55. Running on IIS
+
+See [HOSTING.md](HOSTING.md), "Windows Server with IIS".
+
+## 56. VAT return
+
+Reports & Analytics > **VAT Return**. Choose the period (it opens on last month).
+
+- **Output VAT** is VAT charged on sales: invoices and customer debit notes, less credit notes, plus Receive Money lines with a tax code.
+- **Input VAT** is VAT paid on purchases: supplier bills, less supplier debit notes, plus Spend Money lines with a tax code.
+- Each tax code (for example Standard 15%, Zero rated) has its own row with the value excluding VAT, so zero-rated sales are visible.
+- **VAT to pay / to claim back** is output less input.
+- **Check against the ledger** compares the return with what the VAT accounts actually moved by. A difference usually means a journal was posted straight to a VAT account, or a document is dated outside the period.
+- **Documents in the return** lists every invoice, note, bill and cash entry with the customer's VAT number, for your schedules.
+- Excel (with live formulas) and PDF buttons export the same figures.
+
+Limits: documents without a tax code are not included. Cash-book entries made before 9 December 2026 have no tax detail stored, so they are missing from the return (invoices and bills are not affected). Sales are counted by document date; confirm with your accountant that this matches the tax-point rules for your VAT category.
+
+## 57. Changes in equity
+
+Reports & Analytics > **Changes in Equity**. Equity at the start of the period, what changed it (share capital added, drawings and dividends posted to equity accounts, and the profit or loss), and equity at the end, which equals equity on the Balance Sheet for the same date. Export to Excel or PDF.
+
+## 58. Alerts for failed backups
+
+A backup that fails, by hand or at night, appears in Platform Control > **System Errors** as well as in the Database Backups list, so the system owner sees it where they already look.

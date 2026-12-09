@@ -81,6 +81,38 @@ class ReportController {
         return new TrialBalance(from, to, rows);
     }
 
+    record EquityLine(String code, String name, BigDecimal amount) {
+    }
+
+    /** Equity at the start, what moved it during the period, the profit, and equity at the end. Shown as credit balances. */
+    @GetMapping("/equity")
+    @PreAuthorize("hasAuthority('RPT.EQUITY.VIEW')")
+    Map<String, Object> equity(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        TrialBalance tb = trialBalance(from, to);
+        List<EquityLine> opening = new ArrayList<>(), movements = new ArrayList<>();
+        BigDecimal earlier = BigDecimal.ZERO, profit = BigDecimal.ZERO;
+        for (TrialRow r : tb.rows()) {
+            if (r.accountType().equals("EQUITY")) {
+                if (r.opening().signum() != 0) {
+                    opening.add(new EquityLine(r.code(), r.name(), r.opening().negate()));
+                }
+                BigDecimal moved = r.credit().subtract(r.debit());
+                if (moved.signum() != 0) {
+                    movements.add(new EquityLine(r.code(), r.name(), moved));
+                }
+            } else if (r.accountType().equals("INCOME") || r.accountType().equals("EXPENSE")) {
+                earlier = earlier.subtract(r.opening());
+                profit = profit.add(r.credit()).subtract(r.debit());
+            }
+        }
+        if (earlier.signum() != 0) {
+            opening.add(new EquityLine("", "Profit of earlier periods not yet closed to retained earnings", earlier));
+        }
+        BigDecimal start = opening.stream().map(EquityLine::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal end = start.add(movements.stream().map(EquityLine::amount).reduce(BigDecimal.ZERO, BigDecimal::add)).add(profit);
+        return Map.of("from", from, "to", to, "opening", opening, "movements", movements, "profit", profit, "openingTotal", start, "closingTotal", end);
+    }
+
     record Ageing(String party, BigDecimal current, BigDecimal days30, BigDecimal days60, BigDecimal days90,
                   BigDecimal older, BigDecimal total) {
     }

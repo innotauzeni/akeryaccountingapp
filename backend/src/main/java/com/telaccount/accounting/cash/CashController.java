@@ -148,6 +148,8 @@ class CashController {
         String text = d.getDocumentNumber() + " " + (r.payee() == null || r.payee().isBlank() ? r.description() : r.payee());
 
         List<SystemLine> lines = new ArrayList<>();
+        // Net and tax per line, kept so the VAT return can list the cash book too
+        List<Object[]> taxed = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO, baseTotal = BigDecimal.ZERO;
         boolean spending = kind.equals("SPEND");
         if (kind.equals("TRANSFER")) {
@@ -190,6 +192,9 @@ class CashController {
                 lines.add(new SystemLine(entry.accountId(), entry.description(), entry.debit(), entry.credit(), entry.baseDebit(),
                         entry.baseCredit(), in.costCentreId()));
                 baseTotal = baseTotal.add(netBase);
+                if (code != null) {
+                    taxed.add(new Object[]{code.getId(), net, tax, netBase, tax.multiply(rate).setScale(baseScale, RoundingMode.HALF_UP)});
+                }
                 if (tax.signum() > 0) {
                     Long own = spending ? code.getInputAccountId() : code.getOutputAccountId();
                     BigDecimal taxBase = tax.multiply(rate).setScale(baseScale, RoundingMode.HALF_UP);
@@ -204,6 +209,10 @@ class CashController {
         d.setJournalId(journals.postSystem("CASH", c.branchId(), r.documentDate(), r.currencyCode(), rate, text,
                 r.reference(), lines).getId());
         documents.save(d);
+        for (Object[] t : taxed) {
+            jdbc.sql("insert into cash_tax_line (document_id, tax_code_id, net, tax, base_net, base_tax) values (?, ?, ?, ?, ?, ?)")
+                    .params(Arrays.asList(d.getId(), t[0], t[1], t[2], t[3], t[4])).update();
+        }
         logs.audit("CREATE", kind, d.getId(), null, Map.of("number", d.getDocumentNumber(), "total", total, "currency", r.currencyCode()));
         return Map.of("id", d.getId(), "number", d.getDocumentNumber());
     }

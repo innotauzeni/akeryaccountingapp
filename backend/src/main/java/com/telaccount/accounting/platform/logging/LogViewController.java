@@ -92,6 +92,40 @@ class LogViewController {
         }
     }
 
+    /** Marks one error resolved without touching its notes. */
+    @PostMapping("/errors/{id}/resolve")
+    @PreAuthorize("hasAuthority('LOG.ERROR.EDIT')")
+    void resolveError(@PathVariable long id) {
+        requireOwner();
+        if (jdbc.sql("update system_error_log set status = 'RESOLVED' where id = ?").param(id).update() == 0) {
+            throw ApiException.notFound();
+        }
+    }
+
+    @PostMapping("/errors/resolve-all")
+    @PreAuthorize("hasAuthority('LOG.ERROR.EDIT')")
+    Map<String, Integer> resolveAll() {
+        requireOwner();
+        return Map.of("changed", jdbc.sql("update system_error_log set status = 'RESOLVED' where status <> 'RESOLVED'").update());
+    }
+
+    @DeleteMapping("/errors/{id}")
+    @PreAuthorize("hasAuthority('LOG.ERROR.DELETE')")
+    void deleteError(@PathVariable long id) {
+        requireOwner();
+        if (jdbc.sql("delete from system_error_log where id = ?").param(id).update() == 0) {
+            throw ApiException.notFound();
+        }
+    }
+
+    /** Clears the errors already resolved. Open ones stay, so nothing unread is lost. */
+    @PostMapping("/errors/clear-resolved")
+    @PreAuthorize("hasAuthority('LOG.ERROR.DELETE')")
+    Map<String, Integer> clearResolved() {
+        requireOwner();
+        return Map.of("deleted", jdbc.sql("delete from system_error_log where status = 'RESOLVED'").update());
+    }
+
     // ---- audit
 
     @GetMapping("/platform/audit")

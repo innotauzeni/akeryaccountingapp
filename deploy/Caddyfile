@@ -1,0 +1,18 @@
+# Replace the address with your own. Caddy obtains and renews the HTTPS certificate itself.
+accounts.example.co.zw {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8095
+	}
+	handle {
+		root * /opt/akery/web
+		try_files {path} /index.html
+		file_server
+	}
+}

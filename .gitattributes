@@ -1,0 +1,5 @@
+
+# Shell scripts run on Linux
+*.sh text eol=lf
+deploy/akery.service text eol=lf
+deploy/Caddyfile text eol=lf
