@@ -695,3 +695,81 @@ Reports & Analytics > **Changes in Equity**. Equity at the start of the period, 
 ## 58. Alerts for failed backups
 
 A backup that fails, by hand or at night, appears in Platform Control > **System Errors** as well as in the Database Backups list, so the system owner sees it where they already look.
+
+## 59. Production costing
+
+**Work centre rate.** Manufacturing > Schedule: give each machine or line a **cost per hour** (labour and overheads) when you add it, or click the rate beside its name to change it. A change applies to orders completed from then on.
+
+**Waste allowance.** In a bill of materials, the **% waste** box beside a material adds that percentage on top of the recipe quantity. With 10% on flour, a recipe that lists 5 kg uses 5.5 kg. Stock is issued, and cost taken, at the larger figure.
+
+**Completing an order.** Click **Complete**, enter the **quantity actually made** (it starts at the plan) and any **other costs**. The system adds labour and overheads itself: the order's hours at the work centre's rate. The whole cost (materials, labour, other) is spread over the quantity made, so a short batch costs more per unit.
+
+**Job card.** The **Job card** button on an order opens a printable sheet: what to make, the work centre and dates, each material with the quantity needed (including waste), what is in stock, and spaces for the quantity made, rejects and a signature.
+
+**Production report.** Manufacturing > Production Report: orders finished in the period with planned and made quantity, output percentage, materials, labour, other costs, total and cost each, plus orders started but not finished. Excel (with formulas) and PDF.
+
+The longer-term design for other sectors (meat processing, mining and so on) is in [PRODUCTION_MODULE_PLAN.md](PRODUCTION_MODULE_PLAN.md).
+
+## 60. Production with several outputs (meat, milling, timber and similar)
+
+A recipe can make more than one product. In Manufacturing > Bills of Materials, set **Makes** to the main product, list the inputs, then click **+ Another product made** for each extra output and choose its kind:
+
+- **Co-product**: a product that shares the cost (steak and mince from a carcass, flour and semolina from wheat).
+- **By-product**: a minor product with a fixed **value each** (bones, bran). Its value is taken off the total cost first, so it lowers the cost of the other products.
+
+**Share the cost between products** says how the remaining (joint) cost is divided: **By quantity** or **By selling price × quantity**. By quantity suits products that sell for similar prices per kilogram. By selling price means a dearer cut carries more of the cost. If none of the products has a selling price, it falls back to quantity. This choice changes the profit shown for each product, so agree it with your accountant.
+
+**Worked example.** 100 kg of carcass at 5 = 500, plus 50 other costs = 550. Bones: 10 kg at 0.50 = 5, so the joint cost is 545. Steak 40 kg at 10 = 400 and mince 35 kg at 6 = 210, so steak carries 545 × 400 / 610 = 357.38, mince 187.62, and bones 5.00. Together that is the full 550.
+
+**Completing.** Click **Complete**: you are asked for the quantity of each product actually made (they start at the recipe quantity for the size of the order). Every product goes into stock at its share of the cost. **Undo** takes all of them out of stock again.
+
+**Report.** The Production Report adds a section showing each order's outputs with quantity, cost and cost each.
+
+Losses are not recorded as a separate output: they are the gap between what went in and what came out. Use the waste allowance (section 59) for normal losses.
+
+## 61. Batches and tracing (food, medicines and anything that expires)
+
+**Switch it on per product.** Product > Products > the product > Stock: tick **Keep stock by batch, with expiry dates**. Only products you tick are batched; everything else works as before.
+
+**How batches form.** Goods that come in (a goods receipt, a stock adjustment, a supplier invoice, a customer return) become a batch named after that document. Production creates a batch named after the production order. A branch transfer keeps the batch and its expiry date at the other branch.
+
+**How goods leave.** Sales, deliveries, production, adjustments and transfers take from the batch that **expires first**, then the oldest. Nobody has to choose; the batch figures stay in step with stock on hand.
+
+**Product > Batches** lists each batch with what it started with, what is left, and its expiry. Use the tabs **In stock**, **Expiring in 30 days**, **Expired** and **All**. **Edit** sets the batch number (for example the supplier's lot number), the expiry date and a note. Do this when goods arrive, so reports and recalls use the number printed on the pack.
+
+**Shelf life in recipes.** In a bill of materials, **Keeps (days)** on the main product and on each extra output gives batches an expiry date that many days after production.
+
+**Trace.** The **Trace** button on a batch shows:
+- what it was made from (the batches used up by the production order that made it, and theirs in turn);
+- where it went: sold (with the customer), moved to another branch, used in production and then where those products went, returned or adjusted;
+- **Customers reached**, ready to print for a recall.
+
+**Goods not in any batch.** Stock held before you switched batches on belongs to no batch. It is listed in a yellow box, and is used up after the batches. Bring it in again with a stock adjustment if you want it in a batch.
+
+**Limits to know.** Sales take the batch that expires first automatically. If staff hand over a different batch, the customer list will be wrong until the batches are corrected, so check it before relying on it in a recall. Batches are kept per branch, not per warehouse or bin. Cancelling a document puts goods back into the batches they came from.
+
+## 62. Production fields
+
+Manufacturing > **Production Fields**. Add the information your business needs recorded, beyond quantities and costs: grade, moisture, assay, carcass weight, pit, batch of feed and so on.
+
+- **Record on**: production orders, production log entries or batches.
+- **Kind**: text, number, date, or a list of choices (separated by commas).
+- **Must be filled in** makes the field required: the record cannot be saved without it.
+- A field is asked for wherever that kind of record is made: when you complete a production order, on a new log entry, and when you edit a batch. Values show on the log list and in its Excel export.
+- To stop using a field, edit it and untick **In use**. It is no longer asked for (even if it was required) and the values already recorded are kept. The kind of a field cannot be changed once it exists.
+
+## 63. Production log (mining, quarrying, farming, plants)
+
+Manufacturing > **Production Log**, for work that goes on every day or shift rather than order by order.
+
+**An entry** records the date, shift, work centre, **what was produced** and how much, **hours run** and **hours lost**, and any production fields. It can also list **materials used** (for example ore fed to a plant). The product made goes into stock at the cost of the materials used **plus a rate per unit** that you enter for everything else (labour, fuel, running costs). With no materials, the value is quantity × rate. Stock and the ledger are updated at once: inventory is debited and the rate part is credited to the account for labour and overheads put into production.
+
+**Cancel** takes an entry back while its output is still in stock: the materials return and the output leaves.
+
+**Cost against the rate.** Choose the expense accounts that belong to the work (fuel, labour, explosives) for the period; do not choose the account the rate is credited to. The screen shows, for the period and optionally one product: tonnes produced, hours run and lost, the share of time running, output per hour, the rate used, what was put into stock, what the accounts really cost, the real cost per unit, and the difference. If the work cost more than was put into stock, raise the rate; if less, lower it. This keeps the value of your stockpile close to what it really cost.
+
+**Things to know.**
+- Quantities of different products are added together in the totals, so pick one product when units differ.
+- The rate is a standard, not an actual: the difference stays in your expense accounts until you adjust the rate.
+- Products must have stock tracking switched on. With batch tracking on, each entry's output is a batch named after the entry.
+- Mining accounting (grades, stockpile valuation) is specialised; have a mining accountant review your setup before relying on it.

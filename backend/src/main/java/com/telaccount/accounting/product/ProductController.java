@@ -32,7 +32,7 @@ class ProductController {
                           @Size(max = 60) String barcode, @Pattern(regexp = "|\\d{4}|\\d{6}|\\d{8}", message = "must be 4, 6 or 8 digits") String hsCode,
                           @NotNull @PositiveOrZero BigDecimal salesPrice, @NotNull @PositiveOrZero BigDecimal purchasePrice,
                           Long taxCodeId, Long salesAccountId, Long purchaseAccountId, boolean active,
-                          @Size(max = 60) String countryOfOrigin, Boolean trackStock, @PositiveOrZero BigDecimal reorderLevel) {
+                          @Size(max = 60) String countryOfOrigin, Boolean trackStock, @PositiveOrZero BigDecimal reorderLevel, Boolean trackBatches) {
     }
 
     record CategoryRequest(@NotBlank @Size(max = 100) String name, @Size(max = 250) String description, Long parentId, boolean active) {
@@ -135,6 +135,7 @@ class ProductController {
             throw ApiException.bad("Bring the stock of this product to zero before you stop tracking it");
         }
         p.setTrackStock(track);
+        p.setTrackBatches(track && Boolean.TRUE.equals(r.trackBatches()));
         p.setReorderLevel(r.reorderLevel());
         p.setActive(r.active());
         products.save(p);

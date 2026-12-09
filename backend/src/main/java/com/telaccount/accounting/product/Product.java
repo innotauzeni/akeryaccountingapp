@@ -31,6 +31,8 @@ public class Product extends TenantEntity {
     private Long salesAccountId;
     private Long purchaseAccountId;
     private boolean trackStock;
+    /** Stock of this product is also kept per batch, with an expiry date. */
+    private boolean trackBatches;
     @Column(precision = 19, scale = 4)
     private BigDecimal reorderLevel;
     private boolean active = true;

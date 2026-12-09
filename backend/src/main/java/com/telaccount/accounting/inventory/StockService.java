@@ -36,7 +36,11 @@ public class StockService {
     private record Balance(BigDecimal quantity, BigDecimal stockValue) {
     }
 
-    private record Item(String name, boolean trackStock, BigDecimal purchasePrice) {
+    private record Item(String name, boolean trackStock, BigDecimal purchasePrice, boolean trackBatches) {
+    }
+
+    /** A named batch (lot) the goods belong to. Without one, a batch is named after the document that brought the goods in. */
+    public record Lot(String number, LocalDate expiry) {
     }
 
     public boolean tracked(Long productId) {
@@ -45,9 +49,16 @@ public class StockService {
 
     /** Brings stock in. A null value means "at what it currently costs". Returns the value added. */
     public BigDecimal receive(long branch, long product, BigDecimal quantity, BigDecimal value, Source source) {
+        return receive(branch, product, quantity, value, source, null);
+    }
+
+    public BigDecimal receive(long branch, long product, BigDecimal quantity, BigDecimal value, Source source, Lot lot) {
         Balance b = lock(branch, product);
         BigDecimal added = value != null ? value : money(unitCost(branch, product, b).multiply(quantity));
         write(branch, product, b, quantity, added, source, false);
+        if (quantity.signum() > 0 && item(product).trackBatches()) {
+            batchIn(branch, product, quantity, source, lot);
+        }
         return added;
     }
 
@@ -67,6 +78,9 @@ public class StockService {
         BigDecimal value = b.quantity().compareTo(quantity) == 0 ? b.stockValue()
                 : money(b.stockValue().multiply(quantity).divide(b.quantity(), 8, RoundingMode.HALF_UP));
         write(branch, product, b, quantity.negate(), value.negate(), source, false);
+        if (item(product).trackBatches()) {
+            batchOut(branch, product, quantity, source);
+        }
         return value;
     }
 
@@ -88,6 +102,87 @@ public class StockService {
             write(m.branchId(), m.productId(), b, m.quantity().negate(), m.stockValue().negate(),
                     new Source(sourceType, sourceId, m.documentNumber(), date, m.warehouseId()), true);
         }
+        reverseBatches(sourceType, sourceId, date);
+    }
+
+    // ---- batches: only for products that have batch tracking switched on
+
+    private record Piece(long batchId, BigDecimal quantity) {
+    }
+
+    /** Puts goods into a batch, creating it if needed. A transfer keeps the batches the goods left in. */
+    private void batchIn(long branch, long product, BigDecimal quantity, Source s, Lot lot) {
+        BigDecimal left = quantity;
+        if (lot == null && s.type().equals("STOCK_TRANSFER")) {
+            record Sent(String number, LocalDate expiry, BigDecimal quantity) {
+            }
+            for (Sent sent : jdbc.sql("""
+                            select b.batch_number number, b.expiry_date expiry, -sum(m.quantity) quantity from batch_movement m join stock_batch b on b.id = m.batch_id
+                            where m.source_type = ? and m.source_id = ? and b.product_id = ? and m.quantity < 0 and not m.reversal
+                            group by b.batch_number, b.expiry_date order by min(m.id)""")
+                    .params(s.type(), s.id(), product).query(Sent.class).list()) {
+                BigDecimal take = left.min(sent.quantity());
+                if (take.signum() > 0) {
+                    addToBatch(branch, product, take, s, new Lot(sent.number(), sent.expiry()));
+                    left = left.subtract(take);
+                }
+            }
+        }
+        if (left.signum() > 0) {
+            addToBatch(branch, product, left, s, lot);
+        }
+    }
+
+    private void addToBatch(long branch, long product, BigDecimal quantity, Source s, Lot lot) {
+        RequestContext c = RequestContext.get();
+        String number = lot == null || lot.number() == null || lot.number().isBlank() ? s.number() : lot.number();
+        jdbc.sql("""
+                        insert into stock_batch (tenant_id, company_id, branch_id, product_id, batch_number, expiry_date, received_date, quantity_in, quantity,
+                          source_type, source_id, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))
+                        on duplicate key update quantity = quantity + values(quantity), quantity_in = quantity_in + values(quantity_in),
+                          expiry_date = coalesce(expiry_date, values(expiry_date))""")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), branch, product, number, lot == null ? null : lot.expiry(), s.date(), quantity, quantity, s.type(), s.id()))
+                .update();
+        long id = jdbc.sql("select id from stock_batch where tenant_id = ? and branch_id = ? and product_id = ? and batch_number = ?")
+                .params(c.tenantId(), branch, product, number).query(Long.class).single();
+        batchMove(id, s, quantity, false);
+    }
+
+    /** Takes goods from the batches that expire first, then the oldest. Goods held before tracking began belong to no batch. */
+    private void batchOut(long branch, long product, BigDecimal quantity, Source s) {
+        BigDecimal left = quantity;
+        for (Piece p : jdbc.sql("""
+                        select id batchId, quantity from stock_batch where tenant_id = ? and branch_id = ? and product_id = ? and quantity > 0
+                        order by expiry_date is null, expiry_date, received_date, id for update""")
+                .params(RequestContext.get().tenantId(), branch, product).query(Piece.class).list()) {
+            if (left.signum() <= 0) {
+                break;
+            }
+            BigDecimal take = left.min(p.quantity());
+            jdbc.sql("update stock_batch set quantity = quantity - ? where id = ?").params(take, p.batchId()).update();
+            batchMove(p.batchId(), s, take.negate(), false);
+            left = left.subtract(take);
+        }
+    }
+
+    private void reverseBatches(String type, long id, LocalDate date) {
+        record Done(long batchId, BigDecimal quantity, String number) {
+        }
+        for (Done d : jdbc.sql("""
+                        select batch_id batchId, sum(quantity) quantity, max(document_number) number from batch_movement
+                        where source_type = ? and source_id = ? and not reversal group by batch_id""")
+                .params(type, id).query(Done.class).list()) {
+            if (jdbc.sql("select quantity from stock_batch where id = ? for update").param(d.batchId()).query(BigDecimal.class).single().subtract(d.quantity()).signum() < 0) {
+                throw ApiException.bad("Goods of a batch from this document have since been used. Correct it with a return or an adjustment instead");
+            }
+            jdbc.sql("update stock_batch set quantity = quantity - ? where id = ?").params(d.quantity(), d.batchId()).update();
+            batchMove(d.batchId(), new Source(type, id, d.number(), date), d.quantity().negate(), true);
+        }
+    }
+
+    private void batchMove(long batch, Source s, BigDecimal quantity, boolean reversal) {
+        jdbc.sql("insert into batch_movement (batch_id, source_type, source_id, document_number, movement_date, quantity, reversal) values (?, ?, ?, ?, ?, ?, ?)")
+                .params(batch, s.type(), s.id(), s.number(), s.date(), quantity, reversal).update();
     }
 
     private BigDecimal unitCost(long branch, long product, Balance b) {
@@ -151,7 +246,7 @@ public class StockService {
     }
 
     private Item item(long product) {
-        return jdbc.sql("select name, track_stock, purchase_price from product where id = ? and tenant_id = ?")
+        return jdbc.sql("select name, track_stock, purchase_price, track_batches from product where id = ? and tenant_id = ?")
                 .params(product, RequestContext.get().tenantId()).query(Item.class).optional()
                 .orElseThrow(() -> ApiException.bad("Unknown product"));
     }

@@ -24,7 +24,11 @@ import java.util.*;
 @RequestMapping("/api/manufacturing")
 @Transactional
 class ScheduleController {
-    record Centre(@NotBlank @Size(max = 100) String name, @NotNull @Positive @Max(24) BigDecimal hoursPerDay, boolean weekends, Boolean active) {
+    record Centre(@NotBlank @Size(max = 100) String name, @NotNull @Positive @Max(24) BigDecimal hoursPerDay, boolean weekends, Boolean active,
+                  @PositiveOrZero @Digits(integer = 12, fraction = 4) BigDecimal costPerHour) {
+    }
+
+    record Rate(@NotNull @PositiveOrZero @Digits(integer = 12, fraction = 4) BigDecimal costPerHour) {
     }
 
     record Reschedule(@NotNull LocalDate date) {
@@ -43,7 +47,7 @@ class ScheduleController {
     Map<String, Object> schedule(@RequestParam(required = false) LocalDate from) {
         RequestContext c = RequestContext.get();
         LocalDate start = from == null ? LocalDate.now() : from;
-        List<Map<String, Object>> centres = jdbc.sql("select id, name, hours_per_day hoursPerDay, weekends, active from mfg_work_centre where company_id = ? and tenant_id = ? order by name")
+        List<Map<String, Object>> centres = jdbc.sql("select id, name, hours_per_day hoursPerDay, weekends, active, cost_per_hour costPerHour from mfg_work_centre where company_id = ? and tenant_id = ? order by name")
                 .params(c.companyId(), c.tenantId()).query().listOfRows();
         List<Map<String, Object>> orders = jdbc.sql("""
                         select o.id, o.order_number number, o.work_centre_id workCentreId, o.hours, cast(o.scheduled_start as char) start, cast(o.scheduled_end as char) end,
@@ -72,12 +76,24 @@ class ScheduleController {
     void create(@Valid @RequestBody Centre r) {
         RequestContext c = RequestContext.get();
         try {
-            jdbc.sql("insert into mfg_work_centre (tenant_id, company_id, name, hours_per_day, weekends) values (?, ?, ?, ?, ?)")
-                    .params(c.tenantId(), c.companyId(), r.name().trim(), r.hoursPerDay(), r.weekends()).update();
+            jdbc.sql("insert into mfg_work_centre (tenant_id, company_id, name, hours_per_day, weekends, cost_per_hour) values (?, ?, ?, ?, ?, ?)")
+                    .params(c.tenantId(), c.companyId(), r.name().trim(), r.hoursPerDay(), r.weekends(), r.costPerHour() == null ? BigDecimal.ZERO : r.costPerHour()).update();
         } catch (DuplicateKeyException e) {
             throw ApiException.bad("There is already a work centre with that name");
         }
         logs.audit("CREATE", "WorkCentre", r.name(), null, r);
+    }
+
+    /** What an hour on this machine or line costs in labour and overheads. It applies to orders completed from now on. */
+    @PutMapping("/work-centres/{id}/rate")
+    @PreAuthorize("hasAuthority('MFG.SCHEDULE.EDIT')")
+    void rate(@PathVariable long id, @Valid @RequestBody Rate r) {
+        RequestContext c = RequestContext.get();
+        if (jdbc.sql("update mfg_work_centre set cost_per_hour = ? where id = ? and company_id = ? and tenant_id = ?")
+                .params(r.costPerHour(), id, c.companyId(), c.tenantId()).update() == 0) {
+            throw ApiException.notFound();
+        }
+        logs.audit("UPDATE", "WorkCentre", id, null, r);
     }
 
     @PostMapping("/orders/{id}/schedule")

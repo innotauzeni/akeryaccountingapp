@@ -91,6 +91,7 @@ interface Options { categories: Category[]; units: Choice[]; taxes: Choice[]; ac
               <div class="grid items-end gap-4 md:grid-cols-2">
                 <label class="flex items-center gap-2 pb-2"><input type="checkbox" name="trackStock" [(ngModel)]="form.trackStock" /> Track stock quantities and cost</label>
                 @if (form.trackStock) {
+                  <label class="flex items-center gap-2 pb-2"><input type="checkbox" name="trackBatches" [(ngModel)]="form.trackBatches" /> Keep stock by batch, with expiry dates (oldest-expiry first)</label>
                   <label><span class="label">Reorder level</span><input type="number" min="0" step="any" class="input" name="reorderLevel" [(ngModel)]="form.reorderLevel" /></label>
                 }
               </div>
@@ -130,7 +131,7 @@ export class ProductForm implements OnInit {
   form = {
     code: '', name: '', description: '', productType: 'GOODS', unitId: null as number | null, taxCodeId: null as number | null, hsCode: '', countryOfOrigin: '',
     salesPrice: 0, purchasePrice: 0, salesAccountId: null as number | null, purchaseAccountId: null as number | null, barcode: '', active: true,
-    trackStock: false, reorderLevel: null as number | null,
+    trackStock: false, reorderLevel: null as number | null, trackBatches: false,
   };
 
   async ngOnInit(): Promise<void> {

@@ -3,7 +3,7 @@ import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Screen } from './base';
 
-interface Centre { id: number; name: string; hoursPerDay: number; weekends: number | boolean }
+interface Centre { id: number; name: string; hoursPerDay: number; weekends: number | boolean; costPerHour: number }
 interface Order { id: number; number: string; workCentreId: number; hours: number; start: string; end: string; status: string; product: string; quantity: number }
 
 /** Which work centre is busy when, over three weeks. */
@@ -16,6 +16,7 @@ interface Order { id: number; number: string; workCentreId: number; hours: numbe
       <form class="card mb-4 flex flex-wrap items-end gap-2" (ngSubmit)="add()">
         <label class="flex-1"><span class="label">New machine or work centre</span><input class="input" name="cname" [(ngModel)]="form.name" required maxlength="100" /></label>
         <label><span class="label">Hours a day</span><input type="number" step="any" min="1" max="24" class="input !w-28" name="hours" [(ngModel)]="form.hoursPerDay" required /></label>
+        <label><span class="label">Cost per hour</span><input type="number" step="any" min="0" class="input !w-32" name="rate" [(ngModel)]="form.costPerHour" title="Labour and overheads for an hour on this machine" /></label>
         <label class="flex items-center gap-2 pb-2"><input type="checkbox" name="weekends" [(ngModel)]="form.weekends" /> Works weekends</label>
         <button class="btn" [disabled]="busy()">Add</button>
       </form>
@@ -27,7 +28,8 @@ interface Order { id: number; number: string; workCentreId: number; hours: numbe
           <tbody>
             @for (c of centres(); track c.id) {
               <tr class="border-t border-slate-100 dark:border-slate-800">
-                <td class="px-3 py-2 text-left font-medium whitespace-nowrap">{{ c.name }} <span class="text-slate-400">{{ c.hoursPerDay | number }} h</span></td>
+                <td class="px-3 py-2 text-left font-medium whitespace-nowrap">{{ c.name }} <span class="text-slate-400">{{ c.hoursPerDay | number }} h</span>
+                  <button class="ml-1 cursor-pointer text-xs text-blue-600 hover:underline" [title]="'Labour and overheads for an hour: set the rate'" (click)="setRate(c)">{{ c.costPerHour | number: '1.2-2' }}/h</button></td>
                 @for (d of days(); track d['date']) {
                   <td class="p-1"><div class="rounded py-2" [title]="d['c' + c.id] + ' hours'" [class]="shade(num(d['c' + c.id]), c.hoursPerDay)">{{ num(d['c' + c.id]) ? (num(d['c' + c.id]) | number) : '' }}</div></td>
                 }
@@ -54,7 +56,7 @@ export class Schedule extends Screen implements OnInit {
   readonly orders = signal<Order[]>([]);
   readonly days = signal<Record<string, any>[]>([]);
   from = this.today;
-  form = { name: '', hoursPerDay: 8, weekends: false };
+  form = { name: '', hoursPerDay: 8, weekends: false, costPerHour: 0 };
 
   ngOnInit(): void {
     this.load();
@@ -79,6 +81,12 @@ export class Schedule extends Screen implements OnInit {
 
   centreName(id: number): string {
     return this.centres().find(c => c.id === id)?.name ?? '';
+  }
+
+  async setRate(c: Centre): Promise<void> {
+    const value = prompt(`Cost of an hour on ${c.name} (labour and overheads). It applies to orders completed from now on`, String(c.costPerHour));
+    if (value === null || Number.isNaN(Number(value)) || Number(value) < 0) return;
+    await this.send('put', `/api/manufacturing/work-centres/${c.id}/rate`, { costPerHour: Number(value) }, 'Rate saved');
   }
 
   async add(): Promise<void> {
