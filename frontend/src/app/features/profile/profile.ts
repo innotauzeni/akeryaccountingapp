@@ -10,6 +10,9 @@ import { Toast } from '../../shared/toast';
   template: `
     <h1 class="text-2xl font-bold">My profile</h1>
     <p class="mb-4 text-slate-500">{{ session.me()?.email }}</p>
+    @if (session.me()?.mustSetUpTwoStep) {
+      <div class="error mb-4" role="alert">Your organisation requires two-step sign-in. Set it up below to continue; nothing else opens until you do.</div>
+    }
     @if (session.me()?.impersonating) {
       <div class="error">You are signed in as another user. Profile and password changes are switched off.</div>
     } @else {
@@ -117,6 +120,7 @@ export class Profile implements OnInit {
       this.setup.set(null);
       this.toast.success('Two-step sign-in is on');
       await this.status();
+      await this.session.load();
     } catch (e) {
       this.toast.error(message(e));
     }

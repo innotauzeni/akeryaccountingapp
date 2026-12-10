@@ -5,6 +5,7 @@ import { TRADE } from './features/trade/kinds';
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./features/auth/login').then(m => m.Login) },
+  { path: 'sso-done', loadComponent: () => import('./features/auth/sso-done').then(m => m.SsoDone) },
   {
     path: '',
     canActivate: [signedIn],
@@ -404,6 +405,7 @@ export const routes: Routes = [
       { path: 'stock/batches', canActivate: [permitted], data: { permission: 'PRD.BATCH.VIEW' }, loadComponent: () => import('./features/inventory/batches').then(m => m.Batches) },
       { path: 'manufacturing/log', canActivate: [permitted], data: { permission: 'MFG.LOG.VIEW' }, loadComponent: () => import('./features/operations/production-log').then(m => m.ProductionLog) },
       { path: 'manufacturing/fields', canActivate: [permitted], data: { permission: 'MFG.FIELDS.VIEW' }, loadComponent: () => import('./features/operations/production-fields').then(m => m.ProductionFields) },
+      { path: 'security/policy', canActivate: [permitted], data: { permission: 'SEC.POLICY.VIEW' }, loadComponent: () => import('./features/settings/sign-in-policy').then(m => m.SignInPolicy) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile').then(m => m.Profile) },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
     ],

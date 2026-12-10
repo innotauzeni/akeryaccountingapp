@@ -38,6 +38,7 @@ public class AuthService {
     private final LogService logs;
     private final com.telaccount.accounting.platform.tracking.SignInService signIns;
     private final MfaService mfa;
+    private final SsoService sso;
     private final int maxFailed;
     private final int lockMinutes;
     private final int refreshDays;
@@ -46,7 +47,7 @@ public class AuthService {
     AuthService(AppUserRepository users, UserSessionRepository sessions, UserDeviceRepository devices,
                 TenantRepository tenants, PasswordEncoder passwords, PasswordService passwordRules,
                 TokenService tokens, LogService logs,
-                com.telaccount.accounting.platform.tracking.SignInService signIns, MfaService mfa,
+                com.telaccount.accounting.platform.tracking.SignInService signIns, MfaService mfa, SsoService sso,
                 @Value("${app.max-failed-logins}") int maxFailed, @Value("${app.lock-minutes}") int lockMinutes,
                 @Value("${app.refresh-token-days}") int refreshDays) {
         this.users = users;
@@ -59,6 +60,7 @@ public class AuthService {
         this.logs = logs;
         this.signIns = signIns;
         this.mfa = mfa;
+        this.sso = sso;
         this.maxFailed = maxFailed;
         this.lockMinutes = lockMinutes;
         this.refreshDays = refreshDays;
@@ -94,6 +96,10 @@ public class AuthService {
             signIns.record(lock ? "BLOCKED" : "FAILED", id, null, forwardedFor);
             throw invalid();
         }
+        // An organisation that signs in only through its company account does not take passwords. The system owner always can.
+        if (!user.isSystemOwner() && sso.enforced(user.getTenantId())) {
+            throw ApiException.forbidden("Your organisation signs in with its company account. Use the single sign-on button");
+        }
         user.setFailedLogins(0);
         user.setLockedUntil(null);
         users.save(user);
@@ -111,6 +117,25 @@ public class AuthService {
         RequestContext.set(new RequestContext(user.getTenantId(), user.getId(), user.getEmail(), null,
                 null, null, false, Set.of(), RequestContext.get().client(), user.isSystemOwner(), false, null));
         return startSession(user, user.getEmail(), forwardedFor);
+    }
+
+    /** A person the company's identity provider has vouched for. Its own checks, including any second step, replace ours. */
+    public Tokens signInViaSso(long userId, String forwardedFor) {
+        AppUser user = users.findById(userId).filter(AppUser::isActive).orElseThrow(AuthService::invalid);
+        RequestContext.set(new RequestContext(user.getTenantId(), user.getId(), user.getEmail(), null,
+                null, null, false, Set.of(), RequestContext.get().client(), false, false, null));
+        user.setLastLoginAt(Instant.now());
+        users.save(user);
+        rememberDevice(user, RequestContext.get().client());
+        UserSession session = newSession(user, null);
+        session.setViaSso(true);
+        Tokens issued = issue(session); // saves the session
+        signIns.record("SUCCESS", user.getEmail(), session.getId(), forwardedFor);
+        return issued;
+    }
+
+    public boolean isSsoSession(Long sessionId) {
+        return sessionId != null && sessions.findById(sessionId).map(UserSession::isViaSso).orElse(false);
     }
 
     private Tokens startSession(AppUser user, String identifier, String forwardedFor) {

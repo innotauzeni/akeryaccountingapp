@@ -793,3 +793,28 @@ The system owner account can use it too. Make sure the phone's clock is right: c
 ## 66. How much it can take
 
 See [ENTERPRISE_READINESS.md](ENTERPRISE_READINESS.md) for measured figures with thousands of documents, and what is still needed for very large organisations.
+
+## 67. Making two-step sign-in compulsory
+
+Users & Security > **Sign-in Policy** > **Compulsory**. The screen first lists everyone in the organisation and who has already set up two-step sign-in, so you can ask people to do it beforehand.
+
+Once switched on, anyone who has not set it up can open only their profile page until they do; every other screen sends them there. It is enforced by the server, so it cannot be bypassed. People who sign in through the company account (section 68) are not asked again: that sign-in has its own checks.
+
+If an administrator turns it on before setting it up for themselves, they are held to the same rule and set it up first. Someone who loses their phone is reset on the Users page (the shield button), and the system owner can open a "sign in as" session to switch the policy off if everyone is ever locked out.
+
+## 68. Signing in with the company account (single sign-on)
+
+For organisations that already manage their people in Microsoft Entra ID (Azure AD), Google Workspace, Okta or another OpenID Connect provider. People sign in with the account and the checks (password, phone, conditional access) their company already has, and leave the company, and lose access, in one place.
+
+**Set it up** (Users & Security > Sign-in Policy > Sign in with the company account):
+
+1. In your identity provider, register a new web application. Give it the **redirect address** shown on the screen. It gives you a **client id**, a **client secret** and an **issuer address** (for Microsoft: `https://login.microsoftonline.com/<tenant id>/v2.0`; Google: `https://accounts.google.com`).
+2. Enter them, and the **email domains** your people use (for example `company.co.zw`). Save. The address is checked straight away, so a wrong issuer is refused with a reason.
+3. Add each person under Users with their company email address. Single sign-on matches by email; **nobody is created by signing in**, so a stranger with a company account who is not added here cannot get in.
+4. A person types their email on the sign-in page and clicks **Sign in with your company account**.
+
+**Compulsory.** After one person has signed in successfully, **Compulsory** can be ticked. Passwords then stop working for everyone in the organisation (the system owner is unaffected). It cannot be ticked before a first success, so a wrong setting cannot lock everyone out. Changing the client id, the issuer or the secret asks for another proof.
+
+**What is checked.** The identity provider's signature (from its published keys), who issued it, that it was meant for this application, that it has not expired, and that it answers this sign-in and not an older one. The client secret is stored encrypted and never shown again.
+
+**Hosting notes.** The address must be https (except for tests). Set `APP_PUBLIC_URL` to the public address of the system if it sits behind a proxy and the redirect address shown is wrong. The identity provider must be reachable from the server.

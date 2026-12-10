@@ -15,7 +15,7 @@ export interface Me {
   fullName: string; email: string; username: string | null; theme: string;
   systemOwner: boolean; impersonating: boolean; homeTenantId: number; tenantId: number; tenantName: string;
   companyId: number | null; branchId: number | null;
-  companies: Company[]; permissions: string[]; menu: MenuSection[]; settings: Record<string, string>; idleMinutes: number;
+  companies: Company[]; permissions: string[]; menu: MenuSection[]; settings: Record<string, string>; idleMinutes: number; mustSetUpTwoStep: boolean;
 }
 export interface Tokens { accessToken: string; refreshToken: string }
 
@@ -69,6 +69,15 @@ export class Session {
 
   async signInWithCode(mfaToken: string, code: string): Promise<void> {
     await this.begin(await firstValueFrom(this.http.post<Tokens>('/api/public/login/mfa', { mfaToken, code })));
+  }
+
+  /** Where to send the browser to sign in with the company account of this email address. */
+  async ssoUrl(email: string): Promise<string> {
+    return (await firstValueFrom(this.http.post<{ url: string }>('/api/public/sso/start', { email }))).url;
+  }
+
+  async signInWithTicket(ticket: string): Promise<void> {
+    await this.begin(await firstValueFrom(this.http.post<Tokens>('/api/public/sso/exchange', { ticket })));
   }
 
   private async begin(tokens: Tokens): Promise<void> {

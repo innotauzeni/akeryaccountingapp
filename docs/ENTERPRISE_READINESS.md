@@ -28,12 +28,14 @@ Run it again at any time (it takes a few minutes and fills a throwaway company):
 ## Added for security
 
 - **Two-step sign-in** with an authenticator app and recovery codes, and an administrator reset (guide section 65).
+- **Compulsory two-step sign-in** for a whole organisation, enforced by the server, with a list of who has not yet set it up (section 67).
+- **Single sign-on** with OpenID Connect (Microsoft Entra ID, Google Workspace, Okta): checks of the signature, issuer, audience, expiry and a one-time value; nobody is created by signing in; and an optional compulsory mode that cannot be switched on before a first success (section 68). Tested against a stand-in identity provider, including forged, expired, mismatched and replayed answers. **It has not yet been tried against a real Entra, Google or Okta tenant.**
 
 ## Still needed for very large organisations
 
 In rough order of importance:
 
-1. **Single sign-on** (SAML or OpenID Connect) with the company's directory, and **an organisation setting that makes two-step sign-in compulsory**. Today it is each person's choice.
+1. **Try single sign-on against the real provider of the first large customer** (each differs in small ways, such as which claim holds the email address), and add **SAML** if a customer's provider offers only that.
 2. **Several application servers.** The system keeps small caches in memory and runs its nightly jobs (backups, webhook delivery) on every server, so a second server needs those made cluster-safe first. It has been tested on one server only.
 3. **Large reports and exports in the background**, and paging the general ledger. A year of a very busy company (hundreds of thousands of lines) would be slow and heavy in the browser.
 4. **Segregation-of-duties reports** (who can both create and approve), and sign-off of period close.

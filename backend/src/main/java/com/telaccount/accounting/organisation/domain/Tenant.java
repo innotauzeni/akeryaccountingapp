@@ -20,4 +20,6 @@ public class Tenant extends BaseEntity {
     private boolean active = true;
     /** The system owner's own organisation. */
     private boolean platform;
+    /** Everyone must sign in with a code from an authenticator app (or through the company's single sign-on). */
+    private boolean requireMfa;
 }

@@ -68,7 +68,8 @@ class AuthController {
     record Me(String fullName, String email, String username, String theme,
               boolean systemOwner, boolean impersonating, Long homeTenantId, Long tenantId, String tenantName,
               Long companyId, Long branchId, List<CompanyOption> companies,
-              Set<String> permissions, List<MenuCatalogue.Section> menu, Map<String, String> settings, int idleMinutes) {
+              Set<String> permissions, List<MenuCatalogue.Section> menu, Map<String, String> settings, int idleMinutes,
+              boolean mustSetUpTwoStep) {
     }
 
     private final AuthService auth;
@@ -247,7 +248,13 @@ class AuthController {
                 c.owner(), c.impersonatorId() != null, user.getTenantId(), c.tenantId(), tenantName,
                 c.companyId(), c.branchId(), options, c.permissions(),
                 catalogue.visibleTo(catalogue.sections(), c.permissions()),
-                effective, idle(effective));
+                effective, idle(effective), mustSetUpTwoStep(user, c));
+    }
+
+    /** The organisation requires two-step sign-in and this person has not set it up (and did not sign in through the company account). */
+    private boolean mustSetUpTwoStep(AppUser user, RequestContext c) {
+        return !c.owner() && c.impersonatorId() == null && tenants.findById(user.getTenantId()).map(Tenant::isRequireMfa).orElse(false)
+                && !auth.isSsoSession(c.sessionId()) && !mfa.enabled(user.getId());
     }
 
     /** The server setting 0 switches idle sign-out off everywhere. */

@@ -18,7 +18,7 @@ export class HasPermission {
   }
 }
 
-export const signedIn: CanActivateFn = async () => {
+export const signedIn: CanActivateFn = async (_route, state) => {
   const session = inject(Session);
   const router = inject(Router);
   if (!session.tokens) return router.parseUrl('/login');
@@ -29,6 +29,8 @@ export const signedIn: CanActivateFn = async () => {
       return router.parseUrl('/login');
     }
   }
+  // The organisation requires two-step sign-in: nothing else opens until it is set up
+  if (session.me()?.mustSetUpTwoStep && !state.url.startsWith('/profile')) return router.parseUrl('/profile');
   return true;
 };
 

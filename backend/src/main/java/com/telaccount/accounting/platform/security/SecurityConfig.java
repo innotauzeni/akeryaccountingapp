@@ -23,7 +23,8 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain chain(HttpSecurity http, TokenService tokens, AppUserRepository users,
                               UserSessionRepository sessions, ContextResolver resolver,
-                              com.telaccount.accounting.organisation.infrastructure.TenantRepository tenants, ApiKeyAuth apiKeys) throws Exception {
+                              com.telaccount.accounting.organisation.infrastructure.TenantRepository tenants, ApiKeyAuth apiKeys,
+                              com.telaccount.accounting.identity.application.MfaService mfa) throws Exception {
         // CSRF is not needed: the token travels in a header, never in a cookie.
         return http.csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -31,7 +32,7 @@ class SecurityConfig {
                         "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-                .addFilterBefore(new ContextFilter(tokens, users, sessions, resolver, tenants, apiKeys), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new ContextFilter(tokens, users, sessions, resolver, tenants, apiKeys, mfa), UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 

@@ -27,4 +27,6 @@ public class UserSession {
     private Instant expiresAt;
     private boolean revoked;
     private Long impersonatorId;
+    /** Signed in through the company's single sign-on. */
+    private boolean viaSso;
 }

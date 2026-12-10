@@ -84,6 +84,7 @@ import { ForgotPassword } from './forgot-password';
                 <input type="checkbox" name="shareLocation" [(ngModel)]="shareLocation" /> Record my location in the audit trail
               </label>
               <button class="btn w-full !py-2.5" [disabled]="busy()">{{ busy() ? 'Please wait…' : 'Sign in' }}</button>
+              <button type="button" class="btn-light w-full !py-2.5" [disabled]="busy()" (click)="company()">Sign in with your company account</button>
             </form>
           }
           <p class="mt-4 text-center text-slate-500">
@@ -119,7 +120,28 @@ export class Login implements OnInit {
   shareLocation = false;
   form = { email: '', password: '' };
 
+  /** Single sign-on: the identity provider of the email address typed above. */
+  async company(): Promise<void> {
+    this.error.set('');
+    if (!this.form.email.includes('@')) {
+      this.error.set('Type your work email address first, then choose this.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      location.assign(await this.session.ssoUrl(this.form.email.trim()));
+    } catch (e) {
+      this.error.set('Single sign-on is not set up for that email address.');
+      this.busy.set(false);
+    }
+  }
+
   async ngOnInit(): Promise<void> {
+    const problem = new URLSearchParams(location.search).get('ssoError');
+    if (problem) {
+      this.error.set(problem);
+      history.replaceState(null, '', location.pathname);
+    }
     try {
       const lookups = await firstValueFrom(this.http.get<Lookups>('/api/public/lookups'));
       this.lookups.set(lookups);

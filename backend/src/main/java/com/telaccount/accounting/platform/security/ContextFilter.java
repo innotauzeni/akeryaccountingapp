@@ -32,10 +32,13 @@ class ContextFilter extends OncePerRequestFilter {
     private final ContextResolver resolver;
     private final TenantRepository tenants;
     private final ApiKeyAuth apiKeys;
+    private final com.telaccount.accounting.identity.application.MfaService mfa;
 
     ContextFilter(TokenService tokens, AppUserRepository users, UserSessionRepository sessions, ContextResolver resolver,
-                  TenantRepository tenants, ApiKeyAuth apiKeys) {
+                  TenantRepository tenants, ApiKeyAuth apiKeys,
+                  com.telaccount.accounting.identity.application.MfaService mfa) {
         this.apiKeys = apiKeys;
+        this.mfa = mfa;
         this.tokens = tokens;
         this.users = users;
         this.sessions = sessions;
@@ -94,6 +97,12 @@ class ContextFilter extends OncePerRequestFilter {
         Tenant tenant = tenants.findById(tenantId).orElseThrow(() -> ApiException.unauthorized("Unknown organisation"));
         if (!owner && session.getImpersonatorId() == null && !tenant.isActive()) {
             throw ApiException.unauthorized("This organisation is suspended");
+        }
+        // A company that requires two-step sign-in: until the person has set it up, only the screens to set it up work.
+        // Signed in through the company's single sign-on, the identity provider has already done the second step.
+        if (!owner && session.getImpersonatorId() == null && tenant.isRequireMfa() && !session.isViaSso() && !request.getRequestURI().equals("/api/me")
+                && !request.getRequestURI().startsWith("/api/auth/") && !mfa.enabled(user.getId())) {
+            throw ApiException.forbidden("Two-step sign-in is required by your organisation. Set it up under My profile");
         }
         RequestContext.set(RequestContext.anonymous(tenantId, client));
         // Sign-out must work even if the selected branch has been taken away.
