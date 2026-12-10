@@ -110,6 +110,9 @@ type Choice = { id: any; name: string };
                   @if (resource.resetPassword) {
                     <button *hasPermission="resource.code + '.RESET_PASSWORD'" class="btn-icon" title="Reset password" aria-label="Reset password" (click)="openReset(row)"><app-icon name="key" /></button>
                   }
+                  @if (resource.resetTwoStep) {
+                    <button *hasPermission="resource.code + '.RESET_PASSWORD'" class="btn-icon" title="Remove two-step sign-in (lost phone)" aria-label="Reset two-step sign-in" (click)="resetTwoStep(row)"><app-icon name="shield" /></button>
+                  }
                   @if (resource.signInAs && !row['systemOwner']) {
                     <button *hasPermission="resource.code + '.IMPERSONATE'" class="btn-icon" title="Sign in as this user" aria-label="Sign in as" (click)="signInAs(row)"><app-icon name="enter" /></button>
                   }
@@ -436,6 +439,14 @@ export class ResourcePage implements OnInit {
       await firstValueFrom(this.http.post(`${this.resource.url}/${this.passwordFor()!['id']}/password`, { password: this.newPassword }));
       this.passwordFor.set(null);
       this.toast.success('Password changed');
+    });
+  }
+
+  async resetTwoStep(row: Row): Promise<void> {
+    if (!confirm(`Remove two-step sign-in for ${row['email']}? They sign in with the password and can set it up again.`)) return;
+    await this.run(async () => {
+      await firstValueFrom(this.http.post(`${this.resource.url}/${row['id']}/two-step/reset`, {}));
+      this.toast.success('Two-step sign-in removed');
     });
   }
 

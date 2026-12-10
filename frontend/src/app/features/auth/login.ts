@@ -47,6 +47,18 @@ import { ForgotPassword } from './forgot-password';
             <h1 class="mb-6 text-center text-2xl font-bold">Create your organisation</h1>
             @if (error()) { <div class="error mb-4" role="alert">{{ error() }}</div> }
             <app-signup [lookups]="lookups()" (created)="registered($event)" />
+          } @else if (mfaToken()) {
+            <form class="space-y-4" (ngSubmit)="verify()">
+              <div>
+                <h1 class="text-2xl font-bold">Enter your code</h1>
+                <p class="mt-1 text-slate-500">Open your authenticator app and type the six-digit code for this account. Lost your phone? Use one of your recovery codes.</p>
+              </div>
+              @if (error()) { <div class="error" role="alert">{{ error() }}</div> }
+              <label class="block"><span class="label">Code</span>
+                <input class="input !py-2.5 text-center text-xl tracking-widest" name="code" [(ngModel)]="code" required inputmode="text" autocomplete="one-time-code" autofocus maxlength="30" /></label>
+              <button class="btn w-full !py-2.5" [disabled]="busy() || !code.trim()">{{ busy() ? 'Checking…' : 'Sign in' }}</button>
+              <button type="button" class="w-full cursor-pointer text-sm text-slate-500 hover:underline" (click)="back()">Back</button>
+            </form>
           } @else if (forgot()) {
             <app-forgot-password [email]="form.email" (done)="forgot.set(false); form.email = $event; form.password = ''" />
           } @else {
@@ -97,6 +109,8 @@ export class Login implements OnInit {
   ];
   readonly register = signal(false);
   readonly forgot = signal(false);
+  readonly mfaToken = signal('');
+  code = '';
   readonly reveal = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -121,13 +135,40 @@ export class Login implements OnInit {
     this.error.set('');
     try {
       await this.locate();
-      await this.session.signIn(this.form.email, this.form.password);
+      const challenge = await this.session.signIn(this.form.email, this.form.password);
+      if (challenge) {
+        this.mfaToken.set(challenge);
+        this.code = '';
+        return;
+      }
       await this.router.navigateByUrl(this.session.landingPage);
     } catch (e) {
       this.error.set(message(e));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** The second step: the code from the authenticator app, or a recovery code. */
+  async verify(): Promise<void> {
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.session.signInWithCode(this.mfaToken(), this.code);
+      this.mfaToken.set('');
+      this.form.password = '';
+      await this.router.navigateByUrl(this.session.landingPage);
+    } catch (e) {
+      this.error.set(message(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  back(): void {
+    this.mfaToken.set('');
+    this.error.set('');
+    this.form.password = '';
   }
 
   /** The organisation now exists: sign the new administrator in. */

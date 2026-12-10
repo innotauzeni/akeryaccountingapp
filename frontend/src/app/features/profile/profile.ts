@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, inject } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule, NgForm } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
@@ -31,16 +31,111 @@ import { Toast } from '../../shared/toast';
             <input class="input" type="password" name="repeat" ngModel required autocomplete="new-password" /></label>
           <button class="btn">Change password</button>
         </form>
+
+        <div class="card space-y-3 md:col-span-2">
+          <div class="flex items-center gap-2">
+            <h2 class="mr-auto font-semibold">Two-step sign-in</h2>
+            @if (enabled()) { <span class="badge badge-green">On</span> } @else { <span class="badge">Off</span> }
+          </div>
+          <p class="text-slate-500">After your password, sign-in asks for a six-digit code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Authy). A stolen password then cannot be used on its own.</p>
+
+          @if (codes().length) {
+            <div class="rounded-lg border border-amber-400 p-3" role="alert">
+              <p class="font-semibold">Keep these recovery codes somewhere safe</p>
+              <p class="text-sm text-slate-500">Each works once, if you lose your phone. They are not shown again.</p>
+              <div class="mt-2 grid max-w-md grid-cols-2 gap-1 font-mono">@for (c of codes(); track c) { <span>{{ c }}</span> }</div>
+              <div class="mt-3 flex gap-2"><button type="button" class="btn-light" (click)="copyCodes()">Copy</button><button type="button" class="btn" (click)="codes.set([])">I have saved them</button></div>
+            </div>
+          } @else if (enabled()) {
+            <p>{{ left() }} recovery codes left.</p>
+            <form class="flex flex-wrap items-end gap-2" #off="ngForm" (ngSubmit)="turnOff(off)">
+              <label><span class="label">Password</span><input class="input" type="password" name="password" ngModel required autocomplete="current-password" /></label>
+              <label><span class="label">Code from the app (or a recovery code)</span><input class="input" name="code" ngModel required autocomplete="one-time-code" /></label>
+              <button class="btn-light !text-red-600">Turn off</button>
+            </form>
+          } @else if (setup(); as s) {
+            <div class="flex flex-wrap gap-6">
+              @if (qr()) { <img [src]="qr()" alt="QR code to scan with the authenticator app" class="h-44 w-44 rounded-lg border border-slate-200 bg-white p-1" /> }
+              <div class="space-y-2">
+                <p>1. Scan the picture with the app, or type this key into it:</p>
+                <p class="font-mono text-lg tracking-wider select-all">{{ s.secret }}</p>
+                <form class="flex flex-wrap items-end gap-2" #on="ngForm" (ngSubmit)="turnOn(on)">
+                  <label><span class="label">2. The six-digit code it shows</span><input class="input !w-40" name="code" ngModel required inputmode="numeric" autocomplete="one-time-code" maxlength="8" /></label>
+                  <button class="btn">Turn on</button><button type="button" class="btn-light" (click)="setup.set(null)">Cancel</button>
+                </form>
+              </div>
+            </div>
+          } @else {
+            <button class="btn" (click)="begin()">Set up two-step sign-in</button>
+          }
+        </div>
       </div>
     }
   `,
 })
-export class Profile {
+export class Profile implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly toast = inject(Toast);
   readonly session = inject(Session);
+  readonly enabled = signal(false);
+  readonly left = signal(0);
+  readonly setup = signal<{ secret: string; uri: string } | null>(null);
+  readonly qr = signal('');
+  readonly codes = signal<string[]>([]);
   fullName = this.session.me()?.fullName ?? '';
   username = this.session.me()?.username ?? '';
+
+  async ngOnInit(): Promise<void> {
+    if (!this.session.me()?.impersonating) await this.status();
+  }
+
+  private async status(): Promise<void> {
+    try {
+      const s = await firstValueFrom(this.http.get<{ enabled: boolean; recoveryCodesLeft: number }>('/api/auth/mfa'));
+      this.enabled.set(s.enabled);
+      this.left.set(s.recoveryCodesLeft);
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  async begin(): Promise<void> {
+    try {
+      const s = await firstValueFrom(this.http.post<{ secret: string; uri: string }>('/api/auth/mfa/setup', {}));
+      const { toDataURL } = await import('qrcode');
+      this.qr.set(await toDataURL(s.uri, { width: 240, margin: 1 }));
+      this.setup.set(s);
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  async turnOn(form: NgForm): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ recoveryCodes: string[] }>('/api/auth/mfa/enable', { code: form.value.code }));
+      this.codes.set(r.recoveryCodes);
+      this.setup.set(null);
+      this.toast.success('Two-step sign-in is on');
+      await this.status();
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  async turnOff(form: NgForm): Promise<void> {
+    if (!confirm('Turn off two-step sign-in? Your account will be protected by the password alone.')) return;
+    try {
+      await firstValueFrom(this.http.post('/api/auth/mfa/disable', { password: form.value.password, code: form.value.code }));
+      this.toast.success('Two-step sign-in is off');
+      await this.status();
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  copyCodes(): void {
+    void navigator.clipboard.writeText(this.codes().join('\n')).then(() => this.toast.success('Copied'));
+  }
 
   async saveProfile(): Promise<void> {
     try {

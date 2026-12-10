@@ -773,3 +773,23 @@ Manufacturing > **Production Log**, for work that goes on every day or shift rat
 - The rate is a standard, not an actual: the difference stays in your expense accounts until you adjust the rate.
 - Products must have stock tracking switched on. With batch tracking on, each entry's output is a batch named after the entry.
 - Mining accounting (grades, stockpile valuation) is specialised; have a mining accountant review your setup before relying on it.
+
+## 64. Setting up a mine
+
+A step-by-step setup for a mine or quarry, with the accounts, products, fields, daily recording and month-end check, is in [PRODUCTION_SETUP_MINE.md](PRODUCTION_SETUP_MINE.md).
+
+## 65. Two-step sign-in
+
+**Turn it on (each person, for their own account).** My profile > **Two-step sign-in** > **Set up two-step sign-in**. Scan the picture with an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Authy), or type the key into it. Then type the six-digit code the app shows and click **Turn on**. You are given **ten recovery codes**: keep them somewhere safe (a password manager or a printout in a safe). Each works once, and they are shown only now.
+
+**Signing in.** After the password, a second screen asks for the code from the app. Codes change every 30 seconds and work once. If you lose your phone, type a recovery code in the same box. Five wrong codes cancel that sign-in and you start again with your password.
+
+**Turn it off.** My profile > Two-step sign-in. It asks for your password and a current code (or a recovery code), so someone using your open screen cannot switch it off.
+
+**Lost phone and no recovery codes.** An administrator opens Users & Security > Users and clicks the shield button on the person's row (**Remove two-step sign-in**). The person signs in with the password alone and sets it up again. This needs the same permission as resetting a password, and it is recorded in the audit trail.
+
+The system owner account can use it too. Make sure the phone's clock is right: codes depend on the time.
+
+## 66. How much it can take
+
+See [ENTERPRISE_READINESS.md](ENTERPRISE_READINESS.md) for measured figures with thousands of documents, and what is still needed for very large organisations.

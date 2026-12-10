@@ -59,4 +59,4 @@ One engine with three switches covers all of them: *inputs required?*, *one outp
 
 ## Where we are
 
-Phases 0 to 5 are built and tested, except stages (see phase 4): costing, multiple outputs, batches with traceability, your own fields, and a production log with cost per unit. That covers bakeries, meat processors, mills, dairies, and the basics of quarries, mines and farms. Standards and variances (phase 6), starter packs (7) and shop-floor entry (8) remain.
+A setup guide for mines is in [PRODUCTION_SETUP_MINE.md](PRODUCTION_SETUP_MINE.md). Phases 0 to 5 are built and tested, except stages (see phase 4): costing, multiple outputs, batches with traceability, your own fields, and a production log with cost per unit. That covers bakeries, meat processors, mills, dairies, and the basics of quarries, mines and farms. Standards and variances (phase 6), starter packs (7) and shop-floor entry (8) remain.

@@ -28,6 +28,17 @@ public class NumberingService {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Gives a new company the default numbering for every kind of document. Done once when the company is made, so the first
+     * documents of a busy day never race to create it.
+     */
+    public void seed(Long tenantId, Long companyId) {
+        jdbc.sql("""
+                insert ignore into number_sequence (tenant_id, company_id, document_type, pattern, reset_period, uuid, created_at)
+                select ?, ?, code, default_pattern, default_reset, uuid(), now(6) from document_type""")
+                .params(tenantId, companyId).update();
+    }
+
     /** The branch's own sequence, else the company's, created from the document type default. */
     @Transactional(propagation = Propagation.MANDATORY)
     public NumberSequence sequence(Long companyId, Long branchId, String documentType) {
@@ -38,7 +49,8 @@ public class NumberingService {
                             insert ignore into number_sequence (tenant_id, company_id, document_type, pattern, reset_period, uuid, created_at)
                             select ?, ?, code, default_pattern, default_reset, ?, now(6) from document_type where code = ?""")
                             .params(RequestContext.get().tenantId(), companyId, UUID.randomUUID().toString(), documentType).update();
-                    return sequences.findByCompanyIdAndBranchIdAndDocumentType(companyId, 0L, documentType)
+                    // Another request may have created it at the same moment, so read it with a locking read
+                    return sequences.findLatest(companyId, 0L, documentType)
                             .orElseThrow(() -> ApiException.bad("Unknown document type " + documentType));
                 });
     }

@@ -30,12 +30,13 @@ public class SecurityAdminService {
     private final PasswordService passwords;
     private final LogService logs;
     private final com.telaccount.accounting.platform.approval.ApprovalLevelRepository approvalLevels;
+    private final MfaService mfa;
 
     SecurityAdminService(AppUserRepository users, RoleRepository roles, RolePermissionRepository rolePermissions,
                          RoleMenuRepository roleMenus, PermissionRepository permissionRows,
                          UserBranchAccessRepository access, UserSessionRepository sessions, BranchRepository branches,
                          AccessGuard guard, PermissionService permissions, PasswordService passwords, LogService logs,
-                         com.telaccount.accounting.platform.approval.ApprovalLevelRepository approvalLevels) {
+                         com.telaccount.accounting.platform.approval.ApprovalLevelRepository approvalLevels, MfaService mfa) {
         this.users = users;
         this.roles = roles;
         this.rolePermissions = rolePermissions;
@@ -49,6 +50,7 @@ public class SecurityAdminService {
         this.passwords = passwords;
         this.logs = logs;
         this.approvalLevels = approvalLevels;
+        this.mfa = mfa;
     }
 
     /** The password is only set here for a new user; later changes go through resetPassword. */
@@ -81,6 +83,14 @@ public class SecurityAdminService {
         guard.requireAuthorityOver(user);
         passwords.set(user, password, null);
         logs.audit("RESET_PASSWORD", "User", userId, null, Map.of("email", user.getEmail()));
+    }
+
+    /** A lost phone: the person signs in with the password and sets two-step sign-in up again. */
+    public void resetTwoStep(long userId) {
+        AppUser user = member(userId);
+        guard.requireAuthorityOver(user);
+        mfa.reset(userId);
+        logs.audit("RESET_MFA", "User", userId, null, Map.of("email", user.getEmail()));
     }
 
     @CacheEvict(value = "rolePermissions", allEntries = true)

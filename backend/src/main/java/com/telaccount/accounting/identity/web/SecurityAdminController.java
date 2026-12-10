@@ -100,6 +100,12 @@ class SecurityAdminController {
     record NewPassword(@NotBlank String password) {
     }
 
+    @PostMapping("/users/{id}/two-step/reset")
+    @PreAuthorize("hasAuthority('SEC.USER.RESET_PASSWORD')")
+    void resetTwoStep(@PathVariable long id) {
+        service.resetTwoStep(id);
+    }
+
     @PostMapping("/users/{id}/password")
     @PreAuthorize("hasAuthority('SEC.USER.RESET_PASSWORD')")
     void resetPassword(@PathVariable long id, @Valid @RequestBody NewPassword body) {

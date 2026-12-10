@@ -28,6 +28,7 @@ export interface Resource {
   dateRange?: boolean;
   optionsUrl?: string;
   resetPassword?: boolean;
+  resetTwoStep?: boolean; // a button that removes a person's two-step sign-in (lost phone); needs `${code}.RESET_PASSWORD`
   toggleActive?: boolean;
   signInAs?: boolean;
   openTenant?: boolean;
@@ -74,7 +75,7 @@ export const RESOURCES: Resource[] = [
   },
   {
     key: 'users', code: 'SEC.USER', title: 'Users', subtitle: 'People in this organisation', url: '/api/users',
-    create: true, edit: true, resetPassword: true, search: 'Search name, email, username',
+    create: true, edit: true, resetPassword: true, resetTwoStep: true, search: 'Search name, email, username',
     columns: [sorted('fullName', 'Name'), sorted('email', 'Email'), col('username', 'Username'), sorted('lastLoginAt', 'Last sign-in', { type: 'date' }), activeColumn],
     filters: [activeFilter],
     fields: [

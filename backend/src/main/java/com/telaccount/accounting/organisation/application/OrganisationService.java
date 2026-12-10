@@ -32,15 +32,18 @@ public class OrganisationService {
     private final AccessGuard guard;
     private final LogService logs;
     private final com.telaccount.accounting.lookup.CurrencyRepository currencies;
+    private final com.telaccount.accounting.platform.numbering.NumberingService numbering;
 
     OrganisationService(CompanyRepository companies, BranchRepository branches, UserBranchAccessRepository access,
-                        AccessGuard guard, LogService logs, com.telaccount.accounting.lookup.CurrencyRepository currencies) {
+                        AccessGuard guard, LogService logs, com.telaccount.accounting.lookup.CurrencyRepository currencies,
+                        com.telaccount.accounting.platform.numbering.NumberingService numbering) {
         this.companies = companies;
         this.branches = branches;
         this.access = access;
         this.guard = guard;
         this.logs = logs;
         this.currencies = currencies;
+        this.numbering = numbering;
     }
 
     public Company createCompany(CompanyData data) {
@@ -48,6 +51,7 @@ public class OrganisationService {
         RequestContext c = RequestContext.get();
         requireCurrency(data.baseCurrency());
         Company company = companies.save(apply(new Company(), data));
+        numbering.seed(c.tenantId(), company.getId());
         // The creator keeps the same role in the new company, otherwise nobody could open it.
         if (!c.owner()) {
             UserBranchAccess current = access.findByUserId(c.userId()).stream()

@@ -29,10 +29,11 @@ public class SignupService {
     private final CurrencyRepository currencies;
     private final PasswordService passwords;
     private final TransactionTemplate transaction;
+    private final com.telaccount.accounting.platform.numbering.NumberingService numbering;
 
     SignupService(TenantRepository tenants, CompanyRepository companies, BranchRepository branches, RoleRepository roles,
                   AppUserRepository users, UserBranchAccessRepository access, CurrencyRepository currencies,
-                  PasswordService passwords, TransactionTemplate transaction) {
+                  PasswordService passwords, TransactionTemplate transaction, com.telaccount.accounting.platform.numbering.NumberingService numbering) {
         this.tenants = tenants;
         this.companies = companies;
         this.branches = branches;
@@ -42,6 +43,7 @@ public class SignupService {
         this.currencies = currencies;
         this.passwords = passwords;
         this.transaction = transaction;
+        this.numbering = numbering;
     }
 
     public void signup(Signup in) {
@@ -77,6 +79,7 @@ public class SignupService {
         company.setBaseCurrency(in.baseCurrency());
         company.setBusinessCategoryId(in.businessCategoryId());
         companies.save(company);
+        numbering.seed(tenantId, company.getId());
 
         Branch branch = new Branch();
         branch.setCompanyId(company.getId());

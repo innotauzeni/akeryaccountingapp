@@ -1,6 +1,7 @@
 package com.telaccount.accounting.identity.web;
 
 import com.telaccount.accounting.identity.application.AuthService;
+import com.telaccount.accounting.identity.application.MfaService;
 import com.telaccount.accounting.identity.application.SignupService;
 import com.telaccount.accounting.identity.domain.AppUser;
 import com.telaccount.accounting.identity.domain.UserBranchAccess;
@@ -31,6 +32,15 @@ class AuthController {
     }
 
     record Refresh(@NotBlank String refreshToken) {
+    }
+
+    record MfaLogin(@NotBlank String mfaToken, @NotBlank @Size(max = 30) String code) {
+    }
+
+    record Code(@NotBlank @Size(max = 30) String code) {
+    }
+
+    record MfaOff(@NotBlank String password, @NotBlank @Size(max = 30) String code) {
     }
 
     record SignupRequest(@NotBlank @Size(max = 150) String organisationName, @NotBlank @Size(max = 150) String companyName,
@@ -71,10 +81,11 @@ class AuthController {
     private final MenuCatalogue catalogue;
     private final SettingService settings;
     private final LogService logs;
+    private final MfaService mfa;
 
     AuthController(AuthService auth, SignupService signups, AppUserRepository users, UserBranchAccessRepository access,
                    TenantRepository tenants, CompanyRepository companies, BranchRepository branches,
-                   MenuCatalogue catalogue, SettingService settings, LogService logs) {
+                   MenuCatalogue catalogue, SettingService settings, LogService logs, MfaService mfa) {
         this.auth = auth;
         this.signups = signups;
         this.users = users;
@@ -85,6 +96,7 @@ class AuthController {
         this.catalogue = catalogue;
         this.settings = settings;
         this.logs = logs;
+        this.mfa = mfa;
     }
 
     @org.springframework.beans.factory.annotation.Value("${app.idle-minutes}")
@@ -106,14 +118,63 @@ class AuthController {
     }
 
     @PostMapping("/public/login")
-    AuthService.Tokens login(@Valid @RequestBody Login body,
-                             @RequestHeader(value = "X-Forwarded-For", required = false) String forwardedFor) {
+    Map<String, Object> login(@Valid @RequestBody Login body,
+                              @RequestHeader(value = "X-Forwarded-For", required = false) String forwardedFor) {
         throttle.checkSignIn();
         try {
-            return auth.login(body.identifier(), body.password(), forwardedFor);
+            AuthService.LoginResult r = auth.login(body.identifier(), body.password(), forwardedFor);
+            return r.mfaToken() != null ? Map.of("mfaRequired", true, "mfaToken", r.mfaToken())
+                    : Map.of("accessToken", r.tokens().accessToken(), "refreshToken", r.tokens().refreshToken());
         } catch (ApiException e) {
             throttle.failedSignIn();
             throw e;
+        }
+    }
+
+    /** The second step of signing in, for people who have two-step sign-in on. */
+    @PostMapping("/public/login/mfa")
+    AuthService.Tokens loginMfa(@Valid @RequestBody MfaLogin body, @RequestHeader(value = "X-Forwarded-For", required = false) String forwardedFor) {
+        throttle.checkSignIn();
+        try {
+            return auth.completeMfa(body.mfaToken(), body.code(), forwardedFor);
+        } catch (ApiException e) {
+            throttle.failedSignIn();
+            throw e;
+        }
+    }
+
+    @GetMapping("/auth/mfa")
+    Map<String, Object> mfaStatus() {
+        long id = RequestContext.get().userId();
+        boolean on = mfa.enabled(id);
+        return Map.of("enabled", on, "recoveryCodesLeft", on ? mfa.recoveryCodesLeft(id) : 0);
+    }
+
+    @PostMapping("/auth/mfa/setup")
+    MfaService.Setup mfaSetup() {
+        notWhileImpersonating();
+        return mfa.begin(RequestContext.get().userId(), self().getEmail());
+    }
+
+    @PostMapping("/auth/mfa/enable")
+    Map<String, Object> mfaEnable(@Valid @RequestBody Code body) {
+        notWhileImpersonating();
+        List<String> codes = mfa.enable(RequestContext.get().userId(), body.code());
+        logs.audit("ENABLE_MFA", "User", RequestContext.get().userId(), null, null);
+        return Map.of("recoveryCodes", codes);
+    }
+
+    @PostMapping("/auth/mfa/disable")
+    void mfaDisable(@Valid @RequestBody MfaOff body) {
+        notWhileImpersonating();
+        AppUser user = self();
+        mfa.disable(user.getId(), user.getPasswordHash(), body.password(), body.code());
+        logs.audit("DISABLE_MFA", "User", user.getId(), null, null);
+    }
+
+    private static void notWhileImpersonating() {
+        if (RequestContext.get().impersonatorId() != null) {
+            throw ApiException.forbidden("Not available while signed in as another user");
         }
     }
 

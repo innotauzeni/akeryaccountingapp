@@ -59,8 +59,19 @@ export class Session {
     return this.permissions().has(permission);
   }
 
-  async signIn(identifier: string, password: string): Promise<void> {
-    const tokens = await firstValueFrom(this.http.post<Tokens>('/api/public/login', { identifier, password }));
+  /** Returns the word to send back with a code when two-step sign-in is on; otherwise signs in and returns null. */
+  async signIn(identifier: string, password: string): Promise<string | null> {
+    const r = await firstValueFrom(this.http.post<Tokens & { mfaRequired?: boolean; mfaToken?: string }>('/api/public/login', { identifier, password }));
+    if (r.mfaRequired && r.mfaToken) return r.mfaToken;
+    await this.begin({ accessToken: r.accessToken, refreshToken: r.refreshToken });
+    return null;
+  }
+
+  async signInWithCode(mfaToken: string, code: string): Promise<void> {
+    await this.begin(await firstValueFrom(this.http.post<Tokens>('/api/public/login/mfa', { mfaToken, code })));
+  }
+
+  private async begin(tokens: Tokens): Promise<void> {
     this.forget();
     localStorage.setItem('tokens', JSON.stringify(tokens));
     await this.load();

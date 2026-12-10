@@ -24,6 +24,10 @@ public class AuthService {
     public record Tokens(String accessToken, String refreshToken) {
     }
 
+    /** Either the sessions, or (when the person has two-step sign-in on) the word to send back with a code. */
+    public record LoginResult(Tokens tokens, String mfaToken) {
+    }
+
     private final AppUserRepository users;
     private final UserSessionRepository sessions;
     private final UserDeviceRepository devices;
@@ -33,6 +37,7 @@ public class AuthService {
     private final TokenService tokens;
     private final LogService logs;
     private final com.telaccount.accounting.platform.tracking.SignInService signIns;
+    private final MfaService mfa;
     private final int maxFailed;
     private final int lockMinutes;
     private final int refreshDays;
@@ -41,7 +46,7 @@ public class AuthService {
     AuthService(AppUserRepository users, UserSessionRepository sessions, UserDeviceRepository devices,
                 TenantRepository tenants, PasswordEncoder passwords, PasswordService passwordRules,
                 TokenService tokens, LogService logs,
-                com.telaccount.accounting.platform.tracking.SignInService signIns,
+                com.telaccount.accounting.platform.tracking.SignInService signIns, MfaService mfa,
                 @Value("${app.max-failed-logins}") int maxFailed, @Value("${app.lock-minutes}") int lockMinutes,
                 @Value("${app.refresh-token-days}") int refreshDays) {
         this.users = users;
@@ -53,6 +58,7 @@ public class AuthService {
         this.tokens = tokens;
         this.logs = logs;
         this.signIns = signIns;
+        this.mfa = mfa;
         this.maxFailed = maxFailed;
         this.lockMinutes = lockMinutes;
         this.refreshDays = refreshDays;
@@ -60,7 +66,7 @@ public class AuthService {
     }
 
     /** The identifier is an email address or a username. */
-    public Tokens login(String identifier, String password, String forwardedFor) {
+    public LoginResult login(String identifier, String password, String forwardedFor) {
         String id = identifier.trim();
         AppUser user = (id.contains("@") ? users.findByEmail(id.toLowerCase(Locale.ROOT)) : users.findByUsername(id))
                 .orElse(null);
@@ -90,12 +96,30 @@ public class AuthService {
         }
         user.setFailedLogins(0);
         user.setLockedUntil(null);
+        users.save(user);
+        // The password was right. With two-step sign-in on, nothing is issued until the code is too.
+        if (mfa.enabled(user.getId())) {
+            return new LoginResult(null, mfa.challenge(user.getId()));
+        }
+        return new LoginResult(startSession(user, id, forwardedFor), null);
+    }
+
+    /** The second step: the word from the first, and the code from the app or a recovery code. */
+    public Tokens completeMfa(String mfaToken, String code, String forwardedFor) {
+        long userId = mfa.redeem(mfaToken, code);
+        AppUser user = users.findById(userId).filter(AppUser::isActive).orElseThrow(AuthService::invalid);
+        RequestContext.set(new RequestContext(user.getTenantId(), user.getId(), user.getEmail(), null,
+                null, null, false, Set.of(), RequestContext.get().client(), user.isSystemOwner(), false, null));
+        return startSession(user, user.getEmail(), forwardedFor);
+    }
+
+    private Tokens startSession(AppUser user, String identifier, String forwardedFor) {
         user.setLastLoginAt(Instant.now());
         users.save(user);
         rememberDevice(user, RequestContext.get().client());
         UserSession session = newSession(user, null);
         Tokens issued = issue(session);
-        signIns.record("SUCCESS", id, session.getId(), forwardedFor);
+        signIns.record("SUCCESS", identifier, session.getId(), forwardedFor);
         return issued;
     }
 
