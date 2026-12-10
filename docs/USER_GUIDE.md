@@ -939,3 +939,11 @@ A pay run now pays basic salary for the calendar days a person was employed in t
 **Fixed Assets → Asset Disposal** (with a branch selected). Run depreciation up to last month first. Choose the asset, the date, the money received (if any, and the bank or cash account it went into), the asset's **cost account**, and the income or expense account that takes the **gain or loss**. The screen shows the gain or loss before you press **Dispose of the asset**.
 
 The money received and the depreciation charged so far come out as debits, the cost comes out as a credit, and the difference is the gain or loss. The asset becomes inactive and is no longer depreciated. **Undo** reverses the entry and puts the asset back. An asset that is scrapped for nothing is a loss of its book value.
+
+## 88. Customer deposits (money paid in advance)
+
+**Sales → Customer Deposits** (with a branch selected). When a customer pays before there is an invoice, **Receive a deposit**: the customer, the bank or cash account, the date and the amount. The bank goes up and the money is held as a liability, *Customer deposits (paid in advance)*; it is not sales and the customer's balance does not change.
+
+When the invoice exists, open the deposit and **Apply to invoices**: type how much goes to each open invoice of that customer in the same currency. The invoices are settled and the customer's debt falls, without any money moving. A deposit can be used in parts, over several invoices and several days. A rate that moved between the deposit and the invoice posts an exchange gain or loss.
+
+**Undo** on an application puts the invoice back as open and the money back as a deposit. A deposit with nothing applied can be **cancelled**, which reverses the bank entry. Unused deposits are not netted against the customer's ageing: they are a liability listed here and in the trial balance.
