@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 const { chromium } = createRequire(process.cwd() + '/')('playwright-core');
 const here = fileURLToPath(new URL('.', import.meta.url));
 const [source, target, title] = process.argv.slice(2);
@@ -20,6 +20,9 @@ const flush = () => { if (para.length) { html += `<p>${inline(para.join(' '))}</
 const close = () => { if (list) { html += `</${list}>`; list = null; } };
 for (let i = 0; i < lines.length; i++) {
   const line = lines[i];
+  const img = line.match(/^!\[([^\]]*)\]\(([^)]+)\)\s*$/);
+  if (img) { flush(); close(); html += `<figure><img src="data:image/png;base64,${readFileSync(resolve(dirname(resolve(source)), img[2])).toString('base64')}"><figcaption>${inline(img[1])}</figcaption></figure>`; continue; }
+  if (/^> /.test(line)) { flush(); close(); html += `<div class="note">${inline(line.slice(2))}</div>`; continue; }
   if (/^# /.test(line)) { flush(); close(); continue; } // the title is in the header
   if (/^## /.test(line)) { flush(); close(); html += `<h2>${inline(line.slice(3))}</h2>`; continue; }
   if (/^\|/.test(line)) {
@@ -56,6 +59,8 @@ const page = `<!doctype html><meta charset="utf-8"><style>
  p{margin:5px 0} ul,ol{margin:4px 0 6px;padding-left:20px} li{margin:2px 0} li.nested{margin-left:18px;list-style:circle}
  table{border-collapse:collapse;width:100%;margin:6px 0 8px;break-inside:avoid} th{background:#0b2a66;color:#fff;text-align:left}
  th,td{border:1px solid #cbd5e1;padding:4px 8px;vertical-align:top} tr{break-inside:avoid}
+ figure{margin:8px 0 10px;break-inside:avoid} figure img{width:100%;border:1px solid #cbd5e1;border-radius:4px} figcaption{font-size:8.5pt;color:#64748b;margin-top:2px}
+ .note{background:#fff7e0;border-left:4px solid #e8a91a;padding:6px 10px;margin:8px 0;break-inside:avoid}
  code{background:#eef2f7;padding:0 4px;border-radius:3px;font-size:9pt}
 </style><header><div><h1>${esc(title ?? 'Akery Accounting')}</h1><p>Akery Accounting</p></div><img src="${logo}"></header>${html}`;
 
