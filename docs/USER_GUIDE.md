@@ -831,3 +831,23 @@ Go to **Reports → Report downloads** (you need the Report downloads permission
 2. Click **Prepare**. It is made in the background, so you can carry on working. You can have two being prepared at a time.
 3. When the status says **Ready**, click **Download**. The file is a CSV that opens in Excel, with the running balance on every ledger line.
 4. Files are deleted after 7 days. You can delete them sooner. Other people cannot see or fetch your files.
+
+## 71. Separation of duties
+
+Go to **Security → Separation of duties** (you need the Separation of Duties permission). The report lists every person who, through the roles they hold in one branch (including company-wide roles), can both start and approve the same thing: for example enter a journal and approve it, enter a supplier bill and pay it, add an employee and approve the pay run.
+
+Each line shows the risk (high, medium or low), the person, the branch, the two permissions that clash and the role or roles that give them. "One role holds both" means the role itself is the problem; otherwise two different roles combine. To fix a conflict, take one of the two permissions away from that person, or give it to someone else. The system owner is not listed.
+
+## 72. Group consolidation
+
+If your organisation has more than one company, go to **Reports → Group consolidation**. Choose the currency to show the group in and the period, then **Show**. You see every account with one column per company and a group total, translated at each company's own rate on the end date. A company that keeps its books in another currency needs a rate for the group currency (set in Exchange rates for that company); if it has none, the report tells you which company is missing one.
+
+Accounts are matched by account code, so companies that use the same chart line up. Dealings between your own companies are not removed automatically: the accounts they use should net to nothing across the group. You need access to all branches of each company to see it in the group.
+
+## 73. Material planning and standard costs
+
+**Standard cost.** On a recipe (Manufacturing → Recipes) fill in **Standard cost per unit**: what one unit of the main product should cost to make.
+
+**Material planning** (Manufacturing → Material planning). Choose a period and click **Show**. Every *planned* order that starts in the period (by its scheduled start, or its order date if it has none) is broken into materials, using the recipe's quantities and waste allowance. For each material you see how much is **needed**, how much is **in stock**, how much is **on order** (purchase orders that are open or part-received, not yet delivered), and how much is still **to buy**: needed less stock less on order, never below zero. Red means buy; green means covered.
+
+Below that, **Cost against standard** lists finished orders whose recipe has a standard cost, with the standard and actual cost per unit and in total. The variance is actual less standard, so a positive figure means it cost more than it should have.

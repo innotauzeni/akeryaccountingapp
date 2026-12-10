@@ -48,16 +48,36 @@ Two copies of the application on one database now work together (hosting guide, 
 - The **general ledger** no longer stops at 20,000 entries. When a period holds more lines than `app.reports.inline-lines` (default 2,000; environment `APP_REPORTS_INLINE_LINES`), the screen shows the totals of every account and each account's entries are fetched a page at a time (`/api/reports/ledger?page=&size=`, up to 5,000 a page). The running balance is worked out in the database over all entries, so every page carries the right balance.
 - **Report downloads** (`/api/report-jobs`): the whole general ledger, or a list of any kind of trade document, is prepared in the background as a compressed CSV (up to 5,000,000 rows, a period of up to 5 years), kept in the database in 1 MB pieces for 7 days, and streamed to the person who asked for it. Two at a time per user; stuck jobs are marked failed after 3 hours. It works with several servers because the file is in the database.
 
+## Backup and restore time (measured)
+
+A copy of the database grown to 2.9 million ledger lines (714 MB of tables) on this development computer, default MySQL settings:
+
+- **Backup** (what the nightly backup does, compressed): 13 seconds, a 44 MB file.
+- **Restore** from that file: 7 minutes 19 seconds (about 100 MB of table data a minute). Restoring is slow because every row and index is rebuilt; it is not proportional to the size of the file.
+
+So plan for roughly **one minute of restore per 100 MB of database** on a modest machine, and test it on your own server before relying on it. Restore is faster with the database on fast disks and with `innodb_flush_log_at_trx_commit=2` and a bigger `innodb_buffer_pool_size` for the duration of the restore.
+
+## People at once (measured)
+
+`node tests/load-test.mjs [people] [seconds]`: ten organisations, each person reading reports and lists and posting receipts, with a pause of up to a second between actions. Everything ran on one 8-core development laptop together with the test program and MySQL on its default small settings, so these figures are a floor, not a ceiling.
+
+| People at once | Median | Slowest 5% | Failed |
+|---|---|---|---|
+| 50 | 110–190 ms (a receipt 550 ms) | under 1.4 s | 0 of 1,816 |
+| 200 | 0.7–2.2 s (a receipt 1 s) | 5–7 s | 0 of 2,631 |
+
+About 60–90 requests a second is where this laptop tops out; beyond that people simply queue, and nothing fails. A bigger database connection pool did not help here (the computer's processor was the limit), so the default was kept. On a real server, give the database its own machine, raise `innodb_buffer_pool_size` to most of its memory, and run two or more application servers (see HOSTING.md).
+
 ## Still needed for very large organisations
 
 In rough order of importance:
 
 1. **Try single sign-on against the real provider of the first large customer** (each differs in small ways, such as which claim holds the email address), and add **SAML** if a customer's provider offers only that.
-2. **Segregation-of-duties reports** (who can both create and approve), and sign-off of period close.
-3. **Consolidation** across several companies of a group.
-4. **Archiving** of old years, and a tested restore time for a large database.
-5. **Load testing at real scale** (hundreds of simultaneous users, millions of lines), with the database on its own server and tuned.
+2. **Sign-off of period close** (the segregation-of-duties report is built: Security → Separation of duties).
+3. **Consolidation eliminations**: the group trial balance is built (Reports → Group consolidation); automatic removal of dealings between group companies, and averaging rates for profit and loss, are not.
+4. **Archiving** of old years (not built: today every year stays in the live tables; the daily balances keep reports fast, but the tables only grow).
+5. **Load testing at real scale** on separate machines (the test below shares one laptop between the test program, the application and the database): hundreds of simultaneous users, millions of lines, the database on its own server and tuned.
 6. **A security review** by an outside party.
-7. For production: ordered stages per recipe, planning what to buy, standard costs and variances, quality checks.
+7. For production: **built**: planning what to buy (Manufacturing → Material planning) and standard costs with variances. **Not built**: ordered stages per recipe (each with its own work centre and time), and quality checks with hold and release of batches.
 
 None of these is hard to start; each needs a real customer's requirements to get right.

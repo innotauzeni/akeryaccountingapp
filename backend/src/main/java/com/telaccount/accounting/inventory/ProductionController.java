@@ -44,7 +44,7 @@ class ProductionController {
                @NotEmpty @Size(max = 100) List<@Valid @NotNull Part> parts, Boolean active, Long workCentreId,
                @PositiveOrZero @Digits(integer = 6, fraction = 2) BigDecimal hours,
                @Pattern(regexp = "QUANTITY|VALUE") String allocation, @Size(max = 30) List<@Valid @NotNull Output> outputs,
-               @PositiveOrZero @Max(36500) Integer shelfLifeDays) {
+               @PositiveOrZero @Max(36500) Integer shelfLifeDays, @PositiveOrZero @Digits(integer = 12, fraction = 4) BigDecimal standardCost) {
     }
 
     /** What really came out of one extra output, when it differs from the recipe. */
@@ -93,7 +93,7 @@ class ProductionController {
         RequestContext c = RequestContext.get();
         return Map.of(
                 "boms", jdbc.sql("""
-                                select b.id, b.name, b.product_id productId, p.name product, b.quantity, b.active, b.work_centre_id workCentreId, b.hours, b.allocation, b.shelf_life_days shelfLifeDays from mfg_bom b
+                                select b.id, b.name, b.product_id productId, p.name product, b.quantity, b.active, b.work_centre_id workCentreId, b.hours, b.allocation, b.shelf_life_days shelfLifeDays, b.standard_cost standardCost from mfg_bom b
                                 join product p on p.id = b.product_id where b.company_id = ? and b.tenant_id = ? order by b.name""")
                         .params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "parts", jdbc.sql("""
@@ -432,8 +432,8 @@ class ProductionController {
                 .params(r.workCentreId(), RequestContext.get().companyId(), RequestContext.get().tenantId()).query(Long.class).single() == 0) {
             throw ApiException.bad("Unknown work centre");
         }
-        jdbc.sql("update mfg_bom set work_centre_id = ?, hours = ?, allocation = ?, shelf_life_days = ? where id = ?")
-                .params(Arrays.asList(r.workCentreId(), r.hours() == null ? BigDecimal.ZERO : r.hours(), r.allocation() == null ? "QUANTITY" : r.allocation(), r.shelfLifeDays(), bom)).update();
+        jdbc.sql("update mfg_bom set work_centre_id = ?, hours = ?, allocation = ?, shelf_life_days = ?, standard_cost = ? where id = ?")
+                .params(Arrays.asList(r.workCentreId(), r.hours() == null ? BigDecimal.ZERO : r.hours(), r.allocation() == null ? "QUANTITY" : r.allocation(), r.shelfLifeDays(), r.standardCost(), bom)).update();
         (r.outputs() == null ? List.<Output>of() : r.outputs()).forEach(x -> jdbc.sql("insert into mfg_bom_output (bom_id, product_id, role, quantity, unit_value, shelf_life_days) values (?, ?, ?, ?, ?, ?)")
                 .params(Arrays.asList(bom, x.productId(), x.role(), x.quantity(), x.unitValue() == null ? BigDecimal.ZERO : x.unitValue(), x.shelfLifeDays())).update());
         r.parts().forEach(p -> jdbc.sql("insert into mfg_bom_line (bom_id, product_id, quantity, scrap_percent) values (?, ?, ?, ?)")

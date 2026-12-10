@@ -6,7 +6,7 @@ import { Screen } from './base';
 import { FieldInputs } from './field-inputs';
 
 interface Output { bomId: number; productId: number; product: string; role: 'CO' | 'BY'; quantity: number; unitValue: number; shelfLifeDays: number | null }
-interface Bom { shelfLifeDays: number | null; allocation: string; workCentreId: number | null; hours: number; id: number; name: string; productId: number; product: string; quantity: number; active: number | boolean }
+interface Bom { standardCost: number | null; shelfLifeDays: number | null; allocation: string; workCentreId: number | null; hours: number; id: number; name: string; productId: number; product: string; quantity: number; active: number | boolean }
 interface Part { bomId: number; productId: number; product: string; quantity: number; scrapPercent: number }
 interface Product { id: number; name: string; inStock: number; cost: number }
 interface Order { bomId: number; mainCost: number | null; conversionCost: number; quantityMade: number | null; hours: number | null; ratePerHour: number; workCentre: string | null; scheduledStart: string | null; scheduledEnd: string | null; id: number; number: string; date: string; bom: string; product: string; quantity: number; status: string; materialCost: number | null; otherCost: number }
@@ -27,6 +27,7 @@ interface Order { bomId: number; mainCost: number | null; conversionCost: number
             <label class="min-w-60"><span class="label">Makes</span><select class="input" name="product" [(ngModel)]="f.productId" required>@for (p of products(); track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }</select></label>
             <label><span class="label">Quantity made</span><input type="number" step="any" min="0" class="input !w-32" name="made" [(ngModel)]="f.quantity" required /></label>
           </div>
+          <label class="flex items-center gap-2"><span class="label !mb-0">Standard cost per unit</span><input type="number" step="0.0001" min="0" class="input !w-28" name="standard" [(ngModel)]="f.standardCost" title="What one unit should cost to make. Finished orders are compared with it under Material planning" /></label>
           <label class="flex items-center gap-2"><span class="label !mb-0">Main product keeps (days)</span><input type="number" step="1" min="0" class="input !w-28" name="life" [(ngModel)]="f.shelfLifeDays" title="Days it keeps; batches of products with batch tracking get an expiry date this many days after they are made" /></label>
           @if (centres().length) {
             <div class="flex flex-wrap gap-2">
@@ -160,8 +161,8 @@ export class Manufacturing extends Screen implements OnInit {
   }
 
   edit(b: Bom | null): void {
-    this.form.set(b ? { shelfLifeDays: b.shelfLifeDays, allocation: b.allocation ?? 'QUANTITY', outputs: this.outputsOf(b.id).map(o => ({ productId: o.productId, quantity: o.quantity, role: o.role, unitValue: o.unitValue, shelfLifeDays: o.shelfLifeDays })), workCentreId: b.workCentreId, hours: b.hours, id: b.id, name: b.name, productId: b.productId, quantity: b.quantity, active: !!b.active, parts: this.partsOf(b.id).map(p => ({ productId: p.productId, quantity: p.quantity, scrapPercent: p.scrapPercent ?? 0 })) }
-      : { shelfLifeDays: null, allocation: 'QUANTITY', outputs: [], workCentreId: null, hours: 0, name: '', productId: null, quantity: 1, parts: [{ productId: null, quantity: null, scrapPercent: 0 }] });
+    this.form.set(b ? { standardCost: b.standardCost, shelfLifeDays: b.shelfLifeDays, allocation: b.allocation ?? 'QUANTITY', outputs: this.outputsOf(b.id).map(o => ({ productId: o.productId, quantity: o.quantity, role: o.role, unitValue: o.unitValue, shelfLifeDays: o.shelfLifeDays })), workCentreId: b.workCentreId, hours: b.hours, id: b.id, name: b.name, productId: b.productId, quantity: b.quantity, active: !!b.active, parts: this.partsOf(b.id).map(p => ({ productId: p.productId, quantity: p.quantity, scrapPercent: p.scrapPercent ?? 0 })) }
+      : { standardCost: null, shelfLifeDays: null, allocation: 'QUANTITY', outputs: [], workCentreId: null, hours: 0, name: '', productId: null, quantity: 1, parts: [{ productId: null, quantity: null, scrapPercent: 0 }] });
   }
 
   estimate(f: { parts: { productId: number | null; quantity: number | null; scrapPercent?: number | null }[] }): number {
