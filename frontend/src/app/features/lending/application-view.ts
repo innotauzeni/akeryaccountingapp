@@ -14,7 +14,7 @@ import { BADGE, LendingOptions } from './common';
 interface Row { id: number; no: number; due: string; principal: number; interest: number; principalPaid: number; interestPaid: number; interestWaived: number; penaltyCharged: number; penaltyPaid: number }
 interface Receipt { id: number; receipt: string; date: string; amount: number; principal: number; interest: number; penalty: number; reference: string | null; status: string }
 interface View {
-  application: any; schedule: Row[]; repayments: Receipt[]; needsApproval: boolean;
+  application: any; schedule: Row[]; repayments: Receipt[]; needsApproval: boolean; reschedules: number; groupId: number | null; referral: string | null;
   position: { principal: number; interest: number; penalty: number; arrears: number; daysInArrears: number; settlement: number; nextDue: string | null } | null;
 }
 
@@ -46,11 +46,77 @@ interface View {
             <button class="btn-light" (click)="begin('settle', v)">Settle early</button>
             <button class="btn" (click)="begin('repay', v)">Record repayment</button>
           }
+          @if (v.application.status === 'DISBURSED' && can('LON.RISK.POST')) {
+            <button class="btn-light" (click)="writeOff()">Write off</button>
+            <button class="btn-light" (click)="claim()">Insurance claim</button>
+          }
+          @if (v.application.status === 'APPROVED' && can('LON.DISBURSE.POST') && can('LON.REPAYMENT.CREATE')) { <button class="btn-light" (click)="openTopUp()">Pay out and settle an earlier loan</button> }
+          @if (v.application.status === 'WRITTEN_OFF' && can('LON.RISK.POST')) { <button class="btn" (click)="begin('recover', v)">Record recovery</button> }
+          @if (['PENDING', 'APPROVED'].includes(v.application.status) && can('LON.APPLICATION.SUBMIT')) { <button class="btn-light" (click)="refer()">Refer to head office</button> }
+          @if (v.application.status === 'REFERRED' && can('LON.LIMIT.APPROVE')) {
+            <button class="btn-light" (click)="headOffice('reject')">Head office rejects</button><button class="btn" (click)="headOffice('approve')">Head office approves</button>
+          }
+          @if (v.application.status === 'DISBURSED' && can('LON.APPLICATION.POST')) {
+            <button class="btn-light" (click)="openPanel('reschedule')">Reschedule</button>
+            <button class="btn-light" (click)="waive()">Waive penalties</button>
+            @if (v.reschedules) { <button class="btn-light" (click)="undoReschedule()">Undo last reschedule</button> }
+          }
+          @if (['PENDING', 'SUBMITTED', 'REFERRED', 'APPROVED', 'DISBURSED'].includes(v.application.status) && can('LON.LIMIT.APPROVE')) { <button class="btn-light" (click)="openPanel('transfer')">Move to another branch</button> }
         </section>
+        @if (v.referral) { <p class="section text-amber-800">Waiting for head office: {{ v.referral }}</p> }
+        @if (can('LON.GROUP.VIEW') && groups().length && can('LON.APPLICATION.EDIT')) {
+          <section class="section flex flex-wrap items-center gap-2">
+            <span class="label !mb-0">Borrower group</span>
+            <select class="input !w-64" name="group" [ngModel]="v.groupId" (ngModelChange)="setGroup($event)"><option [ngValue]="null">None</option>@for (g of groups(); track g.id) { <option [ngValue]="g.id">{{ g.name }}</option> }</select>
+            <span class="hint">The borrower must be a member of the group.</span>
+          </section>
+        }
+        @if (panel() === 'reschedule') {
+          <section class="section">
+            <h2>Reschedule what is still owed</h2>
+            <div class="grid gap-4 md:grid-cols-4">
+              <label><span class="label">New instalments</span><input type="number" min="1" max="600" class="input" name="rn" [(ngModel)]="resched.instalments" /></label>
+              <label><span class="label">First due date</span><input type="date" class="input" name="rd" [(ngModel)]="resched.firstDueDate" /></label>
+              <label><span class="label">New interest rate % (blank keeps it)</span><input type="number" step="any" min="0" class="input" name="rr" [(ngModel)]="resched.interestRate" /></label>
+              <label><span class="label">Repayments</span>
+                <select class="input" name="rf" [(ngModel)]="resched.repaymentFrequency"><option [ngValue]="null">As before</option><option value="WEEKLY">Weekly</option><option value="FORTNIGHTLY">Every two weeks</option><option value="MONTHLY">Monthly</option></select></label>
+              <label class="md:col-span-3"><span class="label">Why *</span><input class="input" name="rw" [(ngModel)]="resched.reason" maxlength="250" /></label>
+              <label class="flex items-center gap-2 pt-6"><input type="checkbox" name="rp" [(ngModel)]="resched.waivePenalties" /> Waive the penalties owing</label>
+            </div>
+            <p class="hint">The principal still owed is spread over the new instalments. Interest already due, and penalties unless waived, go on the first one. The old instalments are closed and can be brought back with <b>Undo last reschedule</b> until a repayment is taken. The number of reschedules a loan may have is set under Lending limits.</p>
+            <div class="mt-4 flex gap-2"><button class="btn" [disabled]="busy() || !resched.reason.trim() || !resched.firstDueDate" (click)="submitReschedule()">Reschedule</button><button class="btn-light" (click)="panel.set(null)">Cancel</button></div>
+          </section>
+        }
+        @if (panel() === 'topup') {
+          <section class="section">
+            <h2>Pay out and settle an earlier loan</h2>
+            @if (refinance().length) {
+              <div class="grid gap-4 md:grid-cols-3">
+                <label><span class="label">Earlier loan to settle *</span><select class="input" name="old" [(ngModel)]="topup.oldId">@for (o of refinance(); track o.id) { <option [ngValue]="o.id">{{ o.number }} · owes {{ o.settlement | number: '1.2-2' }}</option> }</select></label>
+                <label><span class="label">Bank or cash account *</span><select class="input" name="topacc" [(ngModel)]="topup.accountId">@for (x of options()?.accounts; track x.id) { <option [ngValue]="x.id">{{ x.name }}</option> }</select></label>
+                <label><span class="label">Date</span><input type="date" class="input" name="topdate" [(ngModel)]="topup.date" /></label>
+              </div>
+              <p class="hint">The earlier loan is settled early from the new loan's money; the client receives the rest, less the fee and any insurance premium.</p>
+              <div class="mt-4 flex gap-2"><button class="btn" [disabled]="busy() || !topup.oldId || !topup.accountId" (click)="submitTopUp()">Settle and pay out</button><button class="btn-light" (click)="panel.set(null)">Cancel</button></div>
+            } @else { <p class="text-slate-500">This client has no running loan in this branch in the same currency.</p><button class="btn-light mt-2" (click)="panel.set(null)">Close</button> }
+          </section>
+        }
+        @if (panel() === 'transfer') {
+          <section class="section">
+            <h2>Move to another branch</h2>
+            <div class="grid gap-4 md:grid-cols-4">
+              <label><span class="label">Branch *</span><select class="input" name="tb" [(ngModel)]="move2.branchId">@for (b of otherBranches(v.application.branchId); track b.id) { <option [ngValue]="b.id">{{ b.name }}</option> }</select></label>
+              <label><span class="label">Date</span><input type="date" class="input" name="td" [(ngModel)]="move2.date" /></label>
+              <label class="md:col-span-2"><span class="label">Note</span><input class="input" name="tn" [(ngModel)]="move2.note" maxlength="250" /></label>
+            </div>
+            <p class="hint">Use the all-branches view. The loan and what is owed on it move in the books; the two branches settle through the inter-branch clearing account.</p>
+            <div class="mt-4 flex gap-2"><button class="btn" [disabled]="busy() || !move2.branchId" (click)="submitTransfer()">Move</button><button class="btn-light" (click)="panel.set(null)">Cancel</button></div>
+          </section>
+        }
 
         @if (action(); as a) {
           <section class="section">
-            <h2>{{ a === 'disburse' ? 'Pay out the loan' : a === 'repay' ? 'Record a repayment' : 'Settle early' }}</h2>
+            <h2>{{ a === 'disburse' ? 'Pay out the loan' : a === 'repay' ? 'Record a repayment' : a === 'recover' ? 'Record money recovered' : 'Settle early' }}</h2>
             <div class="grid gap-4 md:grid-cols-4">
               <label><span class="label">Date</span><input type="date" class="input" name="date" [(ngModel)]="move.date" /></label>
               <label class="md:col-span-2"><span class="label">Bank or cash account *</span>
@@ -66,6 +132,7 @@ interface View {
             <p class="hint">
               @if (a === 'disburse') { The client receives {{ v.application.currencyCode }} {{ v.application.amount - v.application.feeAmount | number: '1.2-2' }} after the processing fee. }
               @else if (a === 'repay') { Pays the oldest instalment first: penalty, then interest, then principal. Part payments are fine. }
+              @else if (a === 'recover') { Money received from the client after the loan was written off. It is recorded as income, not as a repayment. }
               @else { Today's settlement figure. Interest not yet due is forgiven. }
             </p>
             <div class="mt-4 flex gap-2"><button class="btn" [disabled]="busy()" (click)="confirmMove()">Post</button><button class="btn-light" (click)="action.set(null)">Cancel</button></div>
@@ -137,18 +204,91 @@ export class ApplicationView implements OnInit {
   readonly badge = BADGE;
   readonly view = signal<View | null>(null);
   readonly options = signal<LendingOptions | null>(null);
-  readonly action = signal<'disburse' | 'repay' | 'settle' | null>(null);
+  readonly action = signal<'disburse' | 'repay' | 'settle' | 'recover' | null>(null);
   readonly busy = signal(false);
   readonly sheet = signal<SheetData | null>(null);
+  readonly panel = signal<'reschedule' | 'transfer' | 'topup' | null>(null);
+  readonly refinance = signal<{ id: number; number: string; principal: number; settlement: number }[]>([]);
+  topup = { oldId: null as number | null, accountId: null as number | null, date: today() };
+  readonly groups = signal<{ id: number; name: string }[]>([]);
+  resched = { instalments: 6, firstDueDate: '', interestRate: null as number | null, repaymentFrequency: null as string | null, waivePenalties: false, reason: '' };
+  move2 = { branchId: null as number | null, date: today(), note: '' };
   move = { date: today(), accountId: null as number | null, exchangeRate: null as number | null, amount: null as number | null, reference: '' };
 
   async ngOnInit(): Promise<void> {
     await this.load();
+    if (this.can('LON.GROUP.VIEW')) {
+      try {
+        this.groups.set(await firstValueFrom(this.http.get<{ id: number; name: string }[]>('/api/lending/groups')));
+      } catch { /* the group list is optional */ }
+    }
     try {
       this.options.set(await firstValueFrom(this.http.get<LendingOptions>('/api/lending/options')));
     } catch (e) {
       this.toast.error(message(e));
     }
+  }
+
+  otherBranches(current: number): { id: number; name: string }[] {
+    const me = this.session.me();
+    return me?.companies.find(c => c.id === me.companyId)?.branches.filter(b => b.id !== current) ?? [];
+  }
+
+  async openTopUp(): Promise<void> {
+    await this.run(async () => {
+      this.refinance.set(await firstValueFrom(this.http.get<{ id: number; number: string; principal: number; settlement: number }[]>(`/api/lending/applications/${this.id}/refinanceable`)));
+      this.topup = { oldId: this.refinance()[0]?.id ?? null, accountId: null, date: today() };
+      this.action.set(null);
+      this.panel.set('topup');
+    }, false);
+  }
+
+  submitTopUp(): Promise<void> {
+    return this.post('top-up', this.topup, 'Earlier loan settled and the new loan paid out');
+  }
+
+  claim(): Promise<void> | void {
+    const note = prompt('The insurer covers this loan (for example the borrower has died). What happened?');
+    if (note !== null) return this.post('insurance-claim', { date: today(), note }, 'Claim recorded');
+  }
+
+  openPanel(which: 'reschedule' | 'transfer'): void {
+    this.action.set(null);
+    this.panel.set(which);
+  }
+
+  refer(): Promise<void> | void {
+    const note = prompt('Anything head office should know about this loan?');
+    if (note !== null) return this.post('refer', { note }, 'Sent to head office');
+  }
+
+  headOffice(decision: 'approve' | 'reject'): Promise<void> | void {
+    const note = prompt(decision === 'approve' ? 'Note for the branch (optional)' : 'Why is it rejected?');
+    if (note !== null) return this.post('head-office/' + decision, { note }, decision === 'approve' ? 'Approved by head office' : 'Rejected by head office');
+  }
+
+  waive(): Promise<void> | void {
+    const note = prompt('Waive every penalty owing on this loan? Why?');
+    if (note !== null) return this.post('waive-penalties', { note }, 'Penalties waived');
+  }
+
+  undoReschedule(): Promise<void> | void {
+    if (confirm('Put the schedule back as it was before the last reschedule?')) return this.post('undo-reschedule', {}, 'Reschedule undone');
+  }
+
+  submitReschedule(): Promise<void> {
+    return this.post('reschedule', this.resched, 'Rescheduled');
+  }
+
+  submitTransfer(): Promise<void> {
+    return this.post('transfer', this.move2, 'Loan moved');
+  }
+
+  setGroup(groupId: number | null): Promise<void> {
+    return this.run(async () => {
+      await firstValueFrom(this.http.put(`/api/lending/applications/${this.id}/group`, { groupId }));
+      this.toast.success('Saved');
+    });
   }
 
   can(permission: string): boolean {
@@ -167,16 +307,25 @@ export class ApplicationView implements OnInit {
     return v.repayments.some(r => r.status === 'POSTED');
   }
 
-  begin(action: 'disburse' | 'repay' | 'settle', v: View): void {
+  begin(action: 'disburse' | 'repay' | 'settle' | 'recover', v: View): void {
     const next = v.schedule.find(r => this.owing(r) > 0);
     this.move = { date: today(), accountId: null, exchangeRate: null, reference: '',
       amount: action === 'settle' ? v.position!.settlement : action === 'repay' && next ? this.owing(next) : null };
+    if (action === 'recover') this.move.amount = null;
     this.action.set(action);
   }
 
   confirmMove(): Promise<void> {
     const a = this.action()!;
+    if (a === 'recover') return this.post('recovery', this.move, 'Recovery recorded');
     return a === 'disburse' ? this.post('disburse', this.move, 'Loan paid out') : this.post('repayments', { ...this.move, settle: a === 'settle' }, 'Repayment recorded');
+  }
+
+  writeOff(): Promise<void> | void {
+    const part = prompt('How much of the principal to write off? Leave blank to write off all that is owed. The loss is taken against the allowance.');
+    if (part === null) return;
+    const note = prompt('Why?');
+    if (note !== null) return this.post('write-off', { date: today(), note, amount: part.trim() ? Number(part) : null }, 'Written off');
   }
 
   reject(): Promise<void> | void {
@@ -188,6 +337,7 @@ export class ApplicationView implements OnInit {
     return this.run(async () => {
       await firstValueFrom(this.http.post(`/api/lending/applications/${this.id}/${path}`, body));
       this.action.set(null);
+      this.panel.set(null);
       this.toast.success(done);
     });
   }

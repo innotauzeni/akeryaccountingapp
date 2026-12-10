@@ -295,6 +295,7 @@ export const RESOURCES: Resource[] = [
       { key: 'penaltyBase', label: 'Penalty worked on', type: 'select', options: ['OVERDUE_PRINCIPAL','OVERDUE_INSTALMENT','OUTSTANDING_LOAN'], required: true, default: 'OVERDUE_PRINCIPAL' },
       { key: 'penaltyFrequency', label: 'Penalty charged', type: 'select', options: ['ONCE','DAILY','WEEKLY','MONTHLY'], required: true, default: 'MONTHLY' },
       { key: 'graceDays', label: 'Grace (working days)', type: 'number', required: true, default: 0 },
+      { key: 'insurancePercent', label: 'Credit insurance premium (% of the loan, kept at pay-out)', type: 'number', default: 0 },
       active,
     ],
   },

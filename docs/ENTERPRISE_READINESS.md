@@ -68,6 +68,10 @@ So plan for roughly **one minute of restore per 100 MB of database** on a modest
 
 About 60–90 requests a second is where this laptop tops out; beyond that people simply queue, and nothing fails. A bigger database connection pool did not help here (the computer's processor was the limit), so the default was kept. On a real server, give the database its own machine, raise `innodb_buffer_pool_size` to most of its memory, and run two or more application servers (see HOSTING.md).
 
+## Lending with many branches
+
+Loan officer on every loan; a snapshot of where each loan stands (refreshed nightly by one server, or on demand); portfolio at risk by branch, officer and product; a paged collections list with follow-up notes and promises; provisioning by days-late group, posted per branch; write-off against the allowance; recoveries; and repayments from a branch's collections sheet. Measured on 15,003 running loans (45,000 instalments): refresh 13 s, summary 0.4 s, arrears list pages 0.4–0.5 s. The refresh holds a company's loans and instalments in memory, so a book of several hundred thousand loans would need the refresh done in batches. Branch authority and the life of a loan: limits for each branch (a loan, the branch's book, a client's total debt and count of loans), referral to head office with approval that lets the branch lend a loan beyond its limits, rescheduling with carried interest and penalties (undoable, capped per loan), penalty waivers, moving a loan between branches with inter-branch clearing, and borrower groups with their own portfolio at risk. A rescheduled loan keeps a higher risk grade for a set period; part write-offs; top-up (a new loan settling an earlier one); credit insurance with premiums, remittance and claims; and a group rule that stops new lending while a member is late. Not built: collecting a late member's debt from the rest of the group, and restructuring with new fees.
+
 ## Still needed for very large organisations
 
 In rough order of importance:

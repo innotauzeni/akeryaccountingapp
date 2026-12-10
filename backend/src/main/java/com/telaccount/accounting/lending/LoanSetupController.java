@@ -26,13 +26,14 @@ class LoanSetupController {
     record Product(long id, String name, String currencyCode, BigDecimal minAmount, BigDecimal maxAmount, String feeType,
                    BigDecimal feeValue, BigDecimal interestRate, String rateFrequency, String method, String repaymentFrequency,
                    int instalments, String penaltyType, BigDecimal penaltyRate, String penaltyBase, String penaltyFrequency,
-                   int graceDays, boolean active) {
+                   int graceDays, boolean active, BigDecimal insurancePercent) {
     }
 
     record ProductRequest(@NotBlank @Size(max = 100) String name, @NotBlank String currencyCode, @PositiveOrZero BigDecimal minAmount,
                           @PositiveOrZero BigDecimal maxAmount, String feeType, BigDecimal feeValue, BigDecimal interestRate,
                           String rateFrequency, String method, String repaymentFrequency, Integer instalments, String penaltyType,
-                          BigDecimal penaltyRate, String penaltyBase, String penaltyFrequency, Integer graceDays, Boolean active) {
+                          BigDecimal penaltyRate, String penaltyBase, String penaltyFrequency, Integer graceDays, Boolean active,
+                          @PositiveOrZero @Max(100) BigDecimal insurancePercent) {
         Terms terms() {
             return new Terms(feeType, feeValue, interestRate, rateFrequency, method, repaymentFrequency, instalments, penaltyType,
                     penaltyRate, penaltyBase, penaltyFrequency, graceDays);
@@ -63,7 +64,7 @@ class LoanSetupController {
         RequestContext c = RequestContext.get();
         List<Product> rows = jdbc.sql("""
                         select id, name, currency_code, min_amount, max_amount, fee_type, fee_value, interest_rate, rate_frequency, method,
-                               repayment_frequency, instalments, penalty_type, penalty_rate, penalty_base, penalty_frequency, grace_days, active
+                               repayment_frequency, instalments, penalty_type, penalty_rate, penalty_base, penalty_frequency, grace_days, active, insurance_percent
                         from loan_product where company_id = ? and tenant_id = ? order by name""")
                 .params(c.companyId(), c.tenantId()).query(Product.class).list();
         return Listing.inMemory(rows, params, Product::name);
@@ -94,7 +95,7 @@ class LoanSetupController {
         }
         List<Object> values = new ArrayList<>(Arrays.asList(r.name(), r.currencyCode(), r.minAmount(), r.maxAmount(), t.feeType(), t.feeValue(),
                 t.interestRate(), t.rateFrequency(), t.method(), t.repaymentFrequency(), t.instalments(), t.penaltyType(), t.penaltyRate(),
-                t.penaltyBase(), t.penaltyFrequency(), t.graceDays(), !Boolean.FALSE.equals(r.active())));
+                t.penaltyBase(), t.penaltyFrequency(), t.graceDays(), !Boolean.FALSE.equals(r.active()), r.insurancePercent() == null ? BigDecimal.ZERO : r.insurancePercent()));
         try {
             if (id == null) {
                 values.add(c.tenantId());
@@ -102,8 +103,8 @@ class LoanSetupController {
                 jdbc.sql("""
                                 insert into loan_product (name, currency_code, min_amount, max_amount, fee_type, fee_value, interest_rate,
                                   rate_frequency, method, repayment_frequency, instalments, penalty_type, penalty_rate, penalty_base,
-                                  penalty_frequency, grace_days, active, tenant_id, company_id)
-                                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""").params(values).update();
+                                  penalty_frequency, grace_days, active, insurance_percent, tenant_id, company_id)
+                                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""").params(values).update();
             } else {
                 values.add(id);
                 values.add(c.companyId());
@@ -111,7 +112,7 @@ class LoanSetupController {
                 if (jdbc.sql("""
                                 update loan_product set name = ?, currency_code = ?, min_amount = ?, max_amount = ?, fee_type = ?, fee_value = ?,
                                   interest_rate = ?, rate_frequency = ?, method = ?, repayment_frequency = ?, instalments = ?, penalty_type = ?,
-                                  penalty_rate = ?, penalty_base = ?, penalty_frequency = ?, grace_days = ?, active = ?
+                                  penalty_rate = ?, penalty_base = ?, penalty_frequency = ?, grace_days = ?, active = ?, insurance_percent = ?
                                 where id = ? and company_id = ? and tenant_id = ?""").params(values).update() == 0) {
                     throw ApiException.notFound();
                 }

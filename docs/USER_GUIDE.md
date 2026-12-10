@@ -851,3 +851,81 @@ Accounts are matched by account code, so companies that use the same chart line 
 **Material planning** (Manufacturing → Material planning). Choose a period and click **Show**. Every *planned* order that starts in the period (by its scheduled start, or its order date if it has none) is broken into materials, using the recipe's quantities and waste allowance. For each material you see how much is **needed**, how much is **in stock**, how much is **on order** (purchase orders that are open or part-received, not yet delivered), and how much is still **to buy**: needed less stock less on order, never below zero. Red means buy; green means covered.
 
 Below that, **Cost against standard** lists finished orders whose recipe has a standard cost, with the standard and actual cost per unit and in total. The variance is actual less standard, so a positive figure means it cost more than it should have.
+
+## 74. Portfolio risk for lenders with many branches
+
+Go to **Loan → Portfolio Risk**. The screen shows where every loan of the company stands, across all branches (choose one branch at the top right to see only that branch).
+
+- **Cards:** running loans, principal owed, arrears, and *portfolio at risk* (PAR): the share of principal on loans more than 30 days, and more than 90 days, behind.
+- **By days late:** how many loans and how much principal sit in each group (not late, 1 to 30, 31 to 60, 61 to 90, over 90 days), with the percentage to set aside against each group.
+- **By branch, officer and product:** loans, principal, arrears and PAR 1, 30, 60 and 90 for each. Click a name to see its loans below.
+- **Loans behind on payments:** a page at a time, oldest first. Filter by days late, officer or a search. Each loan has a **Notes** button for the collections follow-up (what was said, and any promised date and amount) and, with permission, a list to hand the loan to another officer.
+
+The figures come from a snapshot of every loan, brought up to date each night at 1:30 and whenever someone opens the screen on a new day. **Refresh now** brings it up to date at once. With 15,000 loans a refresh takes about 13 seconds and every report opens in under half a second.
+
+Each loan is looked after by the person who captured it, until it is handed to someone else.
+
+## 75. Setting aside for loans that may not be repaid, and writing them off
+
+**Allowance.** The percentages beside each group of days late say how much to set aside. Change them (you need permission to post) and **Save these percentages**. The table at the bottom shows, for each branch, what it should hold, what it holds, and the difference. **Post the allowance** makes one journal for each branch that needs a change: a cost (*Loan loss expense*) when the allowance rises, released back when it falls. Posting twice in a day changes nothing the second time.
+
+**Write off.** On a loan that is behind on payments, **Write off** takes it out of the loans owed to you. The loss is taken first against that branch's allowance, and any amount beyond it goes to loan loss expense. The loan shows as *written off* and leaves the portfolio. Write-off is done from the branch that holds the loan, and cannot be undone.
+
+**Recovery.** If the client later pays something on a written-off loan, open it and choose **Record recovery**. The money is recorded as *Bad debts recovered* income, not as a repayment.
+
+New accounts are added to the chart: 1365 Loan loss allowance, 6850 Loan loss expense, 4875 Bad debts recovered.
+
+## 76. Repayments from a sheet
+
+Branches often collect many small repayments a day. Go to **Portfolio Risk → Repayments from a sheet**, choose the date and the account the money went into, and paste one loan on each line: loan number, amount, and optionally a reference. Each line is recorded on its own, so a wrong loan number is refused with its reason and the others are still recorded. You must be working in the branch that holds the loans. Up to 500 lines at a time.
+
+## 77. Lending limits and referral to head office
+
+Go to **Loan → Lending Limits**. For the company, and for each branch, you can set:
+
+- **Most for one loan:** the largest single loan the branch may approve and pay out on its own.
+- **Most the branch may have lent:** the most the branch's running loans may come to.
+- **Most one client may owe**, across all branches, and **most running loans** one client may have.
+- **Most reschedules of a loan** (2 if left blank; 0 means a loan may never be rescheduled).
+
+A blank limit means no limit. A branch's own limit wins; where it sets none, the company default applies.
+
+**What happens when a loan is beyond a limit.** The branch cannot approve it or pay it out. The message says which limit it breaks, and offers **Refer to head office** on the loan. A referred loan shows as *Referred* and appears under **Waiting for head office** on the Lending Limits screen. Someone with head office authority, working in the all-branches view, chooses **Approve** or **Reject**. If approved, the branch can pay the loan out even though it is above its limit; if the loan is later edited, the approval is withdrawn. If you lower a limit after a loan was approved, the payout is stopped in the same way.
+
+## 78. Rescheduling a loan, and waiving penalties
+
+On a running loan, **Reschedule** (needs the permission "Reschedule loans and waive penalties"). Give the number of new instalments, the first new due date, and a reason. You may change the interest rate and how often repayments fall, and choose to waive the penalties owing.
+
+The principal still owed is spread over the new instalments. Interest already due, and penalties unless waived, are added to the first new instalment. The old instalments are closed and kept. The loan is no longer in arrears. Nothing is posted to the ledger: only the schedule changes. A loan may be rescheduled up to its limit (2 times unless you set another).
+
+**Undo last reschedule** puts the old schedule back, as long as no repayment has been taken since. A repayment taken before a reschedule cannot be reversed afterwards; undo the reschedule first.
+
+**Waive penalties** removes every penalty now owing on the loan, with a note of why. Penalties still build up if the loan stays late.
+
+## 79. Moving a loan to another branch
+
+With head office authority, open the loan in the all-branches view and choose **Move to another branch**. The loan, its schedule and its future repayments belong to the new branch. In the books, what is owed on the loan comes out of the old branch and goes into the new one, and the two settle through the inter-branch clearing account, which is nil across the company. Repayments taken before the move cannot be reversed afterwards.
+
+## 80. Borrower groups
+
+**Loan → Borrower Groups.** A group has a name, a day it meets, an officer and its members (approved clients; one may be chair or treasurer). Open a loan and choose its group (the borrower must be a member). A group shows its members, what each owes, and all its loans with days late. **Portfolio Risk** has a **By group** table with portfolio at risk for each group. A member with a running loan in the group cannot be removed, and a group with loans cannot be deleted: close it instead.
+
+## 81. A rescheduled loan keeps a higher grade
+
+For a period after a loan is rescheduled, the risk reports grade it as at least a set number of days late, marked *rescheduled*, so it stays in portfolio at risk and in the allowance. Set the grade (31 days unless changed) and the probation (90 days unless changed) on **Lending Limits**; a grade of 0 days switches it off.
+
+## 82. Writing off part of a loan
+
+On **Write off** you may enter an amount of principal. The oldest unpaid principal is reduced first and the loan carries on with what is left. Leave the amount blank to write off all that is owed. The loss is taken against the branch's allowance, then loan loss expense.
+
+## 83. Topping up a loan
+
+On an approved loan, **Pay out and settle an earlier loan**: choose one of the client's running loans (same branch and currency). The earlier loan is settled early from the new loan's money and the client receives the rest, less the fee and insurance premium. If the new loan does not cover the earlier one, nothing is done.
+
+## 84. Credit insurance
+
+Put a premium percentage on the loan product. The premium is kept from the money paid out and held in *Loan insurance payable*. On **Portfolio Risk → Credit insurance** send premiums to the insurer. **Insurance claim** on a loan turns what is owed into a claim on the insurer (*Insurance claims receivable*); **Insurer paid** records the payment, and any shortfall is charged to loan loss expense.
+
+## 85. Group guarantee
+
+On **Lending Limits**, set *Members of a group may not borrow while a loan of the group is more than N days late*. While one member is that late, the other members cannot have a new loan approved or paid out, unless head office approves it.

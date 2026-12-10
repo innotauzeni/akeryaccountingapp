@@ -1,6 +1,6 @@
 export const BADGE: Record<string, string> = {
-  PENDING: 'badge-amber', SUBMITTED: 'badge-amber', APPROVED: 'badge-green', DISBURSED: 'badge-green', CLOSED: '',
-  REJECTED: 'badge-red', BLOCKED: 'badge-red', POSTED: 'badge-green', CANCELLED: 'badge-red',
+  PENDING: 'badge-amber', SUBMITTED: 'badge-amber', REFERRED: 'badge-amber', CLAIMED: 'badge-amber', APPROVED: 'badge-green', DISBURSED: 'badge-green', CLOSED: '',
+  REJECTED: 'badge-red', WRITTEN_OFF: 'badge-red', BLOCKED: 'badge-red', POSTED: 'badge-green', CANCELLED: 'badge-red',
 };
 
 export interface Terms {

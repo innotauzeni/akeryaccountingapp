@@ -276,6 +276,30 @@ export const routes: Routes = [
         loadComponent: () => import('./features/lending/loan-lists').then(m => m.LoanLists),
       },
       {
+        path: 'lending/limits',
+        canActivate: [permitted],
+        data: { permission: 'LON.LIMIT.VIEW' },
+        loadComponent: () => import('./features/lending/limits').then(m => m.Limits),
+      },
+      {
+        path: 'lending/groups',
+        canActivate: [permitted],
+        data: { permission: 'LON.GROUP.VIEW' },
+        loadComponent: () => import('./features/lending/groups').then(m => m.Groups),
+      },
+      {
+        path: 'lending/risk',
+        canActivate: [permitted],
+        data: { permission: 'LON.RISK.VIEW' },
+        loadComponent: () => import('./features/lending/portfolio-risk').then(m => m.PortfolioRisk),
+      },
+      {
+        path: 'lending/repayments/bulk',
+        canActivate: [permitted],
+        data: { permission: 'LON.REPAYMENT.CREATE' },
+        loadComponent: () => import('./features/lending/bulk-repayments').then(m => m.BulkRepayments),
+      },
+      {
         path: 'lending/portfolio',
         canActivate: [permitted],
         data: { permission: 'LON.PORTFOLIO.VIEW' },

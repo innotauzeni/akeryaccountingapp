@@ -1,0 +1,31 @@
+{
+  "Urls": "http://0.0.0.0:5080",
+  "Serilog": {
+    "MinimumLevel": { "Default": "Information", "Override": { "Microsoft.AspNetCore": "Warning" } },
+    "WriteTo": [
+      { "Name": "File", "Args": { "path": "logs/mcz-sageapi-.log", "rollingInterval": "Day", "retainedFileCountLimit": 30 } }
+    ]
+  },
+  "Security": {
+    "ApiKey": "REPLACE_WITH_A_LONG_RANDOM_KEY"
+  },
+  "Sage": {
+    "Server": "SAGESERVER\\EVOLUTION",
+    "CompanyDatabase": "REPLACE_WITH_MCZ_COMPANY_DB",
+    "CommonDatabase": "SageCommon",
+    "SqlUser": "",
+    "SqlPassword": "",
+    "TrustServerCertificate": true,
+    "LicenceSerial": "REPLACE_WITH_CHIPS_SDK_SERIAL",
+    "LicenceAuthCode": "REPLACE_WITH_CHIPS_SDK_AUTHCODE",
+    "BaseCurrencyCode": "USD",
+    "DefaultWarehouse": "",
+    "AllowedRegistrationFingerprints": [
+      "c081db316f8bb83de3198dc07366ec427962126f5201e372d16b4d5e8da6423c"
+    ],
+    "CustomerDefaults": {
+      "AccountGroup": null,
+      "Area": null
+    }
+  }
+}
