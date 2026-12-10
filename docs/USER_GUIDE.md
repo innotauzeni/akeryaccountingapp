@@ -929,3 +929,7 @@ Put a premium percentage on the loan product. The premium is kept from the money
 ## 85. Group guarantee
 
 On **Lending Limits**, set *Members of a group may not borrow while a loan of the group is more than N days late*. While one member is that late, the other members cannot have a new loan approved or paid out, unless head office approves it.
+
+## 86. Part-month pay
+
+A pay run now pays basic salary for the calendar days a person was employed in the month: someone who starts on the 16th of a 31-day month is paid 16/31 of the salary, someone whose end date is the 10th is paid 10/31. The payslip line says how many days (for example *Basic salary (16 of 31 days)*). Allowances and deductions on the employee are not pro-rated, nor is the monthly tax credit: adjust the payslip if they should be.

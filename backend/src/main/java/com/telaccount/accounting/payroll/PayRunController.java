@@ -112,10 +112,10 @@ public class PayRunController {
                 .params(c.companyId(), c.tenantId(), branch, r.month(), r.currencyCode()).query(Long.class).single() > 0) {
             throw ApiException.bad("This month already has a " + r.currencyCode() + " pay run for this branch");
         }
-        record Staff(long id, Long costCentreId, BigDecimal basicSalary, BigDecimal taxCredit) {
+        record Staff(long id, Long costCentreId, BigDecimal basicSalary, BigDecimal taxCredit, java.time.LocalDate startDate, java.time.LocalDate endDate) {
         }
         List<Staff> staff = jdbc.sql("""
-                        select id, cost_centre_id, basic_salary, tax_credit from employee
+                        select id, cost_centre_id, basic_salary, tax_credit, start_date, end_date from employee
                         where company_id = ? and tenant_id = ? and branch_id = ? and currency_code = ? and start_date <= ?
                           and (end_date is null or end_date >= ?) order by full_name""")
                 .params(c.companyId(), c.tenantId(), branch, r.currencyCode(), month.atEndOfMonth(), month.atDay(1))
@@ -137,7 +137,16 @@ public class PayRunController {
                               other_deductions, net, nssa_employer, training_levy) values (?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0)""")
                     .params(Arrays.asList(run, e.id(), e.costCentreId())).update(slipKey);
             long slip = slipKey.getKey().longValue();
-            addLine(slip, "Basic salary", "EARNING", true, true, e.basicSalary());
+            // someone who joined or left part-way through the month is paid for the calendar days they were employed
+            java.time.LocalDate from = e.startDate().isAfter(month.atDay(1)) ? e.startDate() : month.atDay(1);
+            java.time.LocalDate to = e.endDate() != null && e.endDate().isBefore(month.atEndOfMonth()) ? e.endDate() : month.atEndOfMonth();
+            long days = java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1;
+            if (days < month.lengthOfMonth()) {
+                BigDecimal part = e.basicSalary().multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(month.lengthOfMonth()), 2, java.math.RoundingMode.HALF_UP);
+                addLine(slip, "Basic salary (" + days + " of " + month.lengthOfMonth() + " days)", "EARNING", true, true, part);
+            } else {
+                addLine(slip, "Basic salary", "EARNING", true, true, e.basicSalary());
+            }
             jdbc.sql("""
                             insert into payslip_line (payslip_id, name, kind, taxable, pensionable, amount)
                             select ?, i.name, i.kind, i.taxable, i.pensionable, x.amount from employee_item x
