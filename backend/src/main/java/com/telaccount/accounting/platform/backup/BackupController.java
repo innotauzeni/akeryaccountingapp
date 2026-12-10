@@ -41,7 +41,7 @@ class BackupController {
         owner();
         List<Row> rows = jdbc.sql("select id, file_name, size_bytes, kind, status, message, seconds, created_by, created_at from db_backup order by id desc limit 200")
                 .query((rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getInt(7),
-                        rs.getString(8), rs.getTimestamp(9).toInstant())).list();
+                        rs.getString(8), rs.getObject(9, java.time.LocalDateTime.class).toInstant(java.time.ZoneOffset.UTC))).list();
         return Map.of("settings", backups.settings(), "items", rows);
     }
 
@@ -70,7 +70,7 @@ class BackupController {
         Row row = find(id);
         Path file = backups.fileOf(row.fileName());
         if (file == null) {
-            throw ApiException.notFound();
+            throw ApiException.bad("The file is not on this server. With several servers, keep the backup folder on storage they all share");
         }
         logs.audit("EXPORT", "DatabaseBackup", id, null, row.fileName());
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/gzip"))
@@ -91,7 +91,7 @@ class BackupController {
     private Row find(long id) {
         return jdbc.sql("select id, file_name, size_bytes, kind, status, message, seconds, created_by, created_at from db_backup where id = ?").param(id)
                 .query((rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getInt(7),
-                        rs.getString(8), rs.getTimestamp(9).toInstant())).optional().orElseThrow(ApiException::notFound);
+                        rs.getString(8), rs.getObject(9, java.time.LocalDateTime.class).toInstant(java.time.ZoneOffset.UTC))).optional().orElseThrow(ApiException::notFound);
     }
 
     private static void owner() {

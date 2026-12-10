@@ -40,11 +40,14 @@ public class BackupService {
     private final boolean enabled;
     private final int keepDays;
     private final AtomicBoolean running = new AtomicBoolean();
+    private final com.telaccount.accounting.platform.cluster.JobLock jobs;
 
     BackupService(JdbcClient jdbc, @Value("${app.backup.dir:backups}") String dir, @Value("${app.backup.mysqldump:mysqldump}") String program,
                   @Value("${app.backup.enabled:true}") boolean enabled, @Value("${app.backup.cron:0 30 23 * * *}") String schedule,
                   @Value("${app.backup.keep-days:30}") int keepDays, @Value("${spring.datasource.url}") String url,
-                  @Value("${spring.datasource.username:}") String user, @Value("${spring.datasource.password:}") String password) {
+                  @Value("${spring.datasource.username:}") String user, @Value("${spring.datasource.password:}") String password,
+                  com.telaccount.accounting.platform.cluster.JobLock jobs) {
+        this.jobs = jobs;
         this.jdbc = jdbc;
         this.folder = Path.of(dir).toAbsolutePath().normalize();
         this.program = program;
@@ -78,8 +81,9 @@ public class BackupService {
 
     @Scheduled(cron = "${app.backup.cron:0 30 23 * * *}")
     void nightly() {
+        // Every server fires at the same moment; the one that takes the lock backs up, and the lock outlasts the others' firing
         if (enabled) {
-            run("SCHEDULED", "scheduler");
+            jobs.run("backup-nightly", java.time.Duration.ofMinutes(10), false, () -> run("SCHEDULED", "scheduler"));
         }
     }
 

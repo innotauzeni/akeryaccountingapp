@@ -38,8 +38,10 @@ public class MfaService {
     private final PasswordEncoder passwords;
     private final String secretKey;
     private final SecureRandom random = new SecureRandom();
+    private final com.telaccount.accounting.platform.cluster.JobLock jobs;
 
-    MfaService(JdbcClient jdbc, PasswordEncoder passwords, @Value("${app.secret-key:}") String secretKey) {
+    MfaService(JdbcClient jdbc, PasswordEncoder passwords, @Value("${app.secret-key:}") String secretKey, com.telaccount.accounting.platform.cluster.JobLock jobs) {
+        this.jobs = jobs;
         this.jdbc = jdbc;
         this.passwords = passwords;
         this.secretKey = secretKey;
@@ -125,17 +127,17 @@ public class MfaService {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = HexFormat.of().formatHex(bytes);
-        jdbc.sql("insert into mfa_challenge (token_hash, user_id, expires_at) values (?, ?, ?)")
-                .params(TokenService.hash(token), userId, java.sql.Timestamp.from(Instant.now().plusSeconds(CHALLENGE_MINUTES * 60L))).update();
+        jdbc.sql("insert into mfa_challenge (token_hash, user_id, expires_at) values (?, ?, utc_timestamp(6) + interval ? second)")
+                .params(TokenService.hash(token), userId, CHALLENGE_MINUTES * 60).update();
         return token;
     }
 
     /** Checks the code against the challenge. Five wrong codes void it, and the person must enter the password again. */
     @Transactional(noRollbackFor = ApiException.class)
     public long redeem(String token, String code) {
-        var row = jdbc.sql("select id, user_id, attempts, expires_at from mfa_challenge where token_hash = ? for update").param(TokenService.hash(token))
-                .query((rs, n) -> new Object[]{rs.getLong(1), rs.getLong(2), rs.getInt(3), rs.getTimestamp(4).toInstant()}).list().stream().findFirst().orElse(null);
-        if (row == null || ((Instant) row[3]).isBefore(Instant.now())) {
+        var row = jdbc.sql("select id, user_id, attempts, expires_at < utc_timestamp(6) from mfa_challenge where token_hash = ? for update").param(TokenService.hash(token))
+                .query((rs, n) -> new Object[]{rs.getLong(1), rs.getLong(2), rs.getInt(3), rs.getBoolean(4)}).list().stream().findFirst().orElse(null);
+        if (row == null || (Boolean) row[3]) {
             throw ApiException.unauthorized("That sign-in has expired. Enter your password again");
         }
         long id = (Long) row[0], user = (Long) row[1];
@@ -153,7 +155,7 @@ public class MfaService {
 
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
     void sweep() {
-        jdbc.sql("delete from mfa_challenge where expires_at < utc_timestamp(6)").update();
+        jobs.run("sweep-mfa", java.time.Duration.ofMinutes(50), false, () -> jdbc.sql("delete from mfa_challenge where expires_at < utc_timestamp(6)").update());
     }
 
     /** An app code (once only), or a recovery code (once only). */

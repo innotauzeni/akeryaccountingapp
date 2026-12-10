@@ -25,6 +25,8 @@ public class TokenService {
     TokenService(@Value("${app.jwt-secret}") String secret, @Value("${app.access-token-minutes}") long minutes) {
         byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
         if (secret.isBlank()) {
+            // Fine for trying the system out. In use, every restart signs everyone out, and a second server cannot accept this one's sign-ins.
+            org.slf4j.LoggerFactory.getLogger(TokenService.class).warn("JWT_SECRET is not set: sign-ins use a random key that is lost at every restart and is not shared between servers. Set JWT_SECRET (32+ characters) for real use");
             bytes = new byte[32];
             random.nextBytes(bytes);
         } else if (bytes.length < 32) {

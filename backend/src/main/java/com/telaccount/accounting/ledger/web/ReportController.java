@@ -32,7 +32,8 @@ class ReportController {
                  BigDecimal amount, BigDecimal debit, BigDecimal credit, BigDecimal balance) {
     }
 
-    record Ledger(String account, BigDecimal opening, List<Entry> entries, BigDecimal closing, boolean truncated) {
+    /** One page of an account's entries: the balance on each runs on from the opening balance and from the earlier pages. */
+    record Ledger(String account, BigDecimal opening, List<Entry> entries, BigDecimal closing, boolean truncated, long total, int page) {
     }
 
     private static final int LIMIT = 5000;
@@ -41,7 +42,11 @@ class ReportController {
     private final AccountRepository accounts;
     private final FiscalYearRepository years;
 
-    ReportController(JdbcClient jdbc, AccountRepository accounts, FiscalYearRepository years) {
+    private final int inlineLines;
+
+    ReportController(JdbcClient jdbc, AccountRepository accounts, FiscalYearRepository years,
+                     @org.springframework.beans.factory.annotation.Value("${app.reports.inline-lines:2000}") int inlineLines) {
+        this.inlineLines = inlineLines;
         this.jdbc = jdbc;
         this.accounts = accounts;
         this.years = years;
@@ -159,12 +164,15 @@ class ReportController {
                 .param("kind", kind).param("today", LocalDate.now()).query(Ageing.class).list();
     }
 
+    /** page and size choose which entries; the running balance is right on every page. A page holds at most 5,000. */
     @GetMapping("/ledger")
     @PreAuthorize("hasAuthority('RPT.LEDGER.VIEW')")
-    Ledger ledger(@RequestParam long accountId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+    Ledger ledger(@RequestParam long accountId, @RequestParam LocalDate from, @RequestParam LocalDate to,
+                  @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "5000") int size) {
         Account account = accounts.findById(accountId)
                 .filter(a -> a.getCompanyId().equals(RequestContext.get().companyId()))
                 .orElseThrow(ApiException::notFound);
+        int pageSize = Math.max(1, Math.min(size, LIMIT)), pageNumber = Math.max(0, page);
         boolean profitAndLoss = account.getAccountType().equals("INCOME") || account.getAccountType().equals("EXPENSE");
         LocalDate since = profitAndLoss ? yearStart(from, to) : LocalDate.of(1900, 1, 1);
         BigDecimal opening = scoped("""
@@ -172,25 +180,37 @@ class ReportController {
                 where b.tenant_id = :tenant and b.company_id = :company and b.account_id = :account
                   and b.balance_date >= :since and b.balance_date < :from %s""")
                 .param("account", accountId).param("since", since).param("from", from).query(BigDecimal.class).single();
-        record Raw(Long journalId, LocalDate journalDate, String journalNumber, String description, String currencyCode,
-                   BigDecimal amount, BigDecimal baseDebit, BigDecimal baseCredit) {
+        record Totals(long lineCount, BigDecimal debit, BigDecimal credit) {
         }
-        List<Raw> raw = scoped("""
-                select j.id journal_id, j.journal_date, j.journal_number, coalesce(l.description, j.description) description,
-                       j.currency_code, l.debit - l.credit amount, l.base_debit, l.base_credit
+        Totals totals = scoped("""
+                select count(*) line_count, coalesce(sum(l.base_debit), 0) debit, coalesce(sum(l.base_credit), 0) credit
                 from journal_line l join journal j on j.id = l.journal_id
                 where j.tenant_id = :tenant and j.company_id = :company and l.account_id = :account
-                  and j.status in ('POSTED','REVERSED') and j.journal_date between :from and :to %s
-                order by j.journal_date, j.id, l.line_no limit 5001""", "j")
-                .param("account", accountId).param("from", from).param("to", to).query(Raw.class).list();
-        List<Entry> entries = new ArrayList<>();
-        BigDecimal balance = opening;
-        for (Raw r : raw.subList(0, Math.min(raw.size(), LIMIT))) {
-            balance = balance.add(r.baseDebit()).subtract(r.baseCredit());
-            entries.add(new Entry(r.journalId(), r.journalDate(), r.journalNumber(), r.description(), r.currencyCode(),
-                    r.amount(), r.baseDebit(), r.baseCredit(), balance));
+                  and j.status in ('POSTED','REVERSED') and j.journal_date between :from and :to %s""", "j")
+                .param("account", accountId).param("from", from).param("to", to).query(Totals.class).single();
+        record Raw(Long journalId, LocalDate journalDate, String journalNumber, String description, String currencyCode,
+                   BigDecimal amount, BigDecimal baseDebit, BigDecimal baseCredit, BigDecimal running) {
         }
-        return new Ledger(account.getCode() + " " + account.getName(), opening, entries, balance, raw.size() > LIMIT);
+        // The running total is worked out over every entry, then a page is cut from it
+        List<Raw> raw = scoped("""
+                select * from (
+                  select j.id journal_id, j.journal_date, j.journal_number, coalesce(l.description, j.description) description,
+                         j.currency_code, l.debit - l.credit amount, l.base_debit, l.base_credit, l.line_no,
+                         sum(l.base_debit - l.base_credit) over (order by j.journal_date, j.id, l.line_no) running
+                  from journal_line l join journal j on j.id = l.journal_id
+                  where j.tenant_id = :tenant and j.company_id = :company and l.account_id = :account
+                    and j.status in ('POSTED','REVERSED') and j.journal_date between :from and :to %s) t
+                order by t.journal_date, t.journal_id, t.line_no limit :size offset :offset""", "j")
+                .param("account", accountId).param("from", from).param("to", to).param("size", pageSize).param("offset", (long) pageNumber * pageSize)
+                .query(Raw.class).list();
+        List<Entry> entries = new ArrayList<>();
+        for (Raw r : raw) {
+            entries.add(new Entry(r.journalId(), r.journalDate(), r.journalNumber(), r.description(), r.currencyCode(),
+                    r.amount(), r.baseDebit(), r.baseCredit(), opening.add(r.running())));
+        }
+        BigDecimal closing = opening.add(totals.debit()).subtract(totals.credit());
+        boolean more = (long) (pageNumber + 1) * pageSize < totals.lineCount();
+        return new Ledger(account.getCode() + " " + account.getName(), opening, entries, closing, more, totals.lineCount(), pageNumber);
     }
 
     record Flow(String activity, String code, String name, BigDecimal amount) {
@@ -235,17 +255,23 @@ class ReportController {
         record Line(Long accountId, Long journalId, LocalDate journalDate, String journalNumber, String description,
                     String reference, String branch, BigDecimal baseDebit, BigDecimal baseCredit) {
         }
-        List<Line> lines = scoped("""
+        long totalLines = scoped("""
+                select count(*) from journal_line l join journal j on j.id = l.journal_id
+                where j.tenant_id = :tenant and j.company_id = :company and j.status in ('POSTED','REVERSED')
+                  and j.journal_date between :from and :to %s""", "j")
+                .param("from", from).param("to", to).query(Long.class).single();
+        // A small ledger comes whole. A large one comes as the totals of every account, and each account's entries are fetched a page at a time.
+        boolean paged = totalLines > inlineLines;
+        List<Line> lines = paged ? List.of() : scoped("""
                 select l.account_id, j.id journal_id, j.journal_date, j.journal_number, coalesce(l.description, j.description) description,
                        j.reference, b.name branch, l.base_debit, l.base_credit
                 from journal_line l join journal j on j.id = l.journal_id join branch b on b.id = j.branch_id
                 where j.tenant_id = :tenant and j.company_id = :company and j.status in ('POSTED','REVERSED')
                   and j.journal_date between :from and :to %s
-                order by l.account_id, j.journal_date, j.id, l.line_no limit 20001""", "j")
+                order by l.account_id, j.journal_date, j.id, l.line_no""", "j")
                 .param("from", from).param("to", to).query(Line.class).list();
-        boolean truncated = lines.size() > 20000;
         Map<Long, List<Line>> byAccount = new HashMap<>();
-        lines.stream().limit(20000).forEach(l -> byAccount.computeIfAbsent(l.accountId(), k -> new ArrayList<>()).add(l));
+        lines.forEach(l -> byAccount.computeIfAbsent(l.accountId(), k -> new ArrayList<>()).add(l));
         List<BookAccount> book = new ArrayList<>();
         for (TrialRow row : trialBalance(from, to).rows()) {
             if (row.accountId() == null) {
@@ -260,7 +286,7 @@ class ReportController {
             }
             book.add(new BookAccount(row.accountId(), row.code(), row.name(), row.opening(), row.debit(), row.credit(), row.closing(), entries));
         }
-        return new Book(book, truncated);
+        return new Book(book, false, paged, totalLines);
     }
 
     record BookEntry(Long journalId, LocalDate date, String number, String description, String reference, String branch,
@@ -271,7 +297,7 @@ class ReportController {
                        BigDecimal closing, List<BookEntry> entries) {
     }
 
-    record Book(List<BookAccount> accounts, boolean truncated) {
+    record Book(List<BookAccount> accounts, boolean truncated, boolean paged, long totalLines) {
     }
 
     private JdbcClient.StatementSpec scoped(String sql) {

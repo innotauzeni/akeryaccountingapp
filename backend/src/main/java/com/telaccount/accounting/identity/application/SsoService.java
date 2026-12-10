@@ -30,7 +30,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -62,7 +61,7 @@ public class SsoService {
     public record Redeemed(long userId, String forwardedFor) {
     }
 
-    private record Found(String issuer, String clientId, String secretCipher, String emailDomains, boolean enabled, boolean enforce, Timestamp verifiedAt) {
+    private record Found(String issuer, String clientId, String secretCipher, String emailDomains, boolean enabled, boolean enforce, java.time.LocalDateTime verifiedAt) {
     }
 
     private record Discovery(String authorize, String token, String jwks) {
@@ -75,10 +74,13 @@ public class SsoService {
     private final boolean allowInsecure;
     private final String publicUrl;
     private final SecureRandom random = new SecureRandom();
+    private final com.telaccount.accounting.platform.cluster.JobLock jobs;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
 
     SsoService(JdbcClient jdbc, AppUserRepository users, ObjectMapper json, @Value("${app.secret-key:}") String secretKey,
-               @Value("${app.sso.allow-insecure:false}") boolean allowInsecure, @Value("${app.public-url:}") String publicUrl) {
+               @Value("${app.sso.allow-insecure:false}") boolean allowInsecure, @Value("${app.public-url:}") String publicUrl,
+               com.telaccount.accounting.platform.cluster.JobLock jobs) {
+        this.jobs = jobs;
         this.jdbc = jdbc;
         this.users = users;
         this.json = json;
@@ -91,7 +93,7 @@ public class SsoService {
         Found f = find(tenantId);
         return f == null ? new Config(false, false, "", "", false, "", false, null)
                 : new Config(true, f.enabled(), f.issuer(), f.clientId(), true, f.emailDomains().replace(",", ", "), f.enforce(),
-                f.verifiedAt() == null ? null : f.verifiedAt().toInstant());
+                f.verifiedAt() == null ? null : f.verifiedAt().toInstant(java.time.ZoneOffset.UTC));
     }
 
     /** The address the identity provider must be told about (an allowed redirect address). */
@@ -124,7 +126,7 @@ public class SsoService {
         }
         discover(issuer); // fails with a clear message if the address is wrong
         boolean same = old != null && old.issuer().equals(issuer) && old.clientId().equals(r.clientId().trim()) && secret == null;
-        Timestamp verified = same ? old.verifiedAt() : null;
+        java.time.LocalDateTime verified = same ? old.verifiedAt() : null;
         if (r.enforce() && verified == null) {
             throw ApiException.bad("Sign in once with single sign-on to prove it works, then make it compulsory");
         }
@@ -149,8 +151,8 @@ public class SsoService {
         Discovery d = discover(row[1]);
         String state = token(), nonce = token(), verifier = token();
         String redirect = redirectUri(requestBase);
-        jdbc.sql("insert into sso_login (state_hash, tenant_id, nonce, verifier, redirect_uri, expires_at) values (?, ?, ?, ?, ?, ?)")
-                .params(TokenService.hash(state), Long.parseLong(row[0]), nonce, verifier, redirect, Timestamp.from(Instant.now().plus(Duration.ofMinutes(LOGIN_MINUTES)))).update();
+        jdbc.sql("insert into sso_login (state_hash, tenant_id, nonce, verifier, redirect_uri, expires_at) values (?, ?, ?, ?, ?, utc_timestamp(6) + interval ? minute)")
+                .params(TokenService.hash(state), Long.parseLong(row[0]), nonce, verifier, redirect, LOGIN_MINUTES).update();
         return d.authorize() + (d.authorize().contains("?") ? "&" : "?") + "response_type=code&scope=" + enc("openid email profile") + "&client_id=" + enc(row[2])
                 + "&redirect_uri=" + enc(redirect) + "&state=" + enc(state) + "&nonce=" + enc(nonce) + "&login_hint=" + enc(email.trim())
                 + "&code_challenge=" + enc(Base64.getUrlEncoder().withoutPadding().encodeToString(sha256(verifier))) + "&code_challenge_method=S256";
@@ -162,9 +164,9 @@ public class SsoService {
         if (state == null || state.isBlank()) {
             return new Outcome(null, "That sign-in link is not valid. Start again");
         }
-        var login = jdbc.sql("select id, tenant_id, nonce, verifier, redirect_uri, expires_at from sso_login where state_hash = ? for update").param(TokenService.hash(state))
-                .query((rs, n) -> new Object[]{rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getTimestamp(6).toInstant()}).list().stream().findFirst().orElse(null);
-        if (login == null || ((Instant) login[5]).isBefore(Instant.now())) {
+        var login = jdbc.sql("select id, tenant_id, nonce, verifier, redirect_uri, expires_at < utc_timestamp(6) from sso_login where state_hash = ? for update").param(TokenService.hash(state))
+                .query((rs, n) -> new Object[]{rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getBoolean(6)}).list().stream().findFirst().orElse(null);
+        if (login == null || (Boolean) login[5]) {
             return new Outcome(null, "That sign-in took too long or was already used. Start again");
         }
         jdbc.sql("delete from sso_login where id = ?").param(login[0]).update(); // each sign-in is used once
@@ -198,8 +200,8 @@ public class SsoService {
             }
             jdbc.sql("update sso_provider set verified_at = coalesce(verified_at, utc_timestamp(6)) where tenant_id = ?").param(tenantId).update();
             String ticket = token();
-            jdbc.sql("insert into sso_ticket (ticket_hash, user_id, forwarded_for, expires_at) values (?, ?, ?, ?)")
-                    .params(TokenService.hash(ticket), user.getId(), forwardedFor == null ? null : clip(forwardedFor), Timestamp.from(Instant.now().plusSeconds(TICKET_SECONDS))).update();
+            jdbc.sql("insert into sso_ticket (ticket_hash, user_id, forwarded_for, expires_at) values (?, ?, ?, utc_timestamp(6) + interval ? second)")
+                    .params(TokenService.hash(ticket), user.getId(), forwardedFor == null ? null : clip(forwardedFor), TICKET_SECONDS).update();
             return new Outcome(ticket, null);
         } catch (ApiException e) {
             return new Outcome(null, e.getMessage());
@@ -211,9 +213,9 @@ public class SsoService {
     /** The browser swaps its ticket for a session, once. */
     @Transactional
     public Redeemed redeem(String ticket) {
-        var row = jdbc.sql("select id, user_id, forwarded_for, expires_at from sso_ticket where ticket_hash = ? for update").param(TokenService.hash(ticket))
-                .query((rs, n) -> new Object[]{rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getTimestamp(4).toInstant()}).list().stream().findFirst().orElse(null);
-        if (row == null || ((Instant) row[3]).isBefore(Instant.now())) {
+        var row = jdbc.sql("select id, user_id, forwarded_for, expires_at < utc_timestamp(6) from sso_ticket where ticket_hash = ? for update").param(TokenService.hash(ticket))
+                .query((rs, n) -> new Object[]{rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getBoolean(4)}).list().stream().findFirst().orElse(null);
+        if (row == null || (Boolean) row[3]) {
             throw ApiException.unauthorized("That sign-in has expired. Start again");
         }
         jdbc.sql("delete from sso_ticket where id = ?").param(row[0]).update();
@@ -222,8 +224,10 @@ public class SsoService {
 
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 90_000)
     void sweep() {
-        jdbc.sql("delete from sso_login where expires_at < utc_timestamp(6)").update();
-        jdbc.sql("delete from sso_ticket where expires_at < utc_timestamp(6)").update();
+        jobs.run("sweep-sso", java.time.Duration.ofMinutes(50), false, () -> {
+            jdbc.sql("delete from sso_login where expires_at < utc_timestamp(6)").update();
+            jdbc.sql("delete from sso_ticket where expires_at < utc_timestamp(6)").update();
+        });
     }
 
     // ---- talking to the identity provider
@@ -326,7 +330,7 @@ public class SsoService {
 
     private Found find(long tenantId) {
         return jdbc.sql("select issuer, client_id, secret_cipher, email_domains, enabled, enforce, verified_at from sso_provider where tenant_id = ?").param(tenantId)
-                .query((rs, n) -> new Found(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getBoolean(5), rs.getBoolean(6), rs.getTimestamp(7))).list().stream().findFirst().orElse(null);
+                .query((rs, n) -> new Found(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getBoolean(5), rs.getBoolean(6), rs.getObject(7, java.time.LocalDateTime.class))).list().stream().findFirst().orElse(null);
     }
 
     private String token() {

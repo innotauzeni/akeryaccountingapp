@@ -818,3 +818,16 @@ For organisations that already manage their people in Microsoft Entra ID (Azure 
 **What is checked.** The identity provider's signature (from its published keys), who issued it, that it was meant for this application, that it has not expired, and that it answers this sign-in and not an older one. The client secret is stored encrypted and never shown again.
 
 **Hosting notes.** The address must be https (except for tests). Set `APP_PUBLIC_URL` to the public address of the system if it sits behind a proxy and the redirect address shown is wrong. The identity provider must be reachable from the server.
+
+## 69. Very large reports
+
+When a period holds a great many entries, the **General ledger** does not try to show them all at once. It shows the totals of every account and a note saying how many entries there are. Open an account with **Show entries**, then **Show more** for the next page; the balances are always right. Excel and PDF are replaced by **Download everything (CSV)**.
+
+## 70. Report downloads
+
+Go to **Reports → Report downloads** (you need the Report downloads permission, plus permission to export the report itself).
+
+1. Choose what you need: a list of one kind of document (invoices, bills and so on) for a period, or the whole general ledger.
+2. Click **Prepare**. It is made in the background, so you can carry on working. You can have two being prepared at a time.
+3. When the status says **Ready**, click **Download**. The file is a CSV that opens in Excel, with the running balance on every ledger line.
+4. Files are deleted after 7 days. You can delete them sooner. Other people cannot see or fetch your files.

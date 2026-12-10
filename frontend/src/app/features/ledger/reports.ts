@@ -36,12 +36,19 @@ const round = (n: number) => Math.round(n * 10000) / 10000;
             </select></label>
         <label><span class="label">From</span><input type="date" class="input !w-auto" [(ngModel)]="from" (change)="load()" /></label>
         <label><span class="label">To</span><input type="date" class="input !w-auto" [(ngModel)]="to" (change)="load()" /></label>
-        <button *hasPermission="permission + '.EXPORT'" class="btn-light" (click)="excel()"><app-icon name="download" /> Excel</button>
-        <button *hasPermission="permission + '.EXPORT'" class="btn-light" (click)="pdf()"><app-icon name="download" /> PDF</button>
+        @if (!paged()) {
+          <button *hasPermission="permission + '.EXPORT'" class="btn-light" (click)="excel()"><app-icon name="download" /> Excel</button>
+          <button *hasPermission="permission + '.EXPORT'" class="btn-light" (click)="pdf()"><app-icon name="download" /> PDF</button>
+        } @else {
+          <button *hasPermission="permission + '.EXPORT'" class="btn-light" (click)="background()"><app-icon name="download" /> Download everything (CSV)</button>
+        }
         <button class="btn" (click)="print()"><app-icon name="print" /> Print</button>
       </div>
     </div>
 
+      @if (paged()) {
+        <p class="card mb-4 text-slate-600 dark:text-slate-300">This period has {{ totalLines() | number }} entries, too many to show at once. Totals are shown for every account; open an account to see its entries a page at a time, or choose <b>Download everything (CSV)</b> to get the whole ledger as a file prepared in the background (find it under <a class="underline" routerLink="/reports/downloads">Report downloads</a>).</p>
+      }
       @for (a of shown(); track a.accountId) {
         <section class="card mb-4 overflow-x-auto !p-0">
           <h2 class="px-3 py-2 font-bold">{{ a.code }} {{ a.name }}</h2>
@@ -52,7 +59,7 @@ const round = (n: number) => Math.round(n * 10000) / 10000;
             </thead>
             <tbody class="tabular-nums">
               <tr class="font-medium"><td class="px-3 py-1.5" [attr.colspan]="consolidated() ? 7 : 6">Opening balance</td><td class="px-3 text-right">{{ side(a.opening) }}</td></tr>
-              @for (e of a.entries; track $index) {
+              @for (e of rows(a); track $index) {
                 <tr class="border-t border-slate-100 dark:border-slate-800">
                   <td class="px-3 py-1.5 whitespace-nowrap">{{ e.date | date: 'dd MMM yyyy' }}</td>
                   <td class="px-3 py-1.5 whitespace-nowrap"><a class="hover:underline" routerLink="/journals" [queryParams]="{ id: e.journalId }">{{ e.number }}</a></td>
@@ -62,6 +69,15 @@ const round = (n: number) => Math.round(n * 10000) / 10000;
                   <td class="px-3 py-1.5 text-right whitespace-nowrap">{{ side(e.balance) }}</td>
                 </tr>
               }
+              @if (paged()) {
+                <tr class="print:hidden"><td class="px-3 py-2" [attr.colspan]="consolidated() ? 8 : 7">
+                  @if (!pages()[a.accountId]) { <button class="btn-light" (click)="more(a)">Show entries</button> }
+                  @else {
+                    <span class="text-slate-500">Showing {{ pages()[a.accountId].entries.length | number }} of {{ pages()[a.accountId].total | number }}</span>
+                    @if (pages()[a.accountId].more) { <button class="btn-light ml-3" [disabled]="busy()" (click)="more(a)">Show more</button> }
+                  }
+                </td></tr>
+              }
               <tr class="border-t-2 border-slate-400 font-bold">
                 <td class="px-3 py-2" [attr.colspan]="consolidated() ? 5 : 4">Closing balance</td>
                 <td class="px-3 text-right">{{ a.debit | number: '1.2-2' }}</td><td class="px-3 text-right">{{ a.credit | number: '1.2-2' }}</td><td class="px-3 text-right whitespace-nowrap">{{ side(a.closing) }}</td>
@@ -70,7 +86,6 @@ const round = (n: number) => Math.round(n * 10000) / 10000;
           </table>
         </section>
       } @empty { <p class="card py-12 text-center text-slate-400">Nothing posted for these dates</p> }
-      @if (truncated()) { <p class="p-3 text-red-600">Only the first 20,000 entries are shown. Narrow the dates for a complete ledger.</p> }
       <p class="text-xs text-slate-400">Dr is a debit balance, Cr a credit balance.</p>
   `,
 })
@@ -84,7 +99,10 @@ export class Reports implements OnInit {
   readonly options = signal<Options | null>(null);
   readonly accounts = signal<Account[]>([]);
   readonly chosen = signal<number | null>(Number(this.route.snapshot.queryParamMap.get('account')) || null);
-  readonly truncated = signal(false);
+  readonly paged = signal(false);
+  readonly totalLines = signal(0);
+  readonly busy = signal(false);
+  readonly pages = signal<Record<number, { entries: Entry[]; next: number; more: boolean; total: number }>>({});
   readonly shown = computed(() => this.chosen() ? this.accounts().filter(a => a.accountId === this.chosen()) : this.accounts());
   readonly consolidated = computed(() => !this.session.me()?.branchId);
   readonly scope = computed(() => {
@@ -105,9 +123,36 @@ export class Reports implements OnInit {
     if (!this.from || !this.to) return;
     const params = { from: this.from, to: this.to };
     await this.run(async () => {
-      const book = await firstValueFrom(this.http.get<{ accounts: Account[]; truncated: boolean }>('/api/reports/general-ledger', { params }));
+      const book = await firstValueFrom(this.http.get<{ accounts: Account[]; paged: boolean; totalLines: number }>('/api/reports/general-ledger', { params }));
+      this.pages.set({});
+      this.paged.set(book.paged);
+      this.totalLines.set(book.totalLines);
       this.accounts.set(book.accounts);
-      this.truncated.set(book.truncated);
+    });
+  }
+
+  rows(a: Account): Entry[] {
+    return this.paged() ? this.pages()[a.accountId]?.entries ?? [] : a.entries;
+  }
+
+  /** In a big period an account's entries come a page at a time. */
+  async more(a: Account): Promise<void> {
+    const have = this.pages()[a.accountId];
+    this.busy.set(true);
+    await this.run(async () => {
+      const page = have?.next ?? 0;
+      const got = await firstValueFrom(this.http.get<{ entries: Entry[]; truncated: boolean; total: number }>('/api/reports/ledger',
+        { params: { accountId: a.accountId, from: this.from, to: this.to, page, size: 500 } }));
+      this.pages.update(p => ({ ...p, [a.accountId]: { entries: [...(have?.entries ?? []), ...got.entries], next: page + 1, more: got.truncated, total: got.total } }));
+    });
+    this.busy.set(false);
+  }
+
+  /** The whole ledger as a file, made in the background. */
+  async background(): Promise<void> {
+    await this.run(async () => {
+      await firstValueFrom(this.http.post('/api/report-jobs', { kind: 'general-ledger', from: this.from, to: this.to, accountId: this.chosen() }));
+      this.toast.success('Your download is being prepared. You will find it under Report downloads');
     });
   }
 

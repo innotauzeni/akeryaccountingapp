@@ -399,6 +399,7 @@ export const routes: Routes = [
       { path: 'settings/uat', canActivate: [permitted], data: { permission: 'SET.UAT.VIEW' }, loadComponent: () => import('./features/settings/uat').then(m => m.Uat) },
       { path: 'reports/years', canActivate: [permitted], data: { permission: 'RPT.YEARS.VIEW' }, loadComponent: () => import('./features/ledger/year-comparison').then(m => m.YearComparison) },
       { path: 'm/backups', canActivate: [permitted], data: { permission: 'LOG.BACKUP.VIEW' }, loadComponent: () => import('./features/settings/backups').then(m => m.Backups) },
+      { path: 'reports/downloads', canActivate: [permitted], data: { permission: 'RPT.EXPORTS.VIEW' }, loadComponent: () => import('./features/ledger/report-downloads').then(m => m.ReportDownloads) },
       { path: 'reports/vat', canActivate: [permitted], data: { permission: 'RPT.VAT.VIEW' }, loadComponent: () => import('./features/ledger/vat-return').then(m => m.VatReturn) },
       { path: 'reports/equity', canActivate: [permitted], data: { permission: 'RPT.EQUITY.VIEW' }, loadComponent: () => import('./features/ledger/equity-statement').then(m => m.EquityStatement) },
       { path: 'manufacturing/report', canActivate: [permitted], data: { permission: 'MFG.REPORT.VIEW' }, loadComponent: () => import('./features/operations/production-report').then(m => m.ProductionReport) },

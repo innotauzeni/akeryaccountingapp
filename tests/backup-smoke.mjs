@@ -44,6 +44,7 @@ check('the dump holds this test organisation', sql.includes(`Bk ${run}`));
 check('an organisation cannot download it', (await fetch(`${BASE}/api/backups/${made.body.id}/download`, { headers: { Authorization: `Bearer ${user}` } })).status === 403);
 const after = (await call('GET', '/api/backups', null, owner)).body.items[0];
 check('listed as done', after.status === 'DONE' && after.kind === 'MANUAL' && after.fileName === file, after);
+check('its time is the real time, not shifted by the time zone of the server', Math.abs(Date.parse(after.createdAt) - Date.now()) < 120000, [after.createdAt, new Date().toISOString()]);
 check('deleted', (await call('DELETE', `/api/backups/${made.body.id}`, null, owner)).status === 200 && !existsSync(`${folder}/${file}`));
 check('delete of an unknown backup is refused', (await call('DELETE', '/api/backups/999999999', null, owner)).status === 404);
 

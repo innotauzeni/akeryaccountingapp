@@ -63,11 +63,14 @@ class WebhookService {
     private final ObjectMapper json;
     private final String secretKey;
     private final boolean allowPrivate;
+    private final com.telaccount.accounting.platform.cluster.JobLock jobs;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
     WebhookService(JdbcClient jdbc, ObjectMapper json, @Value("${app.secret-key}") String secretKey,
-                   @Value("${app.webhooks.allow-private-hosts:false}") boolean allowPrivate) {
+                   @Value("${app.webhooks.allow-private-hosts:false}") boolean allowPrivate,
+                   com.telaccount.accounting.platform.cluster.JobLock jobs) {
+        this.jobs = jobs;
         this.jdbc = jdbc;
         this.json = json;
         this.secretKey = secretKey;
@@ -106,9 +109,13 @@ class WebhookService {
                 .params(hook, event, json.writeValueAsString(body)).update();
     }
 
-    /** Sends what is due. One server instance is assumed. */
+    /** Sends what is due. With several servers, only the one holding the lock sends, so nothing goes out twice. */
     @Scheduled(fixedDelayString = "${app.webhooks.interval-ms:10000}", initialDelay = 5000)
     public void deliver() {
+        jobs.run("webhooks", Duration.ofMinutes(3), true, this::sendDue);
+    }
+
+    private void sendDue() {
         record Due(long id, String event, String payload, int attempts, String url, String secretCipher) {
         }
         List<Due> due = jdbc.sql("""
