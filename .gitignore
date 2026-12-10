@@ -12,3 +12,4 @@ clients/
 backups/
 *.sql.gz
 # (raw dumps are .sql.gz; migrations are .sql and must be committed)
+docs/images/onboarding/ch/
