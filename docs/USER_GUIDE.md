@@ -947,3 +947,16 @@ The money received and the depreciation charged so far come out as debits, the c
 When the invoice exists, open the deposit and **Apply to invoices**: type how much goes to each open invoice of that customer in the same currency. The invoices are settled and the customer's debt falls, without any money moving. A deposit can be used in parts, over several invoices and several days. A rate that moved between the deposit and the invoice posts an exchange gain or loss.
 
 **Undo** on an application puts the invoice back as open and the money back as a deposit. A deposit with nothing applied can be **cancelled**, which reverses the bank entry. Unused deposits are not netted against the customer's ageing: they are a liability listed here and in the trial balance.
+
+## 89. Subscriptions and revenue (system owner only)
+
+**Platform Control → Subscriptions & Revenue.** For the owner of the platform, to see how the business earns and whether it pays. Everything is in USD. Organisations never see it.
+
+- **Plans and add-ons.** Three starting plans (Starter, Business, Lender / Group) and six add-ons (loans, production, payroll, extra branch, extra user, support). The prices are starting points to test with real prospects; change them under *Plans and add-ons*.
+- **Clients.** Every organisation, with its plan, status (trial, active, past due, suspended, cancelled), what it pays each month, users, branches, last sign-in and what it owes. Press *Subscription* on a row to give it a plan, add-ons, a discount or a fixed price, annual or monthly billing, and a start date. Setting it to suspended or cancelled stops its people signing in; setting it active lets them in again.
+- **Billing.** *Bill the month* makes one subscription invoice for every active organisation that has none for that month. Annual clients are billed once, in the month they started. *Invoice a set-up fee* adds a one-off charge. Under *Invoices*, record each payment (cash, transfer, EcoCash); part payments are fine.
+- **Slow payers.** *Suspend those overdue by more than N days* marks late organisations past due and suspends those beyond the grace period. Recording their payment, then setting them active, reopens them.
+- **Costs.** Enter what it costs to run: servers, backups, email, internet, your support time, once or every month.
+- **Overview.** Monthly recurring revenue and a year of it, paying clients and the average, what is owed and overdue, what was billed and collected this month, costs, profit expected (revenue less costs) and in cash (collected less costs), clients gained and lost, and **how many clients cover the costs**.
+
+Payments are recorded by you; the system does not collect money online.

@@ -425,6 +425,7 @@ export const routes: Routes = [
       { path: 'm/backups', canActivate: [permitted], data: { permission: 'LOG.BACKUP.VIEW' }, loadComponent: () => import('./features/settings/backups').then(m => m.Backups) },
       { path: 'assets/disposal', canActivate: [permitted], data: { permission: 'FAS.DISPOSE.VIEW' }, loadComponent: () => import('./features/operations/asset-disposal').then(m => m.AssetDisposal) },
       { path: 'payments/deposits', canActivate: [permitted], data: { permission: 'AR.DEPOSIT.VIEW' }, loadComponent: () => import('./features/trade/deposits').then(m => m.Deposits) },
+      { path: 'platform/billing', canActivate: [permitted], data: { permission: 'PLT.BILLING.VIEW' }, loadComponent: () => import('./features/settings/platform-billing').then(m => m.PlatformBilling) },
       { path: 'reports/downloads', canActivate: [permitted], data: { permission: 'RPT.EXPORTS.VIEW' }, loadComponent: () => import('./features/ledger/report-downloads').then(m => m.ReportDownloads) },
       { path: 'reports/group', canActivate: [permitted], data: { permission: 'RPT.GROUP.VIEW' }, loadComponent: () => import('./features/ledger/group-report').then(m => m.GroupReport) },
       { path: 'reports/vat', canActivate: [permitted], data: { permission: 'RPT.VAT.VIEW' }, loadComponent: () => import('./features/ledger/vat-return').then(m => m.VatReturn) },
