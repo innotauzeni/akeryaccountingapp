@@ -29,4 +29,8 @@ public class FixedAsset extends TenantEntity {
     private Long accumulatedAccountId;
     private Long expenseAccountId;
     private boolean active = true;
+    private LocalDate disposedOn;
+    @Column(precision = 19, scale = 4)
+    private BigDecimal disposalProceeds;
+    private Long disposalJournalId;
 }

@@ -29,6 +29,9 @@ public class AssetService {
                             boolean active) {
     }
 
+    public record DisposeData(LocalDate date, BigDecimal proceeds, Long costAccountId, Long moneyAccountId, Long resultAccountId) {
+    }
+
     private final FixedAssetRepository assets;
     private final DepreciationRunRepository runs;
     private final DepreciationChargeRepository charges;
@@ -170,6 +173,78 @@ public class AssetService {
         journals.reverseSystem(run.getJournalId(), run.getMonthEnd());
         run.setStatus("REVERSED");
         logs.audit("REVERSE", "Depreciation", id, null, Map.of("month", run.getMonthEnd().toString()));
+    }
+
+    /**
+     * Takes an asset out of the books: the money received, the depreciation charged so far and the cost come out, and what is left over is the
+     * gain or loss. Depreciation must be up to date to the month before.
+     */
+    public Map<String, Object> dispose(long id, DisposeData d) {
+        RequestContext c = RequestContext.get();
+        Long branch = branch();
+        FixedAsset a = assets.findById(id).filter(x -> x.getCompanyId().equals(c.companyId()) && branch.equals(x.getBranchId())).orElseThrow(ApiException::notFound);
+        if (a.getDisposedOn() != null || !a.isActive()) {
+            throw ApiException.bad("This asset is no longer in use");
+        }
+        if (d.date().isBefore(a.getAcquiredOn()) || d.date().isAfter(LocalDate.now())) {
+            throw ApiException.bad("The date cannot be before the asset was bought or in the future");
+        }
+        YearMonth need = YearMonth.from(d.date()).minusMonths(1);
+        if (YearMonth.from(d.date()).isAfter(YearMonth.from(a.getAcquiredOn())) && (a.getDepreciatedTo() == null || YearMonth.from(a.getDepreciatedTo()).isBefore(need))) {
+            throw ApiException.bad("Run depreciation up to " + need + " first");
+        }
+        BigDecimal proceeds = d.proceeds() == null ? BigDecimal.ZERO : d.proceeds();
+        if (proceeds.signum() < 0) {
+            throw ApiException.bad("The money received cannot be negative");
+        }
+        expense(d.costAccountId(), "ASSET", "the asset's cost (an asset account)");
+        if (proceeds.signum() > 0) {
+            expense(d.moneyAccountId(), "ASSET", "the money received (a bank or cash account)");
+        }
+        String resultType = accounts.findById(d.resultAccountId() == null ? 0 : d.resultAccountId()).map(Account::getAccountType).orElse("");
+        if (!resultType.equals("INCOME") && !resultType.equals("EXPENSE")) {
+            throw ApiException.bad("Choose an income or expense account for the gain or loss");
+        }
+        String currency = companies.findById(c.companyId()).orElseThrow().getBaseCurrency();
+        int scale = posting.decimals(currency);
+        BigDecimal cost = a.getCost().setScale(scale, RoundingMode.HALF_UP), accumulated = a.getAccumulated().setScale(scale, RoundingMode.HALF_UP);
+        BigDecimal result = proceeds.add(accumulated).subtract(cost);
+        BigDecimal zero = BigDecimal.ZERO;
+        String text = "Disposal of " + a.getName();
+        List<SystemLine> lines = new ArrayList<>();
+        if (proceeds.signum() > 0) {
+            lines.add(new SystemLine(d.moneyAccountId(), text, proceeds, zero, proceeds, zero));
+        }
+        if (accumulated.signum() > 0) {
+            lines.add(new SystemLine(a.getAccumulatedAccountId(), text, accumulated, zero, accumulated, zero));
+        }
+        lines.add(new SystemLine(d.costAccountId(), text, zero, cost, zero, cost));
+        if (result.signum() != 0) {
+            BigDecimal amount = result.abs();
+            lines.add(result.signum() > 0 ? new SystemLine(d.resultAccountId(), text, zero, amount, zero, amount) : new SystemLine(d.resultAccountId(), text, amount, zero, amount, zero));
+        }
+        a.setDisposalJournalId(journals.postSystem("ASSET", branch, d.date(), currency, BigDecimal.ONE, text, a.getCode(), lines).getId());
+        a.setDisposedOn(d.date());
+        a.setDisposalProceeds(proceeds);
+        a.setActive(false);
+        logs.audit("DISPOSE", "FixedAsset", a.getId(), null, d);
+        return Map.of("gainOrLoss", result, "bookValue", cost.subtract(accumulated));
+    }
+
+    /** Puts a disposed asset back, by reversing the disposal entry. */
+    public void undoDisposal(long id) {
+        RequestContext c = RequestContext.get();
+        Long branch = branch();
+        FixedAsset a = assets.findById(id).filter(x -> x.getCompanyId().equals(c.companyId()) && branch.equals(x.getBranchId())).orElseThrow(ApiException::notFound);
+        if (a.getDisposedOn() == null || a.getDisposalJournalId() == null) {
+            throw ApiException.bad("This asset has not been disposed of");
+        }
+        journals.reverseSystem(a.getDisposalJournalId(), LocalDate.now());
+        a.setDisposedOn(null);
+        a.setDisposalProceeds(null);
+        a.setDisposalJournalId(null);
+        a.setActive(true);
+        logs.audit("UNDO_DISPOSAL", "FixedAsset", a.getId(), null, null);
     }
 
     private void expense(Long accountId, String type, String what) {

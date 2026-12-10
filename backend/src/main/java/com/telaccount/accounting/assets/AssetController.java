@@ -53,7 +53,7 @@ class AssetController {
     @GetMapping("/asset-options")
     @PreAuthorize("hasAuthority('FAS.ASSET.VIEW')")
     Map<String, List<Choice>> options() {
-        return Map.of("assetAccounts", accounts("ASSET"), "expenseAccounts", accounts("EXPENSE"));
+        return Map.of("assetAccounts", accounts("ASSET"), "expenseAccounts", accounts("EXPENSE"), "incomeAccounts", accounts("INCOME"));
     }
 
     @GetMapping("/assets")
@@ -85,6 +85,34 @@ class AssetController {
     List<DepreciationRun> history() {
         RequestContext c = RequestContext.get();
         return c.branchId() == null ? List.of() : runs.findByCompanyIdAndBranchIdOrderByIdDesc(c.companyId(), c.branchId());
+    }
+
+    record Dispose(@NotNull LocalDate date, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal proceeds, @NotNull Long costAccountId,
+                   Long moneyAccountId, @NotNull Long resultAccountId) {
+    }
+
+    @PostMapping("/assets/{id}/dispose")
+    @PreAuthorize("hasAuthority('FAS.DISPOSE.POST')")
+    Map<String, Object> dispose(@PathVariable long id, @Valid @RequestBody Dispose r) {
+        return service.dispose(id, new AssetService.DisposeData(r.date(), r.proceeds(), r.costAccountId(), r.moneyAccountId(), r.resultAccountId()));
+    }
+
+    @PostMapping("/assets/{id}/undo-disposal")
+    @PreAuthorize("hasAuthority('FAS.DISPOSE.POST')")
+    void undoDisposal(@PathVariable long id) {
+        service.undoDisposal(id);
+    }
+
+    /** Assets disposed of in the branch, newest first. */
+    @GetMapping("/asset-disposals")
+    @PreAuthorize("hasAuthority('FAS.DISPOSE.VIEW')")
+    List<Map<String, Object>> disposals() {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select id, code, name, cast(disposed_on as char) disposedOn, cost, accumulated, cost - accumulated bookValue, disposal_proceeds proceeds,
+                               disposal_proceeds - (cost - accumulated) gainOrLoss
+                        from fixed_asset where company_id = ? and tenant_id = ? and disposed_on is not null and (? is null or branch_id = ?) order by disposed_on desc, id desc""")
+                .params(c.companyId(), c.tenantId(), c.branchId(), c.branchId()).query().listOfRows();
     }
 
     @PostMapping("/depreciation")

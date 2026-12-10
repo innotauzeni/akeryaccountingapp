@@ -933,3 +933,9 @@ On **Lending Limits**, set *Members of a group may not borrow while a loan of th
 ## 86. Part-month pay
 
 A pay run now pays basic salary for the calendar days a person was employed in the month: someone who starts on the 16th of a 31-day month is paid 16/31 of the salary, someone whose end date is the 10th is paid 10/31. The payslip line says how many days (for example *Basic salary (16 of 31 days)*). Allowances and deductions on the employee are not pro-rated, nor is the monthly tax credit: adjust the payslip if they should be.
+
+## 87. Disposing of a fixed asset
+
+**Fixed Assets → Asset Disposal** (with a branch selected). Run depreciation up to last month first. Choose the asset, the date, the money received (if any, and the bank or cash account it went into), the asset's **cost account**, and the income or expense account that takes the **gain or loss**. The screen shows the gain or loss before you press **Dispose of the asset**.
+
+The money received and the depreciation charged so far come out as debits, the cost comes out as a credit, and the difference is the gain or loss. The asset becomes inactive and is no longer depreciated. **Undo** reverses the entry and puts the asset back. An asset that is scrapped for nothing is a loss of its book value.
