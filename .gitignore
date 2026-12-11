@@ -15,5 +15,5 @@ backups/
 docs/images/onboarding/ch/
 
 # uploaded files kept by the local file store
-backend/storage/
-storage/
+/backend/storage/
+/storage/
