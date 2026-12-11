@@ -1,7 +1,6 @@
 package com.telaccount.accounting.lending;
 
 import com.telaccount.accounting.ledger.application.JournalService;
-import com.telaccount.accounting.ledger.application.JournalService.SystemLine;
 import com.telaccount.accounting.lending.LoanAccountController.Application;
 import com.telaccount.accounting.lending.LoanAccountController.Row;
 import com.telaccount.accounting.platform.context.RequestContext;
@@ -117,7 +116,7 @@ class LoanInterestController {
                                 where a.company_id = ? and a.tenant_id = ? and a.status = 'DISBURSED' and a.interest_receivable_base <> 0
                                 group by b.id, b.name order by b.name""").params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "runs", jdbc.sql("""
-                                select r.run_date runDate, b.name branch, r.loans, r.amount, r.created_by createdBy from loan_accrual_run r join branch b on b.id = r.branch_id
+                                select cast(r.run_date as char) runDate, b.name branch, r.loans, r.amount, r.created_by createdBy from loan_accrual_run r join branch b on b.id = r.branch_id
                                 where r.company_id = ? and r.tenant_id = ? order by r.id desc limit 30""").params(c.companyId(), c.tenantId()).query().listOfRows());
     }
 

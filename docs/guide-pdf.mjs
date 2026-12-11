@@ -24,6 +24,7 @@ for (let i = 0; i < lines.length; i++) {
   if (img) { flush(); close(); html += `<figure><img src="data:image/png;base64,${readFileSync(resolve(dirname(resolve(source)), img[2])).toString('base64')}"><figcaption>${inline(img[1])}</figcaption></figure>`; continue; }
   if (/^> /.test(line)) { flush(); close(); html += `<div class="note">${inline(line.slice(2))}</div>`; continue; }
   if (/^# /.test(line)) { flush(); close(); continue; } // the title is in the header
+  if (/^### /.test(line)) { flush(); close(); html += `<h3>${inline(line.slice(4))}</h3>`; continue; }
   if (/^## /.test(line)) { flush(); close(); html += `<h2>${inline(line.slice(3))}</h2>`; continue; }
   if (/^\|/.test(line)) {
     flush(); close();
@@ -56,6 +57,7 @@ const page = `<!doctype html><meta charset="utf-8"><style>
  header{display:flex;justify-content:space-between;align-items:center;border-bottom:4px solid #0b2a66;padding-bottom:8px;margin-bottom:6px}
  header img{height:56px} h1{color:#0b2a66;font-size:19pt;margin:0}
  h2{color:#0b2a66;font-size:12.5pt;margin:16px 0 4px;break-after:avoid}
+ h3{color:#334155;font-size:10.5pt;margin:12px 0 3px;break-after:avoid}
  p{margin:5px 0} ul,ol{margin:4px 0 6px;padding-left:20px} li{margin:2px 0} li.nested{margin-left:18px;list-style:circle}
  table{border-collapse:collapse;width:100%;margin:6px 0 8px;break-inside:avoid} th{background:#0b2a66;color:#fff;text-align:left}
  th,td{border:1px solid #cbd5e1;padding:4px 8px;vertical-align:top} tr{break-inside:avoid}
