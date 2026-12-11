@@ -1055,3 +1055,7 @@ The list has New Year's Day, Robert Gabriel Mugabe National Youth Day (21 Feb), 
 - Importing twice adds nothing, and a date you entered yourself keeps your name.
 - Repayment dates move off holidays and penalties do not count them, as with any holiday. Changes affect new schedules only; loans already saved keep their dates.
 - **Check the list each year.** The government can declare extra days or change a date by gazette. Add or remove days on the same screen.
+
+## 99. Company codes
+
+A company's code is made for it: three letters from its name and its own number, such as **YAM-2371** for Yambukai Microfinance. It happens when an organisation signs up and when a company is added with the code left empty. A code typed in by hand is kept, and editing a company with the code left blank leaves its code alone. Companies that carried the old code C01 were given new ones.

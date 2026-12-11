@@ -74,11 +74,12 @@ public class SignupService {
 
     private void create(Long tenantId, String email, String hash, Signup in) {
         Company company = new Company();
-        company.setCode("C01");
+        company.setCode(com.telaccount.accounting.organisation.application.CompanyCodes.placeholder());
         company.setName(in.companyName());
         company.setBaseCurrency(in.baseCurrency());
         company.setBusinessCategoryId(in.businessCategoryId());
         companies.save(company);
+        company.setCode(com.telaccount.accounting.organisation.application.CompanyCodes.of(company.getName(), company.getId()));
         numbering.seed(tenantId, company.getId());
 
         Branch branch = new Branch();

@@ -51,6 +51,10 @@ public class OrganisationService {
         RequestContext c = RequestContext.get();
         requireCurrency(data.baseCurrency());
         Company company = companies.save(apply(new Company(), data));
+        if (data.code() == null || data.code().isBlank()) {
+            // no code was given: make one from the name and the number
+            company.setCode(CompanyCodes.of(company.getName(), company.getId()));
+        }
         numbering.seed(c.tenantId(), company.getId());
         // The creator keeps the same role in the new company, otherwise nobody could open it.
         if (!c.owner()) {
@@ -130,7 +134,12 @@ public class OrganisationService {
     }
 
     private static Company apply(Company c, CompanyData d) {
-        c.setCode(d.code());
+        // a blank code leaves an existing company's code alone, and gives a new company a placeholder until it has its number
+        if (d.code() != null && !d.code().isBlank()) {
+            c.setCode(d.code().trim());
+        } else if (c.getCode() == null) {
+            c.setCode(CompanyCodes.placeholder());
+        }
         c.setName(d.name());
         c.setBaseCurrency(d.baseCurrency());
         c.setBusinessCategoryId(d.businessCategoryId());

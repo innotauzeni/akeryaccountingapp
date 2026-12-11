@@ -20,7 +20,7 @@ export const SECTIONS: Record<OrgKind, OrgSection[]> = {
       title: 'Basic information', icon: 'list', fields: [
         { key: 'name', label: 'Registered name', required: true, max: 150 },
         { key: 'tradingName', label: 'Trading as', max: 150, hint: 'Printed on documents instead of the registered name' },
-        { key: 'code', label: 'Short code', required: true, max: 20 },
+        { key: 'code', label: 'Company code', max: 20, hint: 'Leave empty and one is made from the name, such as YAM-0012' },
         { key: 'baseCurrency', label: 'Base currency', type: 'select', options: 'currencies', required: true, createOnly: true },
         { key: 'businessCategoryId', label: 'Business type', type: 'select', options: 'categories' },
         { key: 'address', label: 'Physical address', type: 'textarea', max: 300 },

@@ -25,7 +25,7 @@ import org.springframework.data.jpa.domain.Specification;
 @RestController
 @RequestMapping("/api")
 class OrganisationController {
-    record CompanyRequest(@NotBlank @Size(max = 20) String code, @NotBlank @Size(max = 150) String name,
+    record CompanyRequest(@Size(max = 20) String code, @NotBlank @Size(max = 150) String name,
                           @NotBlank String baseCurrency, Long businessCategoryId, @Size(max = 40) String taxNumber,
                           @Size(max = 40) String vatNumber, @Size(max = 300) String address, boolean active, @Size(max = 60) String phone,
                           @jakarta.validation.constraints.Email @Size(max = 190) String email, @Size(max = 120) String website,
