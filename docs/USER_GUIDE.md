@@ -1045,3 +1045,13 @@ Cancelling an order, or delivering it in full, releases its hold. Quotations and
 - The stock list, the stock value in the ledger and every report stay consistent under either method.
 - **LIFO is not offered**: IAS 2 does not allow it.
 - Not covered: a different method for different products, a report comparing the two methods, and costing by batch or serial number.
+
+## 98. Zimbabwe public holidays for the loan calendar
+
+**Loan → Holidays → Zimbabwe public holidays.** Tick the years (this year and the next two are offered) and press **Import the ticked years**. Use **Look at** to see a year's list first; days already entered show **entered**.
+
+The list has New Year's Day, Robert Gabriel Mugabe National Youth Day (21 Feb), Good Friday, Easter Saturday, Easter Sunday and Easter Monday (worked out for each year), Independence Day (18 Apr), Workers' Day (1 May), Africa Day (25 May), Heroes' Day (second Monday of August), Defence Forces Day (the Tuesday after), National Unity Day (22 Dec), Christmas Day and Boxing Day. A holiday that falls on a Sunday is also kept on the next free day, shown as "(observed)".
+
+- Importing twice adds nothing, and a date you entered yourself keeps your name.
+- Repayment dates move off holidays and penalties do not count them, as with any holiday. Changes affect new schedules only; loans already saved keep their dates.
+- **Check the list each year.** The government can declare extra days or change a date by gazette. Add or remove days on the same screen.

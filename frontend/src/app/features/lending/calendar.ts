@@ -35,6 +35,19 @@ interface Calendar { saturdayWorking: boolean; sundayWorking: boolean; holidays:
           }
           <p class="hint">Changes affect new schedules. Loans already saved keep their dates.</p>
         </section>
+        <section class="section">
+          <h2>Zimbabwe public holidays</h2>
+          <p class="hint mb-3">The standard list: New Year's Day, Youth Day, Good Friday, Easter Saturday, Easter Sunday and Monday, Independence Day, Workers' Day, Africa Day, Heroes' Day, Defence Forces Day, Unity Day, Christmas and Boxing Day. A holiday that falls on a Sunday is also kept on the next free day. The government can declare extra days, so look the list over and add or remove days above. Dates already entered are left as they are.</p>
+          <div class="mb-3 flex flex-wrap items-center gap-4">
+            @for (y of years; track y) { <label class="flex items-center gap-2"><input type="checkbox" [checked]="picked.has(y)" (change)="toggle(y)" /> {{ y }}</label> }
+            <label class="ml-auto"><span class="label">Look at</span><select class="input !w-auto" name="preview" [ngModel]="previewYear()" (ngModelChange)="look($event)">@for (y of years; track y) { <option [value]="y">{{ y }}</option> }</select></label>
+          </div>
+          @for (h of standard(); track h.date) {
+            <div class="flex items-center gap-3 border-b border-slate-100 py-1.5 dark:border-slate-800"><span class="w-28 font-medium">{{ h.date }}</span><span class="w-24 text-slate-500">{{ h.weekday.slice(0, 3) }}</span><span class="mr-auto">{{ h.name }}</span>
+              @if (h.have) { <span class="badge badge-green">entered</span> }</div>
+          }
+          @if (canEdit) { <button class="btn mt-3" [disabled]="!picked.size" (click)="importStandard()">Import the ticked years</button> }
+        </section>
       }
     </div>
   `,
@@ -46,9 +59,35 @@ export class LoanCalendar implements OnInit {
   readonly canEdit = inject(Session).can('LON.CALENDAR.EDIT');
   readonly calendar = signal<Calendar | null>(null);
   holiday = { date: '', name: '' };
+  readonly years = [new Date().getFullYear(), new Date().getFullYear() + 1, new Date().getFullYear() + 2];
+  readonly picked = new Set<number>([new Date().getFullYear(), new Date().getFullYear() + 1]);
+  readonly previewYear = signal(new Date().getFullYear());
+  readonly standard = signal<{ date: string; name: string; weekday: string; have: boolean }[]>([]);
 
   ngOnInit(): void {
     this.load();
+    this.look(this.previewYear());
+  }
+
+  toggle(y: number): void {
+    if (this.picked.has(y)) { this.picked.delete(y); } else { this.picked.add(y); }
+  }
+
+  async look(y: number | string): Promise<void> {
+    this.previewYear.set(Number(y));
+    try {
+      this.standard.set(await firstValueFrom(this.http.get<{ date: string; name: string; weekday: string; have: boolean }[]>('/api/lending/holidays/standard', { params: { year: Number(y) } })));
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  importStandard(): Promise<void> {
+    return this.run(async () => {
+      const r = await firstValueFrom(this.http.post<{ added: number; skipped: number }>('/api/lending/holidays/import', { years: [...this.picked].sort() }));
+      this.toast.success(r.added + ' holiday' + (r.added === 1 ? '' : 's') + ' added' + (r.skipped ? ', ' + r.skipped + ' already entered' : ''));
+      await this.look(this.previewYear());
+    });
   }
 
   weekend(saturdayWorking: boolean, sundayWorking: boolean): Promise<void> {

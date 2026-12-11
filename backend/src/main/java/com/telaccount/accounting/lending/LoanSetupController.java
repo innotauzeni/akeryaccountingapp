@@ -154,6 +154,46 @@ class LoanSetupController {
         }
     }
 
+    /** Zimbabwe's public holidays for a year, as a list to look over before importing. */
+    @GetMapping("/holidays/standard")
+    @PreAuthorize("hasAnyAuthority('LON.CALENDAR.VIEW','LON.CALENDAR.EDIT')")
+    public List<Map<String, Object>> standardHolidays(@RequestParam int year) {
+        if (year < 2000 || year > 2100) {
+            throw ApiException.bad("Choose a year between 2000 and 2100");
+        }
+        RequestContext c = RequestContext.get();
+        Set<LocalDate> have = new HashSet<>(jdbc.sql("select holiday from loan_holiday where company_id = ? and tenant_id = ?").params(c.companyId(), c.tenantId()).query(LocalDate.class).list());
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (ZimbabweHolidays.Day d : ZimbabweHolidays.forYear(year)) {
+            out.add(Map.of("date", d.date().toString(), "name", d.name(), "weekday", d.date().getDayOfWeek().toString(), "have", have.contains(d.date())));
+        }
+        return out;
+    }
+
+    record Import(@NotNull @Size(min = 1, max = 5) List<@Min(2000) @Max(2100) Integer> years) {
+    }
+
+    /** Adds the standard holidays for the years chosen. Dates already entered are left as they are, so importing twice does no harm. */
+    @PostMapping("/holidays/import")
+    @PreAuthorize("hasAuthority('LON.CALENDAR.EDIT')")
+    public Map<String, Object> importHolidays(@Valid @RequestBody Import body) {
+        RequestContext c = RequestContext.get();
+        int added = 0, skipped = 0;
+        for (int year : new TreeSet<>(body.years())) {
+            for (ZimbabweHolidays.Day d : ZimbabweHolidays.forYear(year)) {
+                int n = jdbc.sql("insert ignore into loan_holiday (tenant_id, company_id, holiday, name) values (?, ?, ?, ?)")
+                        .params(c.tenantId(), c.companyId(), d.date(), d.name()).update();
+                if (n > 0) {
+                    added++;
+                } else {
+                    skipped++;
+                }
+            }
+        }
+        logs.audit("IMPORT", "LoanHoliday", c.companyId(), null, body);
+        return Map.of("added", added, "skipped", skipped);
+    }
+
     @DeleteMapping("/holidays/{id}")
     @PreAuthorize("hasAuthority('LON.CALENDAR.EDIT')")
     public void removeHoliday(@PathVariable long id) {

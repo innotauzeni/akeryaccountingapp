@@ -66,6 +66,8 @@ A loan of 900, interest 10% per month, three monthly instalments, flat: each ins
 
 A due date that falls on a non-working day or a holiday moves to the next working day. Penalties and grace days count working days.
 
+**Standard Zimbabwe holidays.** Do not type the public holidays in by hand. On the same screen, **Zimbabwe public holidays** lists them for any year (Easter and Heroes' Day are worked out for you; a holiday on a Sunday is also kept on the next free day). Tick the years and import them. Dates already entered are left alone, so it is safe to import again. Look the list over each year, because the government can declare extra days by gazette.
+
 ## Client onboarding
 
 **Loan Management → Client Onboarding → New loan client.** Record the identity: name, phone, email, address, city, national ID, date of birth, employer, monthly income, next of kin. A national ID is needed to approve.
