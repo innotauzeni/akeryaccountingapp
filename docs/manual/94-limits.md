@@ -6,12 +6,11 @@ Tell the client these before they sign, not after. Each one is something a clien
 
 | Not covered | What to do |
 |---|---|
-| Deposits in advance on receipts | Invoice first, or use Receive Money to a deposits account |
 | Statutory returns for ZIMRA, NSSA, ZIMDEF in their own file formats | Use the schedules and reports to complete them |
 | Automatic revaluation of foreign balances | Post a revaluation journal |
 | Automatic removal of dealings between group companies | Use agreed intercompany accounts and check they net to nil |
 | Averaging of exchange rates for profit and loss in a group | The group report uses each company's closing rate |
-| Disposal and revaluation of fixed assets, transfers between branches | Post a journal; make the asset inactive |
+| Revaluation of fixed assets | Post a journal and agree the depreciation with the accountant |
 | Interest accrual on company loans and investments | Interest is recorded when paid |
 | Documents without a tax code in the VAT return | Always choose a tax code |
 | Cash-book entries before 9 December 2026 in the VAT return | Invoices and bills are not affected; adjust by journal |
@@ -39,7 +38,6 @@ Tell the client these before they sign, not after. Each one is something a clien
 |---|---|
 | Interest and penalty accrual | Income is recorded when received (cash basis); agree with the accountant |
 | Credit scoring, SMS or email reminders to clients | Use follow-up notes; send reminders outside |
-| Import of loan clients | Capture each client |
 | Restructuring with new fees; refinancing across branches or currencies | Handle as a new loan and a settlement |
 | Group guarantee that recovers one member's debt from the others | The rule stops new lending only |
 | Dedicated netting of loans against deliveries (agro-processors) | Use a clearing account (Chapter 34) |

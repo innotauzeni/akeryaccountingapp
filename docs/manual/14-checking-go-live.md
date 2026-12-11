@@ -99,7 +99,7 @@ Be there. For the first hour, watch rather than help: you will see what is confu
 | *The period is closed* | Document dated in a closed month | Date it in an open period, or reopen the period |
 | A button is missing | The user's role lacks the permission | Add the permission to the role |
 | An invoice will not post for more than the stock held | Stock cannot go below zero | Receive the stock first, or correct the quantity |
-| A customer pays in advance, before an invoice exists | Receipts settle invoices only; deposits in advance are not supported | Invoice first (a proforma can ask for the payment), or record the money with Receive Money to a deposits account and clear it when invoiced |
+| A customer pays in advance, before an invoice exists | Receipts settle invoices only | Record it under Sales → Customer Deposits and apply it when the invoice exists |
 | *Posting account X not set* | A posting account missing | Set it under Posting Accounts |
 
 ---pagebreak---

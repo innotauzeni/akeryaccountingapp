@@ -34,7 +34,22 @@ Registering does not post anything. It tells the system how to depreciate.
 
 Register each existing asset with its original cost and purchase date. The accumulated depreciation already charged comes in with the opening journal (Chapter 13); the monthly run then continues from where it left off.
 
-> NOTE: Disposal, revaluation and transfers between branches are not built. To dispose of an asset, post a journal that removes cost and accumulated depreciation and records the gain or loss, and make the asset inactive.
+### Disposing of an asset
+
+**Fixed Assets → Asset Disposal** (with a branch selected). Run depreciation up to last month first. Choose the asset, the date, the money received (if any, and the account it went into), the asset's **cost account**, and the income or expense account that takes the **gain or loss**. The screen shows the gain or loss before you confirm.
+
+| Debit | Credit |
+|---|---|
+| Bank (money received) | Asset cost account |
+| Accumulated depreciation | Gain on disposal (or the loss is a debit) |
+
+The asset becomes inactive and is no longer depreciated. **Undo** reverses the entry and puts the asset back. An asset scrapped for nothing is a loss of its book value.
+
+### Moving an asset to another branch
+
+On the same screen, **Move an asset to another branch**: its cost and the depreciation so far leave one branch and enter the other, settled through the inter-branch clearing account (nil across the company). Depreciation carries on in the new branch.
+
+> NOTE: Revaluation of assets is not built.
 
 ## Approvals
 

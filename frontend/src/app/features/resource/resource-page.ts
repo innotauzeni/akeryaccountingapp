@@ -27,7 +27,7 @@ type Choice = { id: any; name: string };
         <p class="text-slate-500">{{ resource.subtitle }}</p>
       </div>
       <button *hasPermission="resource.code + '.EXPORT'" class="btn-light" (click)="exportCsv()"><app-icon name="download" /> Export</button>
-      @if (resource.importCustomers) { <app-customer-import (done)="load(0)" /> }
+      @if (resource.importCustomers) { <app-customer-import [kind]="resource.key" (done)="load(0)" /> }
       @for (b of resource.bulk ?? []; track b.url) {
         <button *hasPermission="resource.code + '.' + b.permission" class="btn-light" (click)="bulk(b)">{{ b.label }}</button>
       }

@@ -120,6 +120,7 @@ The system owner, who runs the system for many clients, has extra screens under 
 | **Email Providers** | The sending service for sign-up codes and password resets |
 | **Email Reselling** | Bulk email credits sold to organisations |
 | **Database Backups** | Above |
+| **Subscriptions & Revenue** | What each organisation pays, invoices and payments, costs, monthly recurring revenue, profit and how many clients cover your costs |
 
 > WHY: Organisations never see the owner's account. This lets the owner support clients without clients having a hidden superuser inside their own data.
 

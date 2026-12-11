@@ -8,7 +8,10 @@ import { FormHead } from '../../shared/form-page';
 import { Icon } from '../../shared/icon';
 import { Pager } from '../../shared/pager';
 import { Toast } from '../../shared/toast';
+import { csvRecords, downloadCsv } from '../../shared/csv';
 import { BADGE } from './common';
+
+const HEADINGS = ['FullName', 'NationalId', 'DateOfBirth', 'Phone', 'Email', 'Address', 'City', 'Country', 'Employer', 'MonthlyIncome', 'NextOfKin'];
 
 interface Client { id: number; code: string; fullName: string; phone: string | null; email: string | null; nationalId: string | null; city: string | null; status: string }
 
@@ -22,7 +25,11 @@ interface Client { id: number; code: string; fullName: string; phone: string | n
         <select class="input !w-auto" name="status" [(ngModel)]="status" (change)="page.set(0); load()" aria-label="Status">
           <option value="">All statuses</option><option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="BLOCKED">Blocked</option>
         </select>
-        @if (canCreate) { <a class="btn ml-auto" routerLink="/lending/clients/new"><app-icon name="plus" /> New loan client</a> }
+        @if (canCreate) {
+          <button type="button" class="btn-light ml-auto" (click)="template()">Import template</button>
+          <label class="btn-light">Import clients<input type="file" accept=".csv" class="sr-only" aria-label="Import loan clients file" (change)="importFile($event)" /></label>
+          <a class="btn" routerLink="/lending/clients/new"><app-icon name="plus" /> New loan client</a>
+        }
       </div>
       @if (!rows().length && loaded()) {
         <section class="section py-14 text-center">
@@ -68,6 +75,33 @@ export class LoanClients implements OnInit {
 
   ngOnInit(): void {
     this.load();
+  }
+
+  template(): void {
+    downloadCsv('loan_clients_import_template.csv', [HEADINGS]);
+  }
+
+  async importFile(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const records = csvRecords(await file.text());
+      if (!records.length) throw new Error('The file has headings but no rows');
+      const rows = records.map(v => ({
+        fullName: v('FullName'), nationalId: v('NationalId') || null, dateOfBirth: v('DateOfBirth') || null, phone: v('Phone') || null, email: v('Email') || null,
+        address: v('Address') || null, city: v('City') || null, country: v('Country') || null, employer: v('Employer') || null,
+        monthlyIncome: v('MonthlyIncome') ? Number(v('MonthlyIncome')!.replace(/,/g, '')) : null, nextOfKin: v('NextOfKin') || null,
+      }));
+      if (rows.some(r => Number.isNaN(r.monthlyIncome))) throw new Error('A monthly income is not a number');
+      const r = await firstValueFrom(this.http.post<{ created: number }>('/api/lending/clients/import', rows));
+      this.toast.success(`${r.created} clients imported as pending: add their documents and approve them`);
+      this.page.set(0);
+      await this.load();
+    } catch (e) {
+      this.toast.error(message(e));
+    }
   }
 
   open(id: number): void {

@@ -43,9 +43,9 @@ Under **Customer → Customers**, pick a branch and **Import opening balances**.
 
 ### 3. Suppliers
 
-Only customers have an import for opening balances. For suppliers, enter each supplier's balance as an ordinary **supplier bill** dated the cut-over date. Make a service product called *Opening balance* whose purchase account is the *Opening balances* account, and use it as the only line, with the tax code that has no tax. Check the **Supplier Ageing** total.
+Under **Procurement → Suppliers**, pick a branch, then **Import opening balances** (use **Templates** for the CSV: SupplierCode or SupplierName, Balance, CurrencyCode, ExchangeRate). Each positive balance becomes a posted supplier bill against the *Opening balances* account, and each negative one a debit note. Check the **Supplier Ageing** total.
 
-> NOTE: Try this with the first supplier and look at the journal it makes before entering the rest. It should debit the opening balances account and credit suppliers control.
+> NOTE: A supplier that already has an opening balance is refused, and one wrong row saves nothing: fix the named row and import again.
 
 ![Supplier ageing](images/s50-supplier-ageing.png)
 

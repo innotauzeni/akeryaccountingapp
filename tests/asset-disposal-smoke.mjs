@@ -3,9 +3,9 @@ const BASE = process.env.API ?? 'http://localhost:8095';
 const run = Date.now().toString(36), password = `Test-${run}-pw1`;
 let failures = 0, token, company, branch;
 const check = (n, ok, d) => { if (!ok) failures++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${ok ? '' : '  -> ' + JSON.stringify(d)}`); };
-async function call(method, path, body, tk = token) {
+async function call(method, path, body, tk = token, br = branch) {
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${tk}` };
-  if (company) { headers['X-Company-Id'] = company; headers['X-Branch-Id'] = branch; }
+  if (company) { headers['X-Company-Id'] = company; if (br !== null) headers['X-Branch-Id'] = br; }
   const res = await fetch(BASE + path, { method, headers, body: body && JSON.stringify(body) });
   const t = await res.text(); let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; } return { status: res.status, body: b };
 }
@@ -41,4 +41,17 @@ check('the disposal is undone', (await call('POST', `/api/assets/${truck}/undo-d
 check('a scrapped asset with no money received is written off', (await call('POST', `/api/assets/${laptop}/dispose`, { date: '2026-09-01', proceeds: 0, costAccountId: cost, resultAccountId: other })).status === 200);
 const lost = (await call('GET', '/api/asset-disposals')).body.find(a => a.name === 'Laptop');
 check('its book value is the loss', lost.proceeds === 0 && lost.gainOrLoss < 0, lost);
+// ---- moving an asset to another branch
+const east = (await call('POST', '/api/branches', { code: 'EST', name: 'East', headOffice: false, active: true })).body.id;
+await call('POST', '/api/assets', { name: 'Generator', acquiredOn: '2026-01-15', cost: 2400, residualValue: 0, usefulLifeMonths: 24, accumulatedAccountId: accum, expenseAccountId: dep, active: true });
+const gen = (await list()).find(a => a.name === 'Generator').id;
+await call('POST', '/api/depreciation', { month: '2026-09' });
+const accBefore = (await list()).find(a => a.id === gen).accumulated;
+check('an asset cannot be moved to the branch it is in', (await call('POST', `/api/assets/${gen}/move`, { date: '2026-10-01', branchId: branch, costAccountId: cost })).status === 400);
+const moved = await call('POST', `/api/assets/${gen}/move`, { date: '2026-10-01', branchId: east, costAccountId: cost });
+check('the generator moves with its cost and depreciation so far', moved.status === 200 && moved.body.cost === 2400 && moved.body.accumulated === accBefore, moved.body);
+const wide = async code => Math.round(((await call('GET', '/api/reports/trial-balance?from=2026-01-01&to=2026-12-31', null, token, null)).body.rows.find(r => r.code === code)?.closing ?? 0) * 100) / 100;
+check('the clearing account nets to nothing across the company', await wide('1900') === 0 && await bal('1900') !== 0, [await wide('1900'), await bal('1900')]);
+const inEast = await call('GET', '/api/assets?size=50', null, token, east);
+check('it is now in East and no longer in head office', inEast.body.items.some(a => a.id === gen) && !(await list()).some(a => a.id === gen), inEast.body.items?.map(a => a.name));
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED'); process.exit(failures ? 1 : 0);

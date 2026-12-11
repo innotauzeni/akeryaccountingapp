@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, inject, output } from '@angular/core';
+import { Component, inject, input, output } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
 import { csvRecords, downloadCsv } from '../../shared/csv';
@@ -10,16 +10,20 @@ const CUSTOMER_HEADINGS = ['CustomerName', 'CustomerType', 'PrimaryContactPhone'
   'PrimaryContactTitle', 'StreetAddress', 'City', 'State', 'PostalCode', 'Country', 'TaxIdentificationNumber',
   'BusinessRegistrationNumber', 'Website', 'Industry', 'VatNumber', 'BpNumber'];
 const BALANCE_HEADINGS = ['CustomerCode', 'CustomerName', 'Balance', 'CurrencyCode', 'ExchangeRate'];
+const SUPPLIER_HEADINGS = ['SupplierCode', 'SupplierName', 'Balance', 'CurrencyCode', 'ExchangeRate'];
 
 /** Import buttons for the customer list, using the company's CSV layouts. */
 @Component({
   selector: 'app-customer-import',
   template: `
-    @if (session.can('AR.CUSTOMER.CREATE')) {
+    @if (kind() === 'customers' && session.can('AR.CUSTOMER.CREATE')) {
       <label class="btn-light">Import customers<input type="file" accept=".csv" class="sr-only" aria-label="Import customers file" (change)="customers($event)" /></label>
     }
-    @if (session.can('AR.INVOICE.POST') && session.me()?.branchId) {
+    @if (kind() === 'customers' && session.can('AR.INVOICE.POST') && session.me()?.branchId) {
       <label class="btn-light">Import opening balances<input type="file" accept=".csv" class="sr-only" aria-label="Import opening balances file" (change)="balances($event)" /></label>
+    }
+    @if (kind() === 'suppliers' && session.can('AP.BILL.POST') && session.me()?.branchId) {
+      <label class="btn-light">Import opening balances<input type="file" accept=".csv" class="sr-only" aria-label="Import supplier opening balances file" (change)="supplierBalances($event)" /></label>
     }
     <button type="button" class="btn-light" (click)="templates()">Templates</button>
   `,
@@ -30,8 +34,13 @@ export class CustomerImport {
   private readonly toast = inject(Toast);
   readonly session = inject(Session);
   readonly done = output<void>();
+  readonly kind = input<string>('customers');
 
   templates(): void {
+    if (this.kind() === 'suppliers') {
+      downloadCsv('supplier_opening_balance_template.csv', [SUPPLIER_HEADINGS]);
+      return;
+    }
     downloadCsv('customers_import_template.csv', [CUSTOMER_HEADINGS]);
     downloadCsv('customer_opening_balance_template.csv', [BALANCE_HEADINGS]);
   }
@@ -61,6 +70,21 @@ export class CustomerImport {
       const bad = rows.findIndex(r => Number.isNaN(r.balance) || Number.isNaN(r.exchangeRate));
       if (bad >= 0) throw new Error(`Row ${bad + 2}: the balance or rate is not a number`);
       const result = await firstValueFrom(this.http.post<{ posted: number }>('/api/customers/opening-balances', { date, rows }));
+      this.toast.success(`${result.posted} opening balances posted`);
+    });
+  }
+
+  async supplierBalances(event: Event): Promise<void> {
+    await this.read(event, async records => {
+      const date = prompt('Date of the opening balances (yyyy-mm-dd)', today());
+      if (!date) return;
+      const rows = records.map(v => ({
+        supplierCode: v('SupplierCode'), supplierName: v('SupplierName'), balance: Number((v('Balance') ?? '0').replace(/,/g, '')),
+        currencyCode: v('CurrencyCode'), exchangeRate: v('ExchangeRate') ? Number(v('ExchangeRate')) : null,
+      }));
+      const bad = rows.findIndex(r => Number.isNaN(r.balance) || Number.isNaN(r.exchangeRate));
+      if (bad >= 0) throw new Error(`Row ${bad + 2}: the balance or rate is not a number`);
+      const result = await firstValueFrom(this.http.post<{ posted: number }>('/api/suppliers/opening-balances', { date, rows }));
       this.toast.success(`${result.posted} opening balances posted`);
     });
   }

@@ -108,7 +108,22 @@ To fiscalise one, choose the original (already fiscalised) invoice and write the
 - If the receipt is in a different currency or at a different rate from the invoice, the **exchange difference** posts automatically.
 - A receipt can be cancelled; its invoices become open again.
 
-> NOTE: Deposits in advance (money received before an invoice) are not supported on receipts. See Chapter 14 for the workaround.
+## Customer deposits (money paid in advance)
+
+When a customer pays before there is an invoice, use **Sales → Customer Deposits → Receive a deposit**: the customer, the bank or cash account, the date and the amount. The bank goes up and the money is held as a liability, *Customer deposits (paid in advance)*; it is not sales, and the customer's balance does not change.
+
+When the invoice exists, open the deposit and **Apply to invoices**: type how much goes to each open invoice of that customer in the same currency. The invoices are settled and the customer's debt falls, with no money moving. A deposit can be used in parts, over several invoices and several days. If the rate moved between the deposit and the invoice, the difference posts as an exchange gain or loss.
+
+| Step | Debit | Credit |
+|---|---|---|
+| Deposit received | Bank | Customer deposits |
+| Deposit applied to an invoice | Customer deposits | Customers control |
+
+**Undo** on an application puts the invoice back as open and the money back as a deposit. A deposit with nothing applied can be cancelled.
+
+> WHY: Money received before a sale is a promise to deliver, not income. Holding it as a liability until it is applied keeps sales and profit right, and shows exactly how much of the customers' money you are holding.
+
+> NOTE: Unused deposits are not netted against the customer's ageing: they are shown on the deposits screen and in the trial balance.
 
 ## Customer ageing and statements
 

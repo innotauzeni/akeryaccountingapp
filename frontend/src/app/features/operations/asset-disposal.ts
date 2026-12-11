@@ -45,6 +45,22 @@ interface Disposed { id: number; code: string; name: string; disposedOn: string;
           <p class="hint mt-2">The money received, the depreciation charged so far and the cost come out of the books, and the difference is the gain or loss. Choose a branch first.</p>
         </section>
       }
+      @if (canPost) {
+        <section class="section">
+          <h2>Move an asset to another branch</h2>
+          <div class="grid gap-4 md:grid-cols-4">
+            <label class="md:col-span-2"><span class="label">Asset *</span>
+              <select class="input" name="masset" [(ngModel)]="moveId">@for (a of assets(); track a.id) { <option [ngValue]="a.id">{{ a.code }} {{ a.name }}</option> }</select></label>
+            <label><span class="label">To branch *</span>
+              <select class="input" name="mbranch" [(ngModel)]="moveBranch">@for (b of otherBranches(); track b.id) { <option [ngValue]="b.id">{{ b.name }}</option> }</select></label>
+            <label><span class="label">Date</span><input type="date" class="input" name="mdate" [(ngModel)]="date" /></label>
+            <label class="md:col-span-2"><span class="label">The asset's cost account *</span>
+              <select class="input" name="mcost" [(ngModel)]="costAccountId">@for (a of options()?.assetAccounts; track a.id) { <option [ngValue]="a.id">{{ a.name }}</option> }</select></label>
+          </div>
+          <button class="btn mt-3" [disabled]="busy() || !moveId || !moveBranch || !costAccountId" (click)="move()">Move the asset</button>
+          <p class="hint mt-2">Its cost and the depreciation so far leave this branch and enter the other, settled through the inter-branch clearing account. Depreciation carries on in the new branch.</p>
+        </section>
+      }
       <section class="section overflow-x-auto">
         <h2>Disposed of</h2>
         <table class="w-full text-left tabular-nums">
@@ -78,6 +94,22 @@ export class AssetDisposal implements OnInit {
   resultAccountId: number | null = null;
 
   abs = Math.abs;
+  moveId: number | null = null;
+  moveBranch: number | null = null;
+  private readonly session = inject(Session);
+
+  otherBranches(): { id: number; name: string }[] {
+    const me = this.session.me();
+    return me?.companies.find(c => c.id === me.companyId)?.branches.filter(b => b.id !== me.branchId) ?? [];
+  }
+
+  async move(): Promise<void> {
+    await this.run(async () => {
+      await firstValueFrom(this.http.post(`/api/assets/${this.moveId}/move`, { date: this.date, branchId: this.moveBranch, costAccountId: this.costAccountId }));
+      this.moveId = null;
+      this.toast.success('Asset moved');
+    });
+  }
 
   chosen(): Asset | undefined {
     return this.assets().find(a => a.id === this.assetId);

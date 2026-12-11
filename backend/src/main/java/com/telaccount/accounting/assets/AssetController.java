@@ -97,6 +97,15 @@ class AssetController {
         return service.dispose(id, new AssetService.DisposeData(r.date(), r.proceeds(), r.costAccountId(), r.moneyAccountId(), r.resultAccountId()));
     }
 
+    record Move(@NotNull LocalDate date, @NotNull Long branchId, @NotNull Long costAccountId) {
+    }
+
+    @PostMapping("/assets/{id}/move")
+    @PreAuthorize("hasAuthority('FAS.DISPOSE.POST')")
+    Map<String, Object> move(@PathVariable long id, @Valid @RequestBody Move r) {
+        return service.move(id, new AssetService.MoveData(r.date(), r.branchId(), r.costAccountId()));
+    }
+
     @PostMapping("/assets/{id}/undo-disposal")
     @PreAuthorize("hasAuthority('FAS.DISPOSE.POST')")
     void undoDisposal(@PathVariable long id) {

@@ -207,7 +207,7 @@ export const RESOURCES: Resource[] = [
   ].map((p): Resource => ({
     key: p.key, code: p.code, title: p.title, subtitle: 'Use the eye button to see the full profile and history', url: `/api/${p.key}`,
     create: true, edit: true, search: 'Search code, name, contact, city, TIN, email', defaultSort: 'name,asc',
-    formRoute: `/${p.key}`, formSuffix: '/edit', viewRoute: `/${p.key}`, importCustomers: p.key === 'customers',
+    formRoute: `/${p.key}`, formSuffix: '/edit', viewRoute: `/${p.key}`, importCustomers: p.key === 'customers' || p.key === 'suppliers',
     columns: [sorted('code', 'Code'), sorted('name', 'Name'), col('customerType', 'Type'), col('contactName', 'Contact'), col('phone', 'Phone'), col('email', 'Email'), col('city', 'City'), col('vatNumber', 'VAT number'), col('tin', 'TIN', { hidden: true }), col('bpNumber', 'BP number', { hidden: true }), col('creditLimit', 'Credit limit', { hidden: true }), activeColumn],
     filters: [choice('customerType', 'Type', ['Business', 'Individual']), activeFilter],
   })),

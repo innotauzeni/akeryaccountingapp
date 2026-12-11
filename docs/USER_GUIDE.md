@@ -960,3 +960,15 @@ When the invoice exists, open the deposit and **Apply to invoices**: type how mu
 - **Overview.** Monthly recurring revenue and a year of it, paying clients and the average, what is owed and overdue, what was billed and collected this month, costs, profit expected (revenue less costs) and in cash (collected less costs), clients gained and lost, and **how many clients cover the costs**.
 
 Payments are recorded by you; the system does not collect money online.
+
+## 90. Supplier opening balances
+
+**Procurement → Suppliers → Import opening balances** (with a branch selected). Use **Templates** to get the CSV (SupplierCode or SupplierName, Balance, CurrencyCode, ExchangeRate), fill it in and import it, choosing the date. Each positive balance becomes a posted supplier bill against the *Opening balances* account, and each negative one a debit note, so they age and can be paid like any other. A supplier that already has an opening balance is refused, and one wrong row saves nothing.
+
+## 91. Importing loan clients
+
+**Loan → Client Onboarding → Import clients.** **Import template** gives the CSV (FullName, NationalId, DateOfBirth, Phone, Email, Address, City, Country, Employer, MonthlyIncome, NextOfKin). Clients come in as **pending**: add each one's documents and guarantors, then approve them. A national ID that is already used, or repeated in the file, is refused with its row, and one wrong row saves nothing.
+
+## 92. Moving an asset to another branch
+
+**Fixed Assets → Asset Disposal → Move an asset to another branch.** Choose the asset, the branch, the date and the asset's cost account. Its cost and the depreciation charged so far leave the branch it is in and enter the other, settled through the inter-branch clearing account (nil across the company). Depreciation carries on in the new branch. Asset revaluation is not built.

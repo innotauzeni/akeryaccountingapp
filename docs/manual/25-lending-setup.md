@@ -83,6 +83,8 @@ Then complete the client's file:
 
 > WHY: Lending to the wrong person is the cause of most loan losses. Requiring a documented, approved client before any application means identity and security are checked once, properly, and every loan after rests on it.
 
+**Importing many clients.** On the client list, **Import template** gives the CSV and **Import clients** loads it. Clients come in as *pending*: add each one's documents and guarantors, then approve them. A national ID already in use, or repeated in the file, is refused with its row, and one wrong row saves nothing.
+
 > NOTE: Loan clients are separate from trade customers. A person can be both, but they are two records.
 
 ## Giving the right people the right access

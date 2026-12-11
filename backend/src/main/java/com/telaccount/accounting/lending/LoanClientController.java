@@ -107,6 +107,22 @@ class LoanClientController {
         return Map.of("id", id);
     }
 
+    /** Many clients at once, from a spreadsheet. They start as pending: documents, guarantors and approval are still done for each. All rows are saved, or none. */
+    @PostMapping("/import")
+    @PreAuthorize("hasAuthority('LON.CLIENT.CREATE')")
+    public Map<String, Integer> importClients(@RequestBody @Valid @Size(min = 1, max = 2000) List<@Valid ClientRequest> rows) {
+        int line = 1;
+        for (ClientRequest r : rows) {
+            line++;
+            try {
+                create(r);
+            } catch (ApiException e) {
+                throw ApiException.bad("Row " + line + ": " + e.getMessage());
+            }
+        }
+        return Map.of("created", rows.size());
+    }
+
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('LON.CLIENT.EDIT')")
     public void update(@PathVariable long id, @Valid @RequestBody ClientRequest r) {

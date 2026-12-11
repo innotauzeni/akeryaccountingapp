@@ -105,8 +105,26 @@ class PartyController {
     @PostMapping("/customers/opening-balances")
     @PreAuthorize("hasAuthority('AR.INVOICE.POST') and hasAuthority('AR.INVOICE.CREATE')")
     public Map<String, Integer> openingBalances(@Valid @RequestBody OpeningBalances request) {
+        return load("CUSTOMER", Kind.INVOICE, Kind.CREDIT_NOTE, request);
+    }
+
+    record SupplierBalance(String supplierCode, String supplierName, @NotNull BigDecimal balance, String currencyCode, BigDecimal exchangeRate) {
+    }
+
+    record SupplierOpeningBalances(@NotNull LocalDate date, @NotEmpty @Size(max = 2000) List<@Valid SupplierBalance> rows) {
+    }
+
+    /** What is owed to each supplier at the start: a posted supplier bill (or a debit note when negative) against the opening balance account. All rows are saved, or none. */
+    @PostMapping("/suppliers/opening-balances")
+    @PreAuthorize("hasAuthority('AP.BILL.POST') and hasAuthority('AP.BILL.CREATE')")
+    public Map<String, Integer> supplierOpeningBalances(@Valid @RequestBody SupplierOpeningBalances request) {
+        return load("SUPPLIER", Kind.BILL, Kind.DEBIT_NOTE, new OpeningBalances(request.date(), request.rows().stream()
+                .map(r -> new Balance(r.supplierCode(), r.supplierName(), r.balance(), r.currencyCode(), r.exchangeRate())).toList()));
+    }
+
+    private Map<String, Integer> load(String partyKind, Kind owed, Kind credit, OpeningBalances request) {
         RequestContext c = RequestContext.get();
-        List<Party> customers = parties.findByCompanyIdAndKindOrderByName(c.companyId(), "CUSTOMER");
+        List<Party> customers = parties.findByCompanyIdAndKindOrderByName(c.companyId(), partyKind);
         String base = jdbc.sql("select base_currency from company where id = ? and tenant_id = ?")
                 .params(c.companyId(), c.tenantId()).query(String.class).single();
         int line = 1, posted = 0;
@@ -121,7 +139,7 @@ class PartyController {
                     .filter(p -> code.isEmpty() ? p.getName().equalsIgnoreCase(name) : p.getCode().equalsIgnoreCase(code))
                     .findFirst().orElse(null);
             if (customer == null) {
-                throw ApiException.bad("Row " + line + ": customer " + (code.isEmpty() ? name : code) + " was not found");
+                throw ApiException.bad("Row " + line + ": " + partyKind.toLowerCase() + " " + (code.isEmpty() ? name : code) + " was not found");
             }
             if (jdbc.sql("select count(*) from trade_document where tenant_id = ? and party_id = ? and reference = ? "
                             + "and not is_deleted and status <> 'CANCELLED'")
@@ -130,7 +148,7 @@ class PartyController {
             }
             String currency = row.currencyCode() == null || row.currencyCode().isBlank() ? base : row.currencyCode().trim().toUpperCase(Locale.ROOT);
             try {
-                trade.openingBalance(row.balance().signum() > 0 ? Kind.INVOICE : Kind.CREDIT_NOTE, customer.getId(),
+                trade.openingBalance(row.balance().signum() > 0 ? owed : credit, customer.getId(),
                         request.date(), currency, row.exchangeRate(), row.balance().abs());
             } catch (ApiException e) {
                 throw ApiException.bad("Row " + line + ": " + e.getMessage());
