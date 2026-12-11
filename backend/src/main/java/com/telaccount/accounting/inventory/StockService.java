@@ -87,14 +87,25 @@ public class StockService {
     public BigDecimal receive(long branch, long product, BigDecimal quantity, BigDecimal value, Source source, Lot lot) {
         Balance b = lock(branch, product);
         BigDecimal added = value != null ? value : money(unitCost(branch, product, b).multiply(quantity));
+        boolean layered = fifo();
+        if (layered) {
+            syncLayers(branch, product, b);
+        }
         write(branch, product, b, quantity, added, source, false);
+        if (layered && quantity.signum() > 0) {
+            jdbc.sql("""
+                            insert into stock_layer (tenant_id, company_id, branch_id, product_id, received_on, source_type, source_id, quantity_in, quantity_left,
+                              value_in, value_left, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                    .params(Arrays.asList(RequestContext.get().tenantId(), RequestContext.get().companyId(), branch, product, source.date(), source.type(),
+                            source.id(), quantity, quantity, added, added)).update();
+        }
         if (quantity.signum() > 0 && item(product).trackBatches()) {
             batchIn(branch, product, quantity, source, lot);
         }
         return added;
     }
 
-    /** Takes stock out at average cost. Returns the value removed, as a positive amount. */
+    /** Takes stock out at average cost, or at the cost of the oldest stock first when the company costs that way. Returns the value removed, as a positive amount. */
     public BigDecimal issue(long branch, long product, BigDecimal quantity, Source source) {
         Balance b = lock(branch, product);
         if (b.quantity().compareTo(quantity) < 0) {
@@ -107,9 +118,16 @@ public class StockService {
             throw ApiException.bad("Only " + plain(there) + " of " + item(product).name() + " in the " + (source.warehouse() == null ? "main store" : "chosen warehouse")
                     + ", " + plain(quantity) + " needed. Move goods under Product > Warehouses, or choose another");
         }
-        // The last units take whatever value is left, so rounding never strands cents.
-        BigDecimal value = b.quantity().compareTo(quantity) == 0 ? b.stockValue()
-                : money(b.stockValue().multiply(quantity).divide(b.quantity(), 8, RoundingMode.HALF_UP));
+        BigDecimal value;
+        if (fifo()) {
+            // the oldest stock goes first, at what it cost
+            syncLayers(branch, product, b);
+            value = consume(branch, product, quantity, source);
+        } else {
+            // The last units take whatever value is left, so rounding never strands cents.
+            value = b.quantity().compareTo(quantity) == 0 ? b.stockValue()
+                    : money(b.stockValue().multiply(quantity).divide(b.quantity(), 8, RoundingMode.HALF_UP));
+        }
         write(branch, product, b, quantity.negate(), value.negate(), source, false);
         if (item(product).trackBatches()) {
             batchOut(branch, product, quantity, source);
@@ -125,6 +143,7 @@ public class StockService {
                         select branch_id, product_id, quantity, stock_value, document_number, warehouse_id from stock_movement
                         where source_type = ? and source_id = ? and tenant_id = ? and not reversal order by id desc""")
                 .params(sourceType, sourceId, RequestContext.get().tenantId()).query(Movement.class).list();
+        boolean layered = fifo();
         for (Movement m : done) {
             Balance b = lock(m.branchId(), m.productId());
             BigDecimal quantity = b.quantity().subtract(m.quantity()), value = b.stockValue().subtract(m.stockValue());
@@ -132,10 +151,88 @@ public class StockService {
                 throw ApiException.bad("Stock of " + item(m.productId()).name() + " from this document has since been used. "
                         + "Correct it with a return or an adjustment instead");
             }
+            if (layered) {
+                putBack(sourceType, sourceId, m.branchId(), m.productId(), m.quantity());
+            }
             write(m.branchId(), m.productId(), b, m.quantity().negate(), m.stockValue().negate(),
                     new Source(sourceType, sourceId, m.documentNumber(), date, m.warehouseId()), true);
         }
         reverseBatches(sourceType, sourceId, date);
+    }
+
+    // ---- first in, first out: only for companies that cost stock that way
+
+    /** Whether this company costs stock first in, first out. */
+    public boolean fifo() {
+        RequestContext c = RequestContext.get();
+        return "FIFO".equals(settings.effective(c.companyId(), c.branchId()).get("inventory.costMethod"));
+    }
+
+    /**
+     * Layers are the receipts still on the shelf, oldest first. If they no longer add up to the balance (the company has just
+     * switched method, or stock was valued without moving), they are rebuilt as one layer at the average cost.
+     */
+    private void syncLayers(long branch, long product, Balance b) {
+        var sums = jdbc.sql("select coalesce(sum(quantity_left), 0), coalesce(sum(value_left), 0) from stock_layer where branch_id = ? and product_id = ? and tenant_id = ?")
+                .params(branch, product, RequestContext.get().tenantId()).query((rs, i) -> new BigDecimal[]{rs.getBigDecimal(1), rs.getBigDecimal(2)}).single();
+        if (sums[0].compareTo(b.quantity()) == 0 && sums[1].compareTo(b.stockValue()) == 0) {
+            return;
+        }
+        jdbc.sql("delete from stock_layer where branch_id = ? and product_id = ? and tenant_id = ?").params(branch, product, RequestContext.get().tenantId()).update();
+        if (b.quantity().signum() > 0) {
+            RequestContext c = RequestContext.get();
+            jdbc.sql("""
+                            insert into stock_layer (tenant_id, company_id, branch_id, product_id, received_on, source_type, source_id, quantity_in, quantity_left,
+                              value_in, value_left, created_at) values (?, ?, ?, ?, '2000-01-01', 'CARRIED', 0, ?, ?, ?, ?, utc_timestamp(6))""")
+                    .params(c.tenantId(), c.companyId(), branch, product, b.quantity(), b.quantity(), b.stockValue(), b.stockValue()).update();
+        }
+    }
+
+    /** Takes the quantity from the oldest layers, remembering which, and returns what it cost. */
+    private BigDecimal consume(long branch, long product, BigDecimal quantity, Source source) {
+        record Layer(long id, BigDecimal remaining, BigDecimal worth) {
+        }
+        List<Layer> layers = jdbc.sql("""
+                        select id, quantity_left remaining, value_left worth from stock_layer where branch_id = ? and product_id = ? and tenant_id = ? and quantity_left > 0
+                        order by received_on, id for update""").params(branch, product, RequestContext.get().tenantId()).query(Layer.class).list();
+        BigDecimal need = quantity, total = BigDecimal.ZERO;
+        for (Layer l : layers) {
+            if (need.signum() <= 0) {
+                break;
+            }
+            BigDecimal take = need.min(l.remaining());
+            BigDecimal cost = take.compareTo(l.remaining()) == 0 ? l.worth() : money(l.worth().multiply(take).divide(l.remaining(), 8, RoundingMode.HALF_UP));
+            jdbc.sql("update stock_layer set quantity_left = quantity_left - ?, value_left = value_left - ? where id = ?").params(take, cost, l.id()).update();
+            jdbc.sql("insert into stock_layer_use (tenant_id, source_type, source_id, layer_id, quantity, value) values (?, ?, ?, ?, ?, ?)")
+                    .params(RequestContext.get().tenantId(), source.type(), source.id(), l.id(), take, cost).update();
+            total = total.add(cost);
+            need = need.subtract(take);
+        }
+        return total;
+    }
+
+    /** Cancelling a document: stock it took returns to the layers it came from; a layer it created goes, if none of it has been used. */
+    private void putBack(String sourceType, long sourceId, long branch, long product, BigDecimal movementQuantity) {
+        if (movementQuantity.signum() > 0) {
+            var layer = jdbc.sql("select id, quantity_in, quantity_left from stock_layer where source_type = ? and source_id = ? and branch_id = ? and product_id = ?")
+                    .params(sourceType, sourceId, branch, product).query((rs, i) -> new BigDecimal[]{BigDecimal.valueOf(rs.getLong(1)), rs.getBigDecimal(2), rs.getBigDecimal(3)}).list();
+            for (BigDecimal[] l : layer) {
+                if (l[1].compareTo(l[2]) != 0) {
+                    throw ApiException.bad("Stock of " + item(product).name() + " from this document has since been used. Correct it with a return or an adjustment instead");
+                }
+                jdbc.sql("delete from stock_layer where id = ?").param(l[0].longValue()).update();
+            }
+            return;
+        }
+        record Use(long id, long layerId, BigDecimal quantity, BigDecimal value) {
+        }
+        for (Use u : jdbc.sql("""
+                        select u.id, u.layer_id, u.quantity, u.value from stock_layer_use u join stock_layer l on l.id = u.layer_id
+                        where u.source_type = ? and u.source_id = ? and l.branch_id = ? and l.product_id = ? and u.tenant_id = ?""")
+                .params(sourceType, sourceId, branch, product, RequestContext.get().tenantId()).query(Use.class).list()) {
+            jdbc.sql("update stock_layer set quantity_left = quantity_left + ?, value_left = value_left + ? where id = ?").params(u.quantity(), u.value(), u.layerId()).update();
+            jdbc.sql("delete from stock_layer_use where id = ?").param(u.id()).update();
+        }
     }
 
     // ---- batches: only for products that have batch tracking switched on

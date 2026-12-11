@@ -23,7 +23,7 @@ FLOW: Client onboarding -> Application -> Approval -> Disbursement -> Repayments
 | Insurance claims receivable | Claims due from the insurer | Asset |
 | Inter-branch clearing | Loans moved between branches | Clearing |
 
-These are in the standard chart and are listed under posting accounts. **Interest and penalties are recorded as income when received, not accrued.** This is the cash basis; mention it to the client's accountant.
+These are in the standard chart and are listed under posting accounts. **Penalties are income when received. Interest is income when received, unless the branch runs the month-end interest accrual (Chapter 27), which counts interest as it is earned and holds the unpaid part in account 1366, Interest receivable on client loans.** Agree with the client's accountant which basis they use.
 
 ## Before anything else
 
@@ -109,7 +109,7 @@ Run the **separation of duties** report (Chapter 10): it flags a person who can 
 
 ## Summary
 
-- Interest and penalties are income when received.
+- Penalties are income when received; interest is too unless the interest accrual is run.
 - Products carry the standard terms, fee, penalty and insurance.
 - Only approved, documented clients may borrow.
 - The calendar governs due dates, penalties and grace.

@@ -362,7 +362,16 @@ public class LoanAccountController {
         BigDecimal rate = rate(a.currencyCode(), r.exchangeRate(), r.date());
         boolean allPrincipal = principal.compareTo(position.principal()) == 0;
         BigDecimal carried = allPrincipal ? a.baseOutstanding() : base(principal, a.exchangeRate()).min(a.baseOutstanding());
-        BigDecimal cash = base(r.amount(), rate), interestBase = base(interest, rate), penaltyBase = base(penalty, rate);
+        BigDecimal cash = base(r.amount(), rate), penaltyBase = base(penalty, rate);
+        // Interest earned earlier and now received clears what was accrued; only the rest is income now. A loan that is
+        // cleared gives back whatever accrued interest was forgiven (early settlement).
+        BigDecimal[] acc = accrued(id);
+        int baseScale = posting.decimals(lending.baseCurrency());
+        BigDecimal clearing = interest.min(acc[0]);
+        BigDecimal clearingBase = clearing.signum() == 0 ? ZERO : clearing.compareTo(acc[0]) == 0 ? acc[1]
+                : acc[1].multiply(clearing).divide(acc[0], baseScale, RoundingMode.HALF_UP);
+        BigDecimal writeBack = cleared ? acc[0].subtract(clearing) : ZERO, writeBackBase = cleared ? acc[1].subtract(clearingBase) : ZERO;
+        BigDecimal incomePart = interest.subtract(clearing), interestBase = base(incomePart, rate);
         String number = numbering.next(numbering.sequence(RequestContext.get().companyId(), a.branchId(), "LOAN_RECEIPT"), a.branchId(), r.date());
         String text = number + " " + a.number() + " " + a.client();
         List<SystemLine> lines = new ArrayList<>();
@@ -370,13 +379,20 @@ public class LoanAccountController {
         if (principal.signum() > 0 || carried.signum() > 0) {
             lines.add(line(a.portfolioAccountId(), text, false, principal, carried));
         }
-        if (interest.signum() > 0) {
-            lines.add(line(posting.account("LENDING_INTEREST"), text, false, interest, interestBase));
+        if (incomePart.signum() > 0) {
+            lines.add(line(posting.account("LENDING_INTEREST"), text, false, incomePart, interestBase));
+        }
+        if (clearing.signum() > 0) {
+            lines.add(line(posting.account("LENDING_INT_RECEIVABLE"), text, false, clearing, clearingBase));
+        }
+        if (writeBack.signum() > 0 || writeBackBase.signum() > 0) {
+            lines.add(line(posting.account("LENDING_INTEREST"), text, true, writeBack, writeBackBase));
+            lines.add(line(posting.account("LENDING_INT_RECEIVABLE"), text, false, writeBack, writeBackBase));
         }
         if (penalty.signum() > 0) {
             lines.add(line(posting.account("LENDING_PENALTIES"), text, false, penalty, penaltyBase));
         }
-        BigDecimal difference = cash.subtract(carried).subtract(interestBase).subtract(penaltyBase);
+        BigDecimal difference = cash.subtract(carried).subtract(interestBase).subtract(clearingBase).subtract(penaltyBase);
         if (difference.signum() != 0) {
             boolean gain = difference.signum() > 0;
             lines.add(new SystemLine(posting.account(gain ? "FX_GAIN" : "FX_LOSS"), text, ZERO, ZERO,
@@ -387,15 +403,24 @@ public class LoanAccountController {
         RequestContext c = RequestContext.get();
         jdbc.sql("""
                         insert into loan_repayment (tenant_id, application_id, receipt_number, paid_date, amount, principal, interest, penalty,
-                          base_principal, account_id, reference, status, journal_id, before_state, created_by, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?, ?, utc_timestamp(6))""")
+                          base_principal, account_id, reference, status, journal_id, before_state, created_by, created_at,
+                          accrual_cleared, accrual_cleared_base, accrual_written_back, accrual_written_back_base)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?, ?, utc_timestamp(6), ?, ?, ?, ?)""")
                 .params(Arrays.asList(c.tenantId(), id, number, r.date(), r.amount(), principal, interest, penalty, carried, bank,
-                        r.reference(), journal, json.writeValueAsString(before), c.actor()))
+                        r.reference(), journal, json.writeValueAsString(before), c.actor(), clearing, clearingBase, writeBack, writeBackBase))
                 .update();
-        jdbc.sql("update loan_application set base_outstanding = base_outstanding - ?, status = ? where id = ?")
-                .params(carried, cleared ? "CLOSED" : "DISBURSED", id).update();
+        jdbc.sql("""
+                        update loan_application set base_outstanding = base_outstanding - ?, status = ?, interest_receivable = interest_receivable - ?,
+                          interest_receivable_base = interest_receivable_base - ?, interest_income = interest_income + ? - ? where id = ?""")
+                .params(carried, cleared ? "CLOSED" : "DISBURSED", clearing.add(writeBack), clearingBase.add(writeBackBase), incomePart, writeBack, id).update();
         logs.audit("REPAY", TYPE, id, null, r);
         return Map.of("receipt", number);
+    }
+
+    /** Interest earned and not yet received on a loan, in the loan's currency and in the company's. */
+    BigDecimal[] accrued(long application) {
+        return jdbc.sql("select interest_receivable, interest_receivable_base from loan_application where id = ?").param(application)
+                .query((rs, i) -> new BigDecimal[]{rs.getBigDecimal(1), rs.getBigDecimal(2)}).single();
     }
 
     /** Undoes the latest repayment of a loan, putting the schedule back exactly as it was. */
@@ -404,10 +429,12 @@ public class LoanAccountController {
     public void reverse(@PathVariable long id, @Valid @RequestBody OnDate body) {
         Application a = lock(id);
         require(a, "DISBURSED", "CLOSED");
-        record Last(long id, long journalId, BigDecimal basePrincipal, String beforeState) {
+        record Last(long id, long journalId, BigDecimal basePrincipal, String beforeState, BigDecimal interest, BigDecimal accrualCleared,
+                    BigDecimal accrualClearedBase, BigDecimal accrualWrittenBack, BigDecimal accrualWrittenBackBase) {
         }
         Last last = jdbc.sql("""
-                        select id, journal_id, base_principal, before_state from loan_repayment
+                        select id, journal_id, base_principal, before_state, interest, accrual_cleared, accrual_cleared_base, accrual_written_back,
+                               accrual_written_back_base from loan_repayment
                         where application_id = ? and status = 'POSTED' order by id desc limit 1""")
                 .param(id).query(Last.class).optional().orElseThrow(() -> ApiException.bad("Nothing has been repaid"));
         if (jdbc.sql("""
@@ -427,8 +454,11 @@ public class LoanAccountController {
                     .update();
         }
         jdbc.sql("update loan_repayment set status = 'CANCELLED' where id = ?").param(last.id()).update();
-        jdbc.sql("update loan_application set base_outstanding = base_outstanding + ?, status = 'DISBURSED' where id = ?")
-                .params(last.basePrincipal(), id).update();
+        jdbc.sql("""
+                        update loan_application set base_outstanding = base_outstanding + ?, status = 'DISBURSED', interest_receivable = interest_receivable + ?,
+                          interest_receivable_base = interest_receivable_base + ?, interest_income = interest_income - ? + ? where id = ?""")
+                .params(last.basePrincipal(), last.accrualCleared().add(last.accrualWrittenBack()), last.accrualClearedBase().add(last.accrualWrittenBackBase()),
+                        last.interest().subtract(last.accrualCleared()), last.accrualWrittenBack(), id).update();
         logs.audit("REVERSE", "LOAN_REPAYMENT", last.id(), null, null);
     }
 

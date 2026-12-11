@@ -182,6 +182,35 @@ const LABELS: Record<string, string> = { CURRENT: 'Not late', '1-30': '1 to 30 d
             <p class="hint mt-2">One journal for each branch that needs a change: a cost to loan loss expense when it rises, released the other way when it falls.</p>
           }
         </section>
+
+        <section class="section overflow-x-auto">
+          <h2>Interest earned, not yet received</h2>
+          <p class="hint mb-2">Without a run, interest is counted as income only when a client pays. A run counts what each loan has earned by the date as income, and holds it as <b>interest receivable</b> until the client pays. Loans more than the set number of days late (Settings → Lending) earn no more.</p>
+          @if (receivable(); as r) {
+            <table class="w-full text-left tabular-nums">
+              <thead class="grid-head"><tr><th class="p-2">Branch</th><th class="p-2 text-right">Loans</th><th class="p-2 text-right">Interest receivable</th></tr></thead>
+              <tbody>
+                @for (b of r.byBranch; track b.branchId) { <tr class="border-b border-slate-100 dark:border-slate-800"><td class="p-2">{{ b.branch }}</td><td class="p-2 text-right">{{ b.loans }}</td><td class="p-2 text-right">{{ b.receivable | number: '1.2-2' }}</td></tr> }
+                @empty { <tr><td class="p-3 text-slate-500" colspan="3">None yet. Interest is counted when it is received until a run is posted.</td></tr> }
+              </tbody>
+            </table>
+          }
+          @if (canSet) {
+            <div class="mt-3 flex flex-wrap items-end gap-2">
+              <label><span class="label">Earned up to</span><input type="date" class="input !w-auto" [(ngModel)]="accrualDate" name="adate" /></label>
+              <button class="btn-light" [disabled]="busy()" (click)="previewAccrual()">Show what it would add</button>
+              <button class="btn" [disabled]="busy()" (click)="postAccrual()">Post the interest earned</button>
+            </div>
+            @if (accrualPreview() !== null) { <p class="mt-2">This run would add <b>{{ accrualPreview() | number: '1.2-2' }}</b> to interest income.</p> }
+            <p class="hint mt-2">One journal for each branch. Running it again for the same date adds nothing, so it is safe to repeat.</p>
+          }
+          @if (receivable(); as r) {
+            @if (r.runs.length) {
+              <h3 class="mt-3 font-bold">Recent runs</h3>
+              @for (x of r.runs; track $index) { <div class="flex gap-3 border-b border-slate-100 py-1 dark:border-slate-800"><span>{{ x.runDate }}</span><span class="mr-auto">{{ x.branch }} · {{ x.loans }} loans</span><b>{{ x.amount | number: '1.2-2' }}</b></div> }
+            }
+          }
+        </section>
       }
     </div>
   `,
@@ -215,6 +244,9 @@ export class PortfolioRisk implements OnInit {
   everyone = false;
   page = 0;
   provisionDate = today();
+  accrualDate = today();
+  readonly receivable = signal<{ byBranch: { branchId: number; branch: string; loans: number; receivable: number }[]; runs: { runDate: string; branch: string; loans: number; amount: number }[] } | null>(null);
+  readonly accrualPreview = signal<number | null>(null);
   note = { note: '', promiseDate: null as string | null, promiseAmount: null as number | null };
   private readonly names = new Map<number, string>();
 
@@ -251,6 +283,7 @@ export class PortfolioRisk implements OnInit {
     if (this.canSet && !this.accountsList().length) this.accountsList.set((await firstValueFrom(this.http.get<{ accounts: { id: number; name: string }[] }>('/api/lending/options'))).accounts);
     const prov = await firstValueFrom(this.http.get<{ branches: Provision[] }>('/api/lending/risk/provision'));
     this.provision.set(prov.branches);
+    this.receivable.set(await firstValueFrom(this.http.get('/api/lending/interest-receivable')) as never);
     await this.fetch();
   }
 
@@ -308,6 +341,23 @@ export class PortfolioRisk implements OnInit {
       const r = await firstValueFrom(this.http.post<{ journals: number }>('/api/lending/risk/provision', { date: this.provisionDate }));
       await this.load();
       this.toast.success(r.journals ? `${r.journals} journal${r.journals === 1 ? '' : 's'} posted` : 'Nothing to change');
+    });
+  }
+
+  previewAccrual(): Promise<void> | void {
+    return this.run(async () => {
+      const r = await firstValueFrom(this.http.get<{ total: number }>('/api/lending/interest-accrual', { params: { date: this.accrualDate } }));
+      this.accrualPreview.set(r.total);
+    });
+  }
+
+  postAccrual(): Promise<void> | void {
+    if (!confirm('Post the interest earned up to ' + this.accrualDate + '?')) return;
+    return this.run(async () => {
+      const r = await firstValueFrom(this.http.post<{ journals: number; amount: number }>('/api/lending/interest-accrual', { date: this.accrualDate }));
+      this.accrualPreview.set(null);
+      await this.load();
+      this.toast.success(r.journals ? `${r.journals} journal${r.journals === 1 ? '' : 's'} posted` : 'Nothing new has been earned');
     });
   }
 

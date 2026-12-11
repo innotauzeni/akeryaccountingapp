@@ -100,7 +100,7 @@ These are the decisions that are hard to change later. Settle them in writing.
 3. **Year start**, and the date the system becomes the books of record (the **go-live date**). Opening balances will be dated the day before.
 4. **Chart of accounts**: the standard chart, or the client's own (Chapter 9).
 5. **Document numbering**: do they want to keep their old numbers going (for example continue invoices at 100001)? Chapter 8.
-6. **Stock method**: weighted average cost is the system's method. If the client uses another method, tell them now.
+6. **Stock method**: weighted average cost is the default; first in, first out is a setting (Settings → Inventory). LIFO is not offered. Decide it before go-live.
 7. **Who approves what**: the approval rules.
 8. **Which taxes**: VAT rates, and whether sales prices include VAT.
 9. **Cost centres**: do they want profit and loss by department or project?

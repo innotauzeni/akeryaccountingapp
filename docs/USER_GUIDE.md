@@ -1023,3 +1023,25 @@ Cancelling an order, or delivering it in full, releases its hold. Quotations and
 **Charging for space.** The same screen lists every organisation with its files, space used, the space its plan includes, the extra, and what to charge. Plans carry **Storage GB** and **Per extra GB** (Subscriptions & Revenue → plans; starting values 2, 10 and 25 GB at 0.50 USD a GB, which are guesses to test). When you generate a month's invoices, an organisation over its plan gets a separate **STORAGE** invoice for the extra, once per month. A **limit** per organisation stops its uploads at that size; leave it empty for no limit.
 
 **What is not covered.** Logos and the images in templates are still kept in settings (they are needed on the sign-in page before anyone signs in) and are not counted as stored files. Downloads pass through the server, so its bandwidth is used. Deleting a file removes it for good; there is no recycle bin.
+
+## 96. Interest earned but not yet received (loan interest accrual)
+
+**Loan → Portfolio Risk → Interest earned, not yet received.** Without it, interest is income when the client pays. A run at month end counts the interest each running loan has earned up to a date and has not yet counted, as income and as **Interest receivable on client loans** (account 1366). One journal is posted for each branch.
+
+- **Show what it would add** previews the run; **Post the interest earned** posts it. Running it again for the same date adds nothing.
+- Each instalment earns evenly from the previous due date (or the day the money was paid out) to its own due date. An instalment past its due date has earned all of it.
+- **A repayment** clears the receivable first; only interest beyond what was counted becomes income then. Reversing the repayment puts it back.
+- **Settling early, a full write-off and rescheduling** give back interest counted but never received. A loan moved to another branch takes its receivable with it.
+- **Settings → Lending → Stop accruing interest on loans this many days behind** (default 90, 0 = never) leaves very late loans out of new runs. Interest already counted stays on the books.
+- Interest on a foreign-currency loan is counted at the rate on the run date. A run cannot be undone as a whole; correct a wrong one with a journal.
+
+## 97. Stock costing: weighted average or first in, first out
+
+**Settings → Inventory → How stock is costed.** The default is **weighted average**: goods leave at the average cost of what is held. **First in, first out (FIFO)** costs goods at what the oldest stock cost.
+
+- With FIFO each receipt (goods received, a bill that brings stock in, production output, a stock gain, goods transferred in) becomes a layer. A sale, delivery, production use, transfer or write-off takes from the oldest layer first, and the cost of sales is what those layers cost. Example: 10 bought at 10 and 10 bought at 20; selling 5 costs 50 (it would cost 75 at the average), and selling 8 more costs 5 at 10 plus 3 at 20 = 110.
+- **Cancelling** a sale puts the units back into the layers they came from, so selling them again costs the same. A receipt cannot be cancelled once part of it has been used.
+- **Switching** is per company. When FIFO is switched on, the stock already held becomes one layer at its average cost; only later purchases are layered. Switching back to average needs nothing. Change the method only at the start of a period, so a period is costed one way.
+- The stock list, the stock value in the ledger and every report stay consistent under either method.
+- **LIFO is not offered**: IAS 2 does not allow it.
+- Not covered: a different method for different products, a report comparing the two methods, and costing by batch or serial number.

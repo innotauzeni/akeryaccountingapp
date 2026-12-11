@@ -198,6 +198,20 @@ class LoanAuthorityController {
                             update loan_schedule set principal = principal_paid, interest = interest_paid + interest_waived, penalty_charged = penalty_paid,
                               penalty_periods = ? where id = ?""").params(now.penaltyPeriods(), was.id()).update();
         }
+        // Interest earned and not yet received stays on the books only up to what is carried into the new schedule; the rest is given back.
+        BigDecimal[] accrued = accounts.accrued(id);
+        BigDecimal giveBack = accrued[0].subtract(carriedInterest).max(ZERO);
+        if (giveBack.signum() > 0) {
+            BigDecimal giveBackBase = giveBack.compareTo(accrued[0]) == 0 ? accrued[1]
+                    : accrued[1].multiply(giveBack).divide(accrued[0], posting.decimals(lending.baseCurrency()), java.math.RoundingMode.HALF_UP);
+            String text = "Accrued interest given back on rescheduling " + a.number() + " " + a.client();
+            journals.postSystem("LOAN", a.branchId(), today, a.currencyCode(), a.exchangeRate() == null ? BigDecimal.ONE : a.exchangeRate(), text, a.number(), List.of(
+                    LoanAccountController.line(posting.account("LENDING_INTEREST"), text, true, giveBack, giveBackBase),
+                    LoanAccountController.line(posting.account("LENDING_INT_RECEIVABLE"), text, false, giveBack, giveBackBase)));
+            entities.flush();
+            jdbc.sql("update loan_application set interest_receivable = interest_receivable - ?, interest_receivable_base = interest_receivable_base - ?, interest_income = interest_income - ? where id = ?")
+                    .params(giveBack, giveBackBase, giveBack, id).update();
+        }
         Terms t = a.terms();
         BigDecimal rate = r.interestRate() == null ? t.interestRate() : r.interestRate();
         Terms nt = new Terms(t.feeType(), t.feeValue(), rate, t.rateFrequency(), t.method(),
@@ -207,8 +221,9 @@ class LoanAuthorityController {
         int first = jdbc.sql("select coalesce(max(instalment_no), 0) + 1 from loan_schedule where application_id = ?").param(id).query(Integer.class).single();
         for (int i = 0; i < schedule.size(); i++) {
             var row = schedule.get(i);
-            jdbc.sql("insert into loan_schedule (application_id, instalment_no, due_date, principal, interest, penalty_charged) values (?, ?, ?, ?, ?, ?)")
-                    .params(id, first + i, row.due(), row.principal(), i == 0 ? row.interest().add(carriedInterest) : row.interest(), i == 0 ? carriedPenalty : ZERO).update();
+            jdbc.sql("insert into loan_schedule (application_id, instalment_no, due_date, principal, interest, penalty_charged, accrues_from, earned_upfront) values (?, ?, ?, ?, ?, ?, ?, ?)")
+                    .params(id, first + i, row.due(), row.principal(), i == 0 ? row.interest().add(carriedInterest) : row.interest(), i == 0 ? carriedPenalty : ZERO,
+                            i == 0 ? today : null, i == 0 ? carriedInterest : ZERO).update();
         }
         RequestContext c = RequestContext.get();
         jdbc.sql("""
@@ -305,12 +320,21 @@ class LoanAuthorityController {
                 BigDecimal rate = a.exchangeRate() == null ? BigDecimal.ONE : a.exchangeRate();
                 long clearing = posting.account("CASH_TRANSFER");
                 String text = "Loan " + a.number() + " " + a.client() + " moved from branch " + a.branchId() + " to " + body.branchId();
-                out = journals.postSystem("LOAN", a.branchId(), body.date(), a.currencyCode(), rate, text, a.number(),
-                        List.of(LoanAccountController.line(clearing, text, true, p.principal(), base),
-                                LoanAccountController.line(a.portfolioAccountId(), text, false, p.principal(), base))).getId();
-                in = journals.postSystem("LOAN", body.branchId(), body.date(), a.currencyCode(), rate, text, a.number(),
-                        List.of(LoanAccountController.line(a.portfolioAccountId(), text, true, p.principal(), base),
-                                LoanAccountController.line(clearing, text, false, p.principal(), base))).getId();
+                // Interest earned and not yet received moves with the loan.
+                BigDecimal[] owedInterest = accounts.accrued(id);
+                long receivable = posting.account("LENDING_INT_RECEIVABLE");
+                List<SystemLine> leaving = new ArrayList<>(List.of(LoanAccountController.line(clearing, text, true, p.principal(), base),
+                        LoanAccountController.line(a.portfolioAccountId(), text, false, p.principal(), base)));
+                List<SystemLine> arriving = new ArrayList<>(List.of(LoanAccountController.line(a.portfolioAccountId(), text, true, p.principal(), base),
+                        LoanAccountController.line(clearing, text, false, p.principal(), base)));
+                if (owedInterest[0].signum() > 0 || owedInterest[1].signum() > 0) {
+                    leaving.add(LoanAccountController.line(clearing, text, true, owedInterest[0], owedInterest[1]));
+                    leaving.add(LoanAccountController.line(receivable, text, false, owedInterest[0], owedInterest[1]));
+                    arriving.add(LoanAccountController.line(receivable, text, true, owedInterest[0], owedInterest[1]));
+                    arriving.add(LoanAccountController.line(clearing, text, false, owedInterest[0], owedInterest[1]));
+                }
+                out = journals.postSystem("LOAN", a.branchId(), body.date(), a.currencyCode(), rate, text, a.number(), leaving).getId();
+                in = journals.postSystem("LOAN", body.branchId(), body.date(), a.currencyCode(), rate, text, a.number(), arriving).getId();
                 entities.flush();
             }
         }

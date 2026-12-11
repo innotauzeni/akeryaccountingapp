@@ -469,6 +469,13 @@ class LoanRiskController {
             lines.add(LoanAccountController.line(posting.account("LENDING_PROVISION"), text, true, toExpense, baseToExpense));
         }
         lines.add(LoanAccountController.line(a.portfolioAccountId(), text, false, principal, base));
+        // Written off in full, the interest earned but never received is given back as well.
+        BigDecimal[] accrued = accounts.accrued(id);
+        boolean giveBack = !partial && (accrued[0].signum() > 0 || accrued[1].signum() > 0);
+        if (giveBack) {
+            lines.add(LoanAccountController.line(posting.account("LENDING_INTEREST"), text, true, accrued[0], accrued[1]));
+            lines.add(LoanAccountController.line(posting.account("LENDING_INT_RECEIVABLE"), text, false, accrued[0], accrued[1]));
+        }
         Long journal = journals.postSystem("LOAN", a.branchId(), body.date(), a.currencyCode(), rate, text, a.number(), lines).getId();
         entities.flush();
         RequestContext c = RequestContext.get();
@@ -488,7 +495,7 @@ class LoanRiskController {
             jdbc.sql("update loan_snapshot set principal = principal - ?, base_principal = base_principal - ?, arrears = greatest(arrears - ?, 0), base_arrears = greatest(base_arrears - ?, 0) where application_id = ?")
                     .params(principal, base, principal, base, id).update();
         } else {
-            jdbc.sql("update loan_application set status = 'WRITTEN_OFF', base_outstanding = 0 where id = ?").param(id).update();
+            jdbc.sql("update loan_application set status = 'WRITTEN_OFF', base_outstanding = 0, interest_income = interest_income - interest_receivable, interest_receivable = 0, interest_receivable_base = 0 where id = ?").param(id).update();
             jdbc.sql("delete from loan_snapshot where application_id = ?").param(id).update();
         }
         logs.audit("WRITE_OFF", TYPE, id, null, body);

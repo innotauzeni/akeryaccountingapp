@@ -79,6 +79,19 @@ Posting twice in a day changes nothing the second time.
 
 A **rescheduled** loan is graded at least 31 days late for 90 days, so it keeps attracting a 25% allowance in that period, instead of dropping back to 1%.
 
+## Interest earned but not yet received
+
+By default interest becomes income when the client pays. To count it as it is earned, post **Portfolio Risk → Interest earned, not yet received** at each month end. For every running loan the run works out the interest earned up to the date (each instalment earns evenly from the previous due date, or the day the money was paid out, to its own due date) and adds what has not been counted to income and to **account 1366, Interest receivable on client loans**. One journal is posted for each branch, in the company's currency.
+
+- **When the client pays**, interest already counted clears the receivable; only the rest of what was received becomes income then. Reversing a repayment puts both back.
+- **Running it twice** for the same date adds nothing.
+- **Loans far behind** earn no more once they pass the number of days set in Settings → Lending (90 by default; 0 means never). What was already counted stays on the books.
+- **Settling early, writing a loan off, or rescheduling** give back the interest counted but never received (when rescheduling, what is carried into the new schedule is kept).
+- **Moving a loan to another branch** moves its interest receivable with it.
+- **Currency:** interest on a foreign-currency loan is counted at the rate on the run date; when the client pays at another rate, the difference goes to exchange gain or loss.
+
+A run is not undone as a whole. If a run was posted for the wrong date, correct it with a journal.
+
 ## Group lending and the group guarantee
 
 **Loan → Borrower Groups.** A **group** has a name, a day it meets, an officer and members (approved clients; one may be chair or treasurer).

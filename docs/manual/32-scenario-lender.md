@@ -32,7 +32,7 @@ Meet the owner and the accountant. Settle in writing:
 | Go-live | 1 February; cut-over date 31 January |
 | Chart | Standard, with the accountant's renames |
 | Tax | VAT registered: Standard 15%, Zero rated, Exempt |
-| Interest and penalties | Cash basis (income when received) |
+| Interest and penalties | Penalties on receipt; interest on receipt, or as earned if the month-end accrual is run |
 | Approvals | Loan over 500: credit committee. Journals over 5,000: accountant. Pay run: owner |
 | **Branch limits** | HO 5,000 per loan; BYO and MUT 1,000 per loan; a client may owe at most 3,000 and have at most 2 loans |
 | Allowance percentages | Default (1, 5, 25, 50, 100) |
