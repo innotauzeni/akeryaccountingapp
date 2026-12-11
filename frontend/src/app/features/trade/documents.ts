@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { HasPermission } from '../../core/access';
 import { message, Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
+import { Attachments } from '../../shared/attachments';
 import { Toast } from '../../shared/toast';
 import { BADGES, today } from '../ledger/journals';
 import { TRADE, TradeKind, TradeOptions } from './kinds';
@@ -22,7 +23,7 @@ interface Form { warehouseId?: number | null; id?: number; partyId: number | nul
 
 /** Invoices, credit notes, bills and debit notes share this screen. */
 @Component({
-  imports: [WarehousePicker, Sheet, FormsModule, DatePipe, DecimalPipe, HasPermission, Icon, RouterLink],
+  imports: [Attachments, WarehousePicker, Sheet, FormsModule, DatePipe, DecimalPipe, HasPermission, Icon, RouterLink],
   template: `
     @if (!form()) {
       <div class="mb-4 flex flex-wrap items-end gap-2">
@@ -200,6 +201,7 @@ interface Form { warehouseId?: number | null; id?: number; partyId: number | nul
         </form>
       }
     }
+    @if (detail(); as d) { <app-attachments [entityType]="kind.permission.replace('.', '_')" [entityId]="d.document.id" /> }
     @if (sheet(); as s) { <app-sheet [data]="s" (closed)="sheet.set(null)" /> }
   `,
 })

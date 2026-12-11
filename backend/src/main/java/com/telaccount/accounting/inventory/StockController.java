@@ -27,7 +27,7 @@ import java.util.*;
 @RequestMapping("/api/stock")
 @Transactional
 class StockController {
-    record OnHand(long productId, String code, String name, String unit, BigDecimal quantity, BigDecimal value,
+    record OnHand(long productId, String code, String name, String unit, BigDecimal quantity, BigDecimal value, BigDecimal reserved, BigDecimal available,
                   BigDecimal reorderLevel) {
     }
 
@@ -86,7 +86,7 @@ class StockController {
         RequestContext c = RequestContext.get();
         List<OnHand> rows = jdbc.sql("""
                         select p.id product_id, p.code, p.name, u.code unit, coalesce(sum(b.quantity), 0) quantity,
-                               coalesce(sum(b.stock_value), 0) value, p.reorder_level
+                               coalesce(sum(b.stock_value), 0) value, 0 reserved, 0 available, p.reorder_level
                         from product p
                         left join unit_of_measure u on u.id = p.unit_id
                         left join stock_balance b on b.product_id = p.id and (:branch is null or b.branch_id = :branch)
@@ -94,10 +94,34 @@ class StockController {
                         group by p.id, p.code, p.name, u.code, p.reorder_level order by p.name""")
                 .param("branch", c.branchId()).param("company", c.companyId()).param("tenant", c.tenantId())
                 .query(OnHand.class).list();
+        // Goods promised on confirmed orders, by product (for this branch, or the whole company).
+        Map<Long, BigDecimal> held = new HashMap<>();
+        jdbc.sql("""
+                        select l.product_id, sum(l.quantity - l.delivered) held from sales_order_line l join sales_order o on o.id = l.order_id
+                        where o.company_id = ? and o.tenant_id = ? and o.kind = 'ORDER' and o.status in ('OPEN', 'PARTIAL') and l.quantity > l.delivered
+                          and l.product_id is not null and (? is null or o.branch_id = ?) group by l.product_id""")
+                .params(c.companyId(), c.tenantId(), c.branchId(), c.branchId()).query().listOfRows()
+                .forEach(m -> held.put(((Number) m.get("product_id")).longValue(), new BigDecimal(m.get("held").toString())));
+        rows = rows.stream().map(r -> new OnHand(r.productId(), r.code(), r.name(), r.unit(), r.quantity(), r.value(),
+                held.getOrDefault(r.productId(), BigDecimal.ZERO), r.quantity().subtract(held.getOrDefault(r.productId(), BigDecimal.ZERO)), r.reorderLevel())).toList();
         if ("true".equals(params.get("f_low"))) {
             rows = rows.stream().filter(r -> r.reorderLevel() != null && r.quantity().compareTo(r.reorderLevel()) <= 0).toList();
         }
         return Listing.inMemory(rows, params, r -> r.code() + " " + r.name());
+    }
+
+    /** The confirmed orders holding a product back, so a shortage can be talked through with the customers. */
+    @GetMapping("/{productId}/reservations")
+    @PreAuthorize("hasAuthority('INV.STOCK.VIEW')")
+    public List<Map<String, Object>> reservations(@PathVariable long productId) {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select o.id orderId, o.order_number number, cast(o.order_date as char) orderDate, cast(o.expected_date as char) expectedDate,
+                               p.name customer, b.name branch, l.quantity ordered, l.delivered, l.quantity - l.delivered held, o.status
+                        from sales_order_line l join sales_order o on o.id = l.order_id join party p on p.id = o.customer_id join branch b on b.id = o.branch_id
+                        where l.product_id = ? and o.company_id = ? and o.tenant_id = ? and o.kind = 'ORDER' and o.status in ('OPEN', 'PARTIAL')
+                          and l.quantity > l.delivered and (? is null or o.branch_id = ?) order by o.expected_date is null, o.expected_date, o.order_date""")
+                .params(productId, c.companyId(), c.tenantId(), c.branchId(), c.branchId()).query().listOfRows();
     }
 
     @GetMapping("/{productId}/movements")

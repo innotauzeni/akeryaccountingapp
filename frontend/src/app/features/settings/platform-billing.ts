@@ -9,7 +9,7 @@ import { Toast } from '../../shared/toast';
 interface Addon { addonId: number; name: string; price: number; quantity: number }
 interface Client { tenantId: number; organisation: string; enabled: boolean; planId: number | null; plan: string | null; status: string; billingCycle: string; startedOn: string | null; priceOverride: number | null; discountPercent: number; notes: string | null; monthly: number; users: number; branches: number; lastActivity: string | null; owed: number; addons: Addon[] }
 interface Overview { month: string; mrr: number; arr: number; payingClients: number; averagePerClient: number; byStatus: Record<string, number>; byPlan: Record<string, number>; newClients: number; lostClients: number; billed: number; collected: number; owed: number; overdue: number; costs: number; profitExpected: number; profitCash: number; breakEvenClients: number | null; clients: Client[] }
-interface Plan { id: number; code: string; name: string; monthlyPrice: number; setupFee: number; includedUsers: number; includedBranches: number; description: string | null; active: boolean }
+interface Plan { id: number; code: string; name: string; monthlyPrice: number; setupFee: number; includedUsers: number; includedBranches: number; includedStorageGb: number; storagePricePerGb: number; description: string | null; active: boolean }
 interface AddonDef { id: number; code: string; name: string; monthlyPrice: number; description: string | null; active: boolean }
 interface Invoice { id: number; number: string; tenantId: number; organisation: string; kind: string; period: string | null; description: string; amount: number; paidAmount: number; balance: number; status: string; issuedOn: string; dueOn: string; paidOn: string | null; overdue: boolean }
 interface Cost { id: number; category: string; description: string; amount: number; costDate: string; recurring: boolean; endsOn: string | null }
@@ -53,7 +53,7 @@ const STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'];
             <button class="btn-light" [disabled]="busy()" (click)="suspend()">Suspend</button>
           </div>
           <table class="w-full text-left tabular-nums">
-            <thead class="grid-head"><tr><th class="p-2">Organisation</th><th class="p-2">Plan</th><th class="p-2">Status</th><th class="p-2 text-right">Per month</th><th class="p-2 text-right">Users</th><th class="p-2 text-right">Branches</th><th class="p-2">Last sign-in</th><th class="p-2 text-right">Owed</th><th class="p-2"></th></tr></thead>
+            <thead class="grid-head"><tr><th class="p-2">Organisation</th><th class="p-2">Plan</th><th class="p-2">Status</th><th class="p-2 text-right">Per month</th><th class="p-2 text-right">Users</th><th class="p-2 text-right">Branches</th><th class="p-2 text-right">Storage GB</th><th class="p-2 text-right">Per extra GB</th><th class="p-2">Last sign-in</th><th class="p-2 text-right">Owed</th><th class="p-2"></th></tr></thead>
             <tbody>
               @for (c of v.clients; track c.tenantId) {
                 <tr class="border-b border-slate-100 dark:border-slate-800">
@@ -118,6 +118,8 @@ const STATUSES = ['TRIAL', 'ACTIVE', 'PAST_DUE', 'SUSPENDED', 'CANCELLED'];
                   <td class="p-2"><input type="number" min="0" step="any" class="input !w-24 text-right" [name]="'ps' + p.id" [(ngModel)]="p.setupFee" /></td>
                   <td class="p-2"><input type="number" min="0" class="input !w-16 text-right" [name]="'pu' + p.id" [(ngModel)]="p.includedUsers" /></td>
                   <td class="p-2"><input type="number" min="0" class="input !w-16 text-right" [name]="'pb' + p.id" [(ngModel)]="p.includedBranches" /></td>
+                  <td class="p-2"><input type="number" min="0" step="any" class="input !w-20 text-right" [name]="'pg' + p.id" [(ngModel)]="p.includedStorageGb" /></td>
+                  <td class="p-2"><input type="number" min="0" step="any" class="input !w-20 text-right" [name]="'pe' + p.id" [(ngModel)]="p.storagePricePerGb" /></td>
                   <td class="p-2"><input class="input" [name]="'pd' + p.id" maxlength="300" [(ngModel)]="p.description" /></td>
                   <td class="p-2"><button class="btn-light" (click)="savePlan(p)">Save</button></td></tr>
               }

@@ -5,8 +5,8 @@ management:
 spring:
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 6MB
+      max-file-size: 55MB
+      max-request-size: 56MB
   application:
     name: telaccount
   datasource:

@@ -13,3 +13,7 @@ backups/
 *.sql.gz
 # (raw dumps are .sql.gz; migrations are .sql and must be committed)
 docs/images/onboarding/ch/
+
+# uploaded files kept by the local file store
+backend/storage/
+storage/

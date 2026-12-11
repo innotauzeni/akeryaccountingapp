@@ -30,7 +30,7 @@ class PlatformBillingController {
 
     record PlanRequest(@NotBlank @Size(max = 30) String code, @NotBlank @Size(max = 80) String name, @NotNull @PositiveOrZero BigDecimal monthlyPrice,
                        @PositiveOrZero BigDecimal setupFee, @PositiveOrZero Integer includedUsers, @PositiveOrZero Integer includedBranches,
-                       @Size(max = 300) String description, Boolean active) {
+                       @Size(max = 300) String description, Boolean active, @PositiveOrZero BigDecimal includedStorageGb, @PositiveOrZero BigDecimal storagePricePerGb) {
     }
 
     record AddonRequest(@NotBlank @Size(max = 30) String code, @NotBlank @Size(max = 80) String name, @NotNull @PositiveOrZero BigDecimal monthlyPrice,
@@ -82,7 +82,7 @@ class PlatformBillingController {
     @PreAuthorize("hasAuthority('PLT.BILLING.VIEW')")
     Map<String, Object> plans() {
         owner();
-        return Map.of("plans", jdbc.sql("select id, code, name, monthly_price monthlyPrice, setup_fee setupFee, included_users includedUsers, included_branches includedBranches, description, active from billing_plan order by sort_order, id").query().listOfRows(),
+        return Map.of("plans", jdbc.sql("select id, code, name, monthly_price monthlyPrice, setup_fee setupFee, included_users includedUsers, included_branches includedBranches, included_storage_gb includedStorageGb, storage_price_per_gb storagePricePerGb, description, active from billing_plan order by sort_order, id").query().listOfRows(),
                 "addons", jdbc.sql("select id, code, name, monthly_price monthlyPrice, description, active from billing_addon order by id").query().listOfRows());
     }
 
@@ -91,9 +91,10 @@ class PlatformBillingController {
     void createPlan(@Valid @RequestBody PlanRequest r) {
         owner();
         try {
-            jdbc.sql("insert into billing_plan (code, name, monthly_price, setup_fee, included_users, included_branches, description, active, sort_order) values (?, ?, ?, ?, ?, ?, ?, ?, 99)")
+            jdbc.sql("insert into billing_plan (code, name, monthly_price, setup_fee, included_users, included_branches, description, active, sort_order, included_storage_gb, storage_price_per_gb) values (?, ?, ?, ?, ?, ?, ?, ?, 99, ?, ?)")
                     .params(Arrays.asList(r.code().toUpperCase(Locale.ROOT), r.name(), r.monthlyPrice(), r.setupFee() == null ? ZERO : r.setupFee(), r.includedUsers() == null ? 0 : r.includedUsers(),
-                            r.includedBranches() == null ? 0 : r.includedBranches(), r.description(), !Boolean.FALSE.equals(r.active()))).update();
+                            r.includedBranches() == null ? 0 : r.includedBranches(), r.description(), !Boolean.FALSE.equals(r.active()),
+                            r.includedStorageGb() == null ? BigDecimal.ONE : r.includedStorageGb(), r.storagePricePerGb() == null ? new BigDecimal("0.50") : r.storagePricePerGb())).update();
         } catch (org.springframework.dao.DuplicateKeyException e) {
             throw ApiException.bad("There is already a plan with that code");
         }
@@ -104,9 +105,9 @@ class PlatformBillingController {
     @PreAuthorize("hasAuthority('PLT.BILLING.EDIT')")
     void updatePlan(@PathVariable long id, @Valid @RequestBody PlanRequest r) {
         owner();
-        if (jdbc.sql("update billing_plan set name = ?, monthly_price = ?, setup_fee = ?, included_users = ?, included_branches = ?, description = ?, active = ? where id = ?")
+        if (jdbc.sql("update billing_plan set name = ?, monthly_price = ?, setup_fee = ?, included_users = ?, included_branches = ?, description = ?, active = ?, included_storage_gb = coalesce(?, included_storage_gb), storage_price_per_gb = coalesce(?, storage_price_per_gb) where id = ?")
                 .params(Arrays.asList(r.name(), r.monthlyPrice(), r.setupFee() == null ? ZERO : r.setupFee(), r.includedUsers() == null ? 0 : r.includedUsers(),
-                        r.includedBranches() == null ? 0 : r.includedBranches(), r.description(), !Boolean.FALSE.equals(r.active()), id)).update() == 0) {
+                        r.includedBranches() == null ? 0 : r.includedBranches(), r.description(), !Boolean.FALSE.equals(r.active()), r.includedStorageGb(), r.storagePricePerGb(), id)).update() == 0) {
             throw ApiException.notFound();
         }
         logs.audit("UPDATE", "BillingPlan", id, null, r);
@@ -240,8 +241,27 @@ class PlatformBillingController {
             made++;
             total = total.add(amount);
         }
+        // Space used beyond what the plan includes is billed on its own invoice, once a month.
+        int storageInvoices = 0;
+        List<Map<String, Object>> heavy = jdbc.sql("""
+                        select s.tenant_id tenantId, p.included_storage_gb includedGb, p.storage_price_per_gb pricePerGb, coalesce(u.bytes, 0) bytes
+                        from tenant_subscription s join billing_plan p on p.id = s.plan_id join tenant t on t.id = s.tenant_id
+                        left join (select tenant_id, sum(size_bytes) bytes from stored_file where deleted_at is null group by tenant_id) u on u.tenant_id = s.tenant_id
+                        where s.status in ('ACTIVE', 'PAST_DUE') and not t.platform""").query().listOfRows();
+        for (Map<String, Object> h : heavy) {
+            long tenant = ((Number) h.get("tenantId")).longValue();
+            BigDecimal usedGb = BigDecimal.valueOf(((Number) h.get("bytes")).longValue()).divide(BigDecimal.valueOf(1L << 30), 8, java.math.RoundingMode.HALF_UP);
+            BigDecimal over = usedGb.subtract((BigDecimal) h.get("includedGb")).max(ZERO).setScale(1, java.math.RoundingMode.UP);
+            BigDecimal amount = over.multiply((BigDecimal) h.get("pricePerGb")).setScale(2, java.math.RoundingMode.HALF_UP);
+            if (amount.signum() <= 0 || jdbc.sql("select count(*) from billing_invoice where tenant_id = ? and kind = 'STORAGE' and period = ? and status <> 'VOID'").params(tenant, r.month()).query(Long.class).single() > 0) {
+                continue;
+            }
+            insertInvoice(tenant, "STORAGE", r.month(), "Extra file storage for " + month + ": " + usedGb.setScale(1, java.math.RoundingMode.HALF_UP) + " GB used, " + ((BigDecimal) h.get("includedGb")).stripTrailingZeros().toPlainString() + " GB included, " + over.toPlainString() + " GB extra at " + ((BigDecimal) h.get("pricePerGb")).stripTrailingZeros().toPlainString() + " a GB", amount, today, today.plusDays(due));
+            storageInvoices++;
+            total = total.add(amount);
+        }
         logs.audit("GENERATE", "BillingInvoice", r.month(), null, r);
-        return Map.of("invoices", made, "total", total);
+        return Map.of("invoices", made, "storageInvoices", storageInvoices, "total", total);
     }
 
     @PostMapping("/invoices")

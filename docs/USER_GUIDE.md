@@ -990,3 +990,36 @@ Payments are recorded by you; the system does not collect money online.
 **Reports.** **Monthly summary** lists every employee for a month with totals, **Yearly summary** adds up each employee's months, and **Payslip** on a processed employee prints the figures. Print uses the browser's print.
 
 **What it does not do.** A PAYE record is a worked tax figure; it does not post to the ledger and does not change a pay run. Use it for the P2 schedule and for checking tax; the pay run remains what pays people and posts. The tax bands are the current table, not dated, so change the table only after the month it applies to is processed. The USD share and interbank rate are stored for each record, but the tax is not split by currency.
+
+## 94. Stock kept back for customer orders
+
+A confirmed sales order promises goods to a customer. **Stock on hand** now shows three figures for each product: **On hand**, **Kept for orders** (what confirmed orders at the branch have not yet delivered) and **Available** (the difference). Click the kept-back figure to see which orders hold it, for which customer and by when.
+
+By default this is information only. To enforce it, switch on **Settings → Inventory → Keep stock back for confirmed customer orders** for the company. Then:
+
+- An order cannot be confirmed for more than is free to promise (on hand less what other confirmed orders hold).
+- A direct sale, a transfer to another branch, or use in production cannot take goods that other orders hold. The message says how many are free.
+- An order's own deliveries draw on its own hold, so delivering never blocks itself.
+- Stock adjustments, such as damage or count corrections, are never blocked. If a write-off leaves less than is promised, Available shows a negative figure and the order can only deliver what is left.
+
+Cancelling an order, or delivering it in full, releases its hold. Quotations and draft orders hold nothing. The hold is per branch, and a product with no stock tracking is never held.
+
+## 95. Document storage: company and branch folders, and charging for space
+
+**For every company: Settings → Documents.** Every uploaded file is kept in a folder named after the company, with a folder for each branch inside it, for example `acme-pvt-ltd-12 / harare-branch-31 / loan-document / 2026 / …`. The company's id is part of the name so two companies called the same never share a folder, and renaming a company does not lose its files. Files uploaded with no branch selected go in a `_company` folder.
+
+- **Attach documents to a record.** Every invoice, bill, credit note and similar document has a **Documents** panel: attach a signed contract, proof of payment or a scan, and download or delete it later. Loan client documents (ID, proof of residence) are now kept the same way; ones saved before this stay readable.
+- **Library.** **Documents** lists every file of the company with search, by branch, and shows the space used by each branch.
+- **What is accepted.** PDF, PNG, JPG, GIF, WebP, Word, Excel, PowerPoint, CSV and text files. The system checks the real contents, so a web page or program renamed to `.pdf` is refused. The largest file is set by the platform owner (20 MB by default).
+- **Permissions.** View, upload and delete documents are separate permissions under Settings → Documents. People who can see invoices or bills can see documents; those who can create or edit them can upload.
+
+**For the platform owner: Platform Control → File Storage.**
+
+1. Choose **This server's disk**, or **A cloud bucket**. Buttons fill in the endpoint for Cloudflare R2, Amazon S3, Backblaze B2, Wasabi, DigitalOcean Spaces and MinIO, with a note on where to find the keys. For R2 the endpoint is `https://<account id>.r2.cloudflarestorage.com` and the region is `auto`.
+2. Paste the access key ID and secret access key and save. The secret is stored encrypted and is never shown again. Press **Test the saved settings**: it writes, reads back and deletes a small file, and shows the provider's error if it fails.
+3. Files already saved stay where they were saved, so changing the choice later never strands them. Switching to the local disk keeps the bucket details for later.
+4. The local disk is the folder `storage` next to the program, or the folder you enter. With several servers use a bucket or a shared disk. On IIS, set an absolute folder (for example `C:\akery\storage`) so an update never touches it, and include that folder in your backups. The database backup does not contain files.
+
+**Charging for space.** The same screen lists every organisation with its files, space used, the space its plan includes, the extra, and what to charge. Plans carry **Storage GB** and **Per extra GB** (Subscriptions & Revenue → plans; starting values 2, 10 and 25 GB at 0.50 USD a GB, which are guesses to test). When you generate a month's invoices, an organisation over its plan gets a separate **STORAGE** invoice for the extra, once per month. A **limit** per organisation stops its uploads at that size; leave it empty for no limit.
+
+**What is not covered.** Logos and the images in templates are still kept in settings (they are needed on the sign-in page before anyone signs in) and are not counted as stored files. Downloads pass through the server, so its bandwidth is used. Deleting a file removes it for good; there is no recycle bin.

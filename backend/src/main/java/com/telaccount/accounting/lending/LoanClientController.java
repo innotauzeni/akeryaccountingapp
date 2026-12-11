@@ -58,8 +58,10 @@ class LoanClientController {
     private final JdbcClient jdbc;
     private final NumberingService numbering;
     private final LogService logs;
+    private final com.telaccount.accounting.storage.StorageService storage;
 
-    LoanClientController(JdbcClient jdbc, NumberingService numbering, LogService logs) {
+    LoanClientController(JdbcClient jdbc, NumberingService numbering, LogService logs, com.telaccount.accounting.storage.StorageService storage) {
+        this.storage = storage;
         this.jdbc = jdbc;
         this.numbering = numbering;
         this.logs = logs;
@@ -176,11 +178,14 @@ class LoanClientController {
             throw ApiException.bad("Upload a PDF, JPG or PNG file of up to 5 MB");
         }
         String name = Objects.toString(file.getOriginalFilename(), "document").replaceAll("[^A-Za-z0-9._ -]", "_");
+        // The file goes into the company's folder in storage; the client's record keeps only a pointer to it.
+        String stored = name.matches("(?i).*\\.(pdf|png|jpe?g)") ? name : name + (type.equals("application/pdf") ? ".pdf" : type.equals("image/png") ? ".png" : ".jpg");
+        long fileId = storage.save(stored, content, "LOAN_DOCUMENT", "LOAN_CLIENT", id).id();
         jdbc.sql("""
-                        insert into loan_document (client_id, document_type, file_name, content_type, size_bytes, content, uploaded_by, uploaded_at)
+                        insert into loan_document (client_id, document_type, file_name, content_type, size_bytes, file_id, uploaded_by, uploaded_at)
                         values (?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
                 .params(id, documentType.length() > 60 ? documentType.substring(0, 60) : documentType,
-                        name.length() > 200 ? name.substring(name.length() - 200) : name, type, content.length, content,
+                        name.length() > 200 ? name.substring(name.length() - 200) : name, type, content.length, fileId,
                         RequestContext.get().actor())
                 .update();
         logs.audit("CREATE", "LoanDocument", id, null, Map.of("type", documentType, "file", name));
@@ -192,9 +197,19 @@ class LoanClientController {
         find(id);
         record File(String fileName, String contentType, byte[] content) {
         }
-        File f = jdbc.sql("select file_name, content_type, content from loan_document where id = ? and client_id = ?")
+        record Row(String fileName, String contentType, byte[] content, Long fileId) {
+        }
+        Row row = jdbc.sql("select file_name, content_type, content, file_id from loan_document where id = ? and client_id = ?")
                 .params(documentId, id)
-                .query((rs, i) -> new File(rs.getString(1), rs.getString(2), rs.getBytes(3))).optional().orElseThrow(ApiException::notFound);
+                .query((rs, i) -> new Row(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getObject(4) == null ? null : rs.getLong(4))).optional().orElseThrow(ApiException::notFound);
+        File f = new File(row.fileName(), row.contentType(), row.content());
+        if (row.fileId() != null) {
+            try (var in = storage.open(row.fileId()).content()) {
+                f = new File(row.fileName(), row.contentType(), in.readAllBytes());
+            } catch (java.io.IOException e) {
+                throw ApiException.bad("The document could not be read from storage");
+            }
+        }
         logs.audit("VIEW", "LoanDocument", documentId, null, null);
         return ResponseEntity.ok()
                 .header("Content-Type", f.contentType())
@@ -208,6 +223,10 @@ class LoanClientController {
     public void remove(@PathVariable long id, @PathVariable String part, @PathVariable long partId) {
         find(id);
         String table = Map.of("guarantors", "loan_guarantor", "collateral", "loan_collateral", "documents", "loan_document").get(part);
+        if (part.equals("documents")) {
+            jdbc.sql("select file_id from loan_document where id = ? and client_id = ?").params(partId, id).query(Long.class).list().stream()
+                    .filter(java.util.Objects::nonNull).findFirst().ifPresent(storage::remove);
+        }
         jdbc.sql("delete from " + table + " where id = ? and client_id = ?").params(partId, id).update();
         logs.audit("DELETE", table, partId, null, null);
     }

@@ -21,9 +21,41 @@ import java.util.List;
 @Transactional(propagation = Propagation.MANDATORY)
 public class StockService {
     private final JdbcClient jdbc;
+    private final com.telaccount.accounting.settings.SettingService settings;
 
-    StockService(JdbcClient jdbc) {
+    StockService(JdbcClient jdbc, com.telaccount.accounting.settings.SettingService settings) {
         this.jdbc = jdbc;
+        this.settings = settings;
+    }
+
+    /** Whether this company keeps stock back for confirmed customer orders. */
+    public boolean reserving() {
+        RequestContext c = RequestContext.get();
+        return "true".equals(settings.effective(c.companyId(), c.branchId()).get("inventory.reserveForOrders"));
+    }
+
+    /** What confirmed sales orders at a branch still have to deliver of a product, leaving one order out if asked. */
+    public BigDecimal reserved(long branch, long product, Long exceptOrder) {
+        BigDecimal r = jdbc.sql("""
+                        select coalesce(sum(l.quantity - l.delivered), 0) from sales_order_line l join sales_order o on o.id = l.order_id
+                        where o.branch_id = ? and l.product_id = ? and o.tenant_id = ? and o.kind = 'ORDER' and o.status in ('OPEN', 'PARTIAL')
+                          and l.quantity > l.delivered and (? is null or o.id <> ?)""")
+                .params(branch, product, RequestContext.get().tenantId(), exceptOrder, exceptOrder).query(BigDecimal.class).single();
+        return r;
+    }
+
+    /** Refuses a movement that would eat into goods promised to other customers. Adjustments (damage, theft, counts) are never refused. */
+    private void keepReserved(long branch, long product, BigDecimal onHand, BigDecimal quantity, Source source) {
+        if (source.type().equals("STOCK_ADJUST") || !reserving()) {
+            return;
+        }
+        Long own = source.type().equals("DELIVERY_NOTE")
+                ? jdbc.sql("select order_id from delivery_note where id = ?").param(source.id()).query(Long.class).list().stream().findFirst().orElse(null) : null;
+        BigDecimal held = reserved(branch, product, own);
+        if (onHand.subtract(held).compareTo(quantity) < 0) {
+            throw ApiException.bad("Only " + plain(onHand.subtract(held).max(BigDecimal.ZERO)) + " of " + item(product).name() + " is free at this branch: "
+                    + plain(held) + " are kept back for confirmed customer orders, " + plain(quantity) + " needed");
+        }
     }
 
     /** What is being moved and why. */
@@ -69,6 +101,7 @@ public class StockService {
             throw ApiException.bad("Only " + plain(b.quantity()) + " of " + item(product).name() + " in stock at this branch, "
                     + plain(quantity) + " needed");
         }
+        keepReserved(branch, product, b.quantity(), quantity, source);
         BigDecimal there = held(branch, product, source.warehouse(), b);
         if (there.compareTo(quantity) < 0) {
             throw ApiException.bad("Only " + plain(there) + " of " + item(product).name() + " in the " + (source.warehouse() == null ? "main store" : "chosen warehouse")

@@ -194,6 +194,20 @@ public class SalesController {
         if (o.status().equals("DRAFT") && rule(doc, o).isPresent()) {
             throw ApiException.bad("This order needs approval before it can be confirmed");
         }
+        if (doc == Doc.orders && stock.reserving()) {
+            for (LineView l : lines(id)) {
+                if (l.productId() == null || !stock.tracked(l.productId())) {
+                    continue;
+                }
+                BigDecimal onHand = jdbc.sql("select coalesce(sum(quantity), 0) from stock_balance where branch_id = ? and product_id = ?")
+                        .params(o.branchId(), l.productId()).query(BigDecimal.class).single();
+                BigDecimal free = onHand.subtract(stock.reserved(o.branchId(), l.productId(), id));
+                if (free.compareTo(l.quantity()) < 0) {
+                    throw ApiException.bad("Only " + free.max(BigDecimal.ZERO).stripTrailingZeros().toPlainString() + " of " + l.description()
+                            + " is free to promise: the rest is on hand but kept back for other confirmed orders, or not in stock. " + l.quantity().stripTrailingZeros().toPlainString() + " ordered");
+                }
+            }
+        }
         number(doc, id, o.branchId(), LocalDate.parse(o.orderDate()), "POST");
         status(id, doc == Doc.orders ? "OPEN" : "SENT");
         logs.audit("POST", doc.type, id, null, null);
