@@ -54,6 +54,18 @@ final class PayMath {
                 : taxable.multiply(applies.rate()).movePointLeft(2).subtract(applies.deduct()).max(BigDecimal.ZERO);
     }
 
+    /** The band a taxable amount falls in, written for the PAYE screens: "above 1000 · 20% less 100". */
+    static String bracket(BigDecimal taxable, String text) {
+        Band applies = null;
+        for (Band b : bands(text)) {
+            if (taxable.compareTo(b.lower()) > 0) {
+                applies = b;
+            }
+        }
+        return applies == null ? null : "above " + applies.lower().stripTrailingZeros().toPlainString() + " · "
+                + applies.rate().stripTrailingZeros().toPlainString() + "% less " + applies.deduct().stripTrailingZeros().toPlainString();
+    }
+
     static Slip slip(List<Item> items, BigDecimal taxCredit, Table t, int scale) {
         BigDecimal gross = BigDecimal.ZERO, taxableEarnings = BigDecimal.ZERO, pensionable = BigDecimal.ZERO, other = BigDecimal.ZERO;
         for (Item i : items) {

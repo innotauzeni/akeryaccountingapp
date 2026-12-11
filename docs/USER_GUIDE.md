@@ -972,3 +972,21 @@ Payments are recorded by you; the system does not collect money online.
 ## 92. Moving an asset to another branch
 
 **Fixed Assets → Asset Disposal → Move an asset to another branch.** Choose the asset, the branch, the date and the asset's cost account. Its cost and the depreciation charged so far leave the branch it is in and enter the other, settled through the inter-branch clearing account (nil across the company). Depreciation carries on in the new branch. Asset revaluation is not built.
+
+## 93. PAYE processing (benefits, credits and the P2-style summaries)
+
+**Payroll → PAYE Processing.** This works PAYE out one employee and one month at a time, the way the ZIMRA P2 form does, and keeps each month's result as a PAYE record.
+
+**Set up first.** The tax bands, AIDS levy and NSSA rate and ceiling come from the confirmed table under **Tax Tables & Pay Items**. On the **PAYE rates** tab, for each currency, set and confirm: the bonus amount exempt from tax, the share of airtime and of furniture value that is taxed, the official loan rate, the cap on pension plus NSSA (0 for none) and the credits for elderly, blind, physically and mentally disabled. Add company car benefits by engine size, and the interbank (LIBOR) rates for 1, 3, 6 and 12 months. Nothing is worked out for a currency until its tax table and its PAYE rates are both confirmed.
+
+**Each month.** On **Process PAYE** choose the pay date and currency, then **Process** an employee. Enter salary, bonus, benefits, loan details, deductions and credits. The panel on the right shows the working as you type:
+
+1. Bonus above the exempt amount, airtime and furniture at their set shares, a company car benefit by engine size, and a private loan benefit (the gap between the official rate plus the interbank rate and the rate charged, over the days outstanding) are added to salary to give **gross income**.
+2. NSSA (on salary up to the ceiling), pension and arrears are added and capped together; professional subscriptions, trade associations, retirement annuity and the employment council are then added. This gives **deductions**.
+3. The band the **taxable income** falls in gives the income tax; **credits** come off it; the **AIDS levy** is worked on what is left. The total is the **PAYE due**.
+
+**Carry last month forward** copies each employee from the latest earlier month, takes the salary from the employee record and does not repeat bonuses. Saving a month again replaces it.
+
+**Reports.** **Monthly summary** lists every employee for a month with totals, **Yearly summary** adds up each employee's months, and **Payslip** on a processed employee prints the figures. Print uses the browser's print.
+
+**What it does not do.** A PAYE record is a worked tax figure; it does not post to the ledger and does not change a pay run. Use it for the P2 schedule and for checking tax; the pay run remains what pays people and posts. The tax bands are the current table, not dated, so change the table only after the month it applies to is processed. The USD share and interbank rate are stored for each record, but the tax is not split by currency.

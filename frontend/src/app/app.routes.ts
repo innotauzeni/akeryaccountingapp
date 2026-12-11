@@ -372,6 +372,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/payroll/runs').then(m => m.PayRuns),
       },
       {
+        path: 'payroll/paye',
+        canActivate: [permitted],
+        data: { permission: 'PAY.PAYE.VIEW' },
+        loadComponent: () => import('./features/payroll/paye').then(m => m.Paye),
+      },
+      {
         path: 'payroll/employees',
         canActivate: [permitted],
         data: { permission: 'PAY.EMPLOYEE.VIEW' },
