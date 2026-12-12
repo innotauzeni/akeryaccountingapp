@@ -1206,27 +1206,19 @@ Palladium Web Services takes a sales invoice at `POST /api/sales-invoices/proces
 4. **The values it expects** for `location` (warehouse), `type` (for example Stock or Service), the tax codes, and whether `lineTotal` includes tax.
 5. **Whether it refuses an invoice number it has already seen.** `UniquedocNo` carries our invoice number, so a message sent twice (after a timeout, say) is not taken twice if Palladium treats it as unique.
 
-**Set it up** (Settings → Webhooks → New webhook)
+**Set it up**
 
-1. **Start from** *Palladium: send posted sales invoices*. It fills in the address pattern, the event (*Sales invoice posted*), the record to fetch (`/api/trade/invoices/{recordId}`) and a template of Palladium's fields.
-2. Put Palladium's real address in **Address**, for example `http://192.0.2.10:8090/api/sales-invoices/process`.
-3. Make a **read-only system key** (Settings → System Keys) and paste it in *System key to fetch it with*. The webhook uses it to read the invoice it is about to send.
-4. In **Extra headers** write what Palladium asks for, one per line, for example `Authorization: Bearer your-key`. They are stored encrypted and never shown again; the screen only lists their names.
+1. **Settings → Webhooks → Connections to other systems.** Add a connection once: a name (for example *Palladium*), the **base address** (for example `http://192.0.2.10:8090`) and the **headers** the other system asks for, one per line, such as `Authorization: Bearer your-key`. Use **Test** to check that this server can reach the address; it shows what the address answered. Headers are stored encrypted and never shown again; the screen lists only their names.
+2. **New webhook → Start from** *Palladium: send posted sales invoices*. It fills in the event (*Sales invoice posted*), the record to fetch (`/api/trade/invoices/{recordId}`) and a template of Palladium's fields.
+3. In **Send to** pick the connection, and give only the **path**: `/api/sales-invoices/process`. The connection's base address and headers are used. (Without a connection, choose *A full address* and type it in.)
+4. Make a **read-only system key** (Settings → System Keys) and paste it in *System key to fetch it with*. The webhook uses it to read the invoice it is about to send.
 5. In the template change `UniqueName` to the data source, and `location`, `type` and the other constants to Palladium's values. Use **Try it** with the sample to see the exact JSON that would be sent.
-6. Save, then post a test invoice for a customer and a product that exist in both systems, and look at **Recent messages** at the bottom of the screen: *SENT* means Palladium answered with a success code.
-7. Repeat with *Palladium: send posted credit notes* (event *Credit note posted*, address `…/api/ProcessCreditNote`). The credit note carries the number of the invoice it reverses as `OriginalDocNumber`.
+6. Save, post a test invoice for a customer and a product that exist in both systems, and look at **Recent messages**: *SENT* means Palladium answered with a success code.
+7. Repeat with *Palladium: send posted credit notes* (path `/api/ProcessCreditNote`). It carries the number of the invoice it reverses as `OriginalDocNumber`.
 
-A message Palladium refuses (any answer that is not a success code) is tried again after 1, 5, 30 and 120 minutes, then marked *FAILED* with the reason it gave, so nothing is lost silently.
+A header written on the webhook itself replaces a header of the same name on the connection. Changing a connection's address or headers changes every webhook that uses it. A connection that is switched off stops its webhooks, and they say so in *Recent messages*; a connection that a webhook still uses cannot be deleted. A message the other system refuses is tried again after 1, 5, 30 and 120 minutes, then marked *FAILED* with the reason it gave, so nothing is lost silently.
 
-**An address that starts with http://.** For safety a webhook address must start with https://. Palladium's server may offer only http. Then the system owner must allow it once, in the server's settings file (`application.yml`):
-
-```
-app:
-  webhooks:
-    allow-http: true
-```
-
-and restart the service. This allows plain http to **public** addresses only; machines inside this server's own network stay blocked. With plain http the invoice and the key travel unencrypted across the internet, so ask Palladium's provider for https (a certificate on the web service), or send over a VPN. The machine that runs this system must also be able to reach Palladium's address and port.
+**http:// and https://.** Both are accepted, for connections and for full addresses, so a system that offers only http can still be connected. Plain http sends the invoice and the key unencrypted across the network, so use https wherever the other system offers it. Addresses inside this server's own network are always refused. The system owner can insist on https for the whole server by adding `app: webhooks: allow-http: false` to the settings file. The machine that runs this system must be able to reach the address and port.
 
 **Not covered**
 
@@ -1239,3 +1231,42 @@ and restart the service. This allows plain http to **public** addresses only; ma
 Anyone can open **/documentation** on the site without signing in, and the sign-in page links to it ("Documentation and guides"). It offers the user manual, the product sheet, the production and accounting guide and the mine set-up guide as PDF downloads, and explains how to connect another system: system keys, connectors and webhooks, with a worked example.
 
 The guides come from the `docs` folder. `tools/publish-guides.mjs` copies them into the frontend before it is built (`npm run build` does it), so rebuild the frontend after a guide changes. To add or remove a guide edit the list in that script and in `frontend/src/app/features/public/documentation.ts`. The guides for onboarding a client and for implementing a large lender are for your own team, so they are not on the public page.
+
+## 108. Connectors that fetch their own data, and public APIs to try them on
+
+A connector can now **fetch** its data instead of waiting for the other system to post it. In **Settings → Connectors**, under *Where the data comes from*, choose *This connector fetches it from an address*, and give either a **full address** or a **saved connection** (Settings → Webhooks → Connections, with its headers) and a path. Everything else is as before: the mapping, the key that stops an item being done twice, and the answer for each item.
+
+- **Get a sample from the source** fetches the first items and puts them in the sample box, so the mapping is written against real data. **Try it on the sample** then shows what would be created.
+- **Fetch now** (on the connector's row, after saving) fetches the source and creates the records, as if the other system had posted it. Run it again later and only new items are created, because every item with a key is remembered.
+- A source is read with GET, up to 3 MB at a time (ask for a page, for example `?limit=50`). An address inside this server's own network is refused. A source that answers with an error, does not send JSON, or cannot be reached is reported with the reason, and nothing is created.
+- Fetching runs as the person who presses the button, so it can create only what that person is allowed to create. It is not scheduled; press **Fetch now**, or have the other system post to the connector.
+
+**Free public APIs to try connectors on** (they hold made-up data, need no account and no key). The starters *Test with a public API* fill in the definitions:
+
+| API | Address | What it gives | Maps to |
+|---|---|---|---|
+| JSONPlaceholder | `https://jsonplaceholder.typicode.com/users` | 10 people with name, email, phone, city | customers |
+| Fake Store | `https://fakestoreapi.com/products` | 20 products with title, price, category | products |
+| DummyJSON users | `https://dummyjson.com/users?limit=20` | 20 people inside `users` (`itemsPath: users`) | customers or suppliers |
+| DummyJSON products | `https://dummyjson.com/products?limit=20` | products inside `products`, with `sku`, `price`, `stock` | products |
+| Random User | `https://randomuser.me/api/?results=10` | people inside `results`, name in `name.first` and `name.last` | customers |
+
+Try them on a test company, not your real one: they create real customers and products. Each of the first three starters was run against its API and created 10, 20 and 20 records with none failing.
+
+## 109. The field mapper: connectors without writing JSON
+
+In **Settings → Connectors**, the form has **Map the fields by choosing, without writing JSON**. It writes the definition for you.
+
+1. Put a **sample** of the other system's data in the sample box: press **Get a sample from the source** if the connector fetches from an address, or paste one.
+2. Open the mapper and choose **what to create**: customers, suppliers, products, or sales invoices with lines.
+3. It finds the list of items in the sample, guesses which field of the other system fits each of ours (it knows the usual names: `full_name` for the name, `email_address` for the email, `mobile` for the phone, `sku` for a product code, and so on), and shows them in a table. For each field choose a field from the dropdown, *Not sent*, or *Text I write*, in which you can join fields: `{{firstName}} {{lastName}}`. A value in **If empty, use** is sent when the other system leaves the field out.
+4. Choose **what makes an item unique**, so it is never made twice if the other system sends it again.
+5. **Use this mapping** writes the definition into the box below and shows what would be created for the sample. Nothing is created until you save the connector and data arrives.
+
+**Customers and suppliers**: name, code, email, phone, address, city, country, tax number, days to pay and, for customers, the credit limit. If you give a code, the other system's code is kept as ours, which is how the same customer is recognised in both.
+
+**Products**: code, name, description, selling and buying price, barcode and whether to keep a stock count.
+
+**Sales invoices**: choose the field that names the customer (the customer must already exist here and is found by name or code, so make the customers first), the date, the currency and their reference, then where the lines are and which field gives each line's description, quantity and price. Choose a **tax on every line** and whether to **post** the invoice.
+
+Numbers, dates and yes/no values are converted for you, so `"1,500.00"` becomes the number 1500 and `12/12/2026` becomes 2026-12-12. The JSON stays open below for anything the mapper cannot say, such as a second step.

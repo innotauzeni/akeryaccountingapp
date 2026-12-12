@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
 import { FormHead } from '../../shared/form-page';
 import { Toast } from '../../shared/toast';
+import { ConnectorMapper, TaxOption } from './connector-mapper';
 
 interface Connector { id: number; name: string; description: string | null; spec: string; active: boolean; branchId: number | null; updatedAt: string; processed: number; failed: number }
 interface LogRow { id: number; key: string | null; status: string; error: string | null; result: string | null; by: string; at: string }
@@ -12,6 +13,30 @@ interface LogRow { id: number; key: string | null; status: string; error: string
 interface Starter { name: string; sample: string; spec: object }
 
 const STARTERS: Starter[] = [
+  {
+    name: 'Test with a public API: customers from JSONPlaceholder',
+    sample: '[{"id":1,"name":"Leanne Graham","username":"Bret","email":"Sincere@april.biz","phone":"1-770-736-8031 x56442","address":{"city":"Gwenborough"}},{"id":2,"name":"Ervin Howell","email":"Shanna@melissa.tv","phone":"010-692-6593 x09125"}]',
+    spec: {
+      source: { url: 'https://jsonplaceholder.typicode.com/users' }, key: 'jp-{{id}}',
+      steps: [{ method: 'POST', path: '/api/customers', body: { name: '{{name}}', email: '{{email}}', phone: '{{phone}}', city: '{{address.city}}', paymentTermsDays: 30, active: true } }],
+    },
+  },
+  {
+    name: 'Test with a public API: products from Fake Store',
+    sample: '[{"id":1,"title":"Fjallraven Foldsack No. 1 Backpack","price":109.95,"category":"men\'s clothing"},{"id":2,"title":"Mens Casual Premium Slim Fit T-Shirt","price":22.3,"category":"men\'s clothing"}]',
+    spec: {
+      source: { url: 'https://fakestoreapi.com/products' }, key: 'fs-{{id}}',
+      steps: [{ method: 'POST', path: '/api/products', body: { code: 'FS-{{id}}', name: '{{title}}', description: '{{category}}', productType: 'GOODS', salesPrice: '{{price|number}}', purchasePrice: '{{price|number|round:2}}', trackStock: false, active: true } }],
+    },
+  },
+  {
+    name: 'Test with a public API: customers from DummyJSON',
+    sample: '{"users":[{"id":1,"firstName":"Emily","lastName":"Johnson","email":"emily.johnson@x.dummyjson.com","phone":"+81 965-431-3024","address":{"city":"Phoenix"}},{"id":2,"firstName":"Michael","lastName":"Williams","email":"michael.williams@x.dummyjson.com","phone":"+49 258-627-6644"}]}',
+    spec: {
+      source: { url: 'https://dummyjson.com/users?limit=20' }, itemsPath: 'users', key: 'dj-{{id}}',
+      steps: [{ method: 'POST', path: '/api/customers', body: { name: '{{firstName}} {{lastName}}', email: '{{email}}', phone: '{{phone}}', city: '{{address.city}}', paymentTermsDays: 30, active: true } }],
+    },
+  },
   {
     name: 'Customers from another system',
     sample: '{"customers":[{"id":"C-100","name":"Acme Traders","email":"accounts@acme.example","phone":"0771234567","creditLimit":"5,000.00","terms":14},{"id":"C-101","name":"Bright Stores","creditLimit":2500}]}',
@@ -52,7 +77,7 @@ const STARTERS: Starter[] = [
 
 /** Joins this system to another one without code: the other system posts its JSON, and the steps turn it into calls to this system's API. */
 @Component({
-  imports: [FormsModule, FormHead],
+  imports: [FormsModule, FormHead, ConnectorMapper],
   template: `
     <div class="mx-auto max-w-5xl space-y-4">
       <app-form-head icon="globe" title="Connectors" subtitle="Receive data from any other system and turn it into customers, invoices and more, without writing code" />
@@ -74,11 +99,13 @@ const STARTERS: Starter[] = [
               <div class="font-medium">{{ c.name }} @if (!c.active) { <span class="badge badge-red">off</span> } <span class="text-xs font-normal text-slate-400">number {{ c.id }}</span></div>
               <div class="text-xs break-all text-slate-400">{{ origin }}/api/inbound/{{ c.id }} · {{ c.processed }} done, {{ c.failed }} failed</div>
             </div>
+            @if (pulls(c) && can('EDIT')) { <button class="btn" (click)="runNow(c)">Fetch now</button> }
             <button class="btn-light" (click)="activity(c)">Activity</button>
             @if (can('EDIT')) { <button class="btn-light" (click)="edit(c)">Edit</button> }
             @if (can('DELETE')) { <button class="btn-light" (click)="remove(c)">Delete</button> }
           </div>
         } @empty { <p class="text-slate-500">No connectors yet.</p> }
+        @if (runResult()) { <pre class="mt-3 rounded-lg bg-slate-100 p-3 text-xs whitespace-pre-wrap dark:bg-slate-800">{{ runResult() }}</pre> }
         @if (log().length) {
           <h3 class="mt-4 font-bold">Activity: {{ logOf() }}</h3>
           <div class="overflow-x-auto"><table class="mt-1 w-full text-left">
@@ -102,6 +129,27 @@ const STARTERS: Starter[] = [
               <select class="input" name="branch" [(ngModel)]="form.branchId"><option [ngValue]="null">The branch the other system names</option>@for (b of branches(); track b.id) { <option [ngValue]="b.id">{{ b.name }}</option> }</select></label>
             <label class="flex items-center gap-2 pt-6"><input type="checkbox" name="active" [(ngModel)]="form.active" /> Switched on</label>
           </div>
+          <div class="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+            <span class="label">Where the data comes from</span>
+            <div class="mt-1 flex flex-wrap gap-4">
+              <label class="flex items-center gap-2"><input type="radio" name="srcmode" value="push" [(ngModel)]="src.mode" /> The other system posts it to this connector</label>
+              <label class="flex items-center gap-2"><input type="radio" name="srcmode" value="pull" [(ngModel)]="src.mode" /> This connector fetches it from an address</label>
+            </div>
+            @if (src.mode === 'pull') {
+              <div class="mt-2 grid gap-3 md:grid-cols-3">
+                <label><span class="label">Fetch from</span>
+                  <select class="input" name="srckind" [(ngModel)]="src.kind"><option value="url">A full address</option><option value="connection">A saved connection</option></select></label>
+                @if (src.kind === 'connection') {
+                  <label><span class="label">Connection</span><select class="input" name="srcconn" [(ngModel)]="src.connection"><option value="">Choose</option>@for (k of connections(); track k.id) { <option [value]="k.name">{{ k.name }}</option> }</select></label>
+                  <label><span class="label">Path</span><input class="input" name="srcpath" [(ngModel)]="src.path" placeholder="/api/customers" /></label>
+                } @else {
+                  <label class="md:col-span-2"><span class="label">Address</span><input class="input" name="srcurl" [(ngModel)]="src.url" placeholder="https://jsonplaceholder.typicode.com/users" /></label>
+                }
+              </div>
+              <div class="mt-2"><button type="button" class="btn-light" (click)="getSample()">Get a sample from the source</button> <span class="text-xs text-slate-500">Puts the first items in the sample box below, to write the mapping against real data. After saving, <b>Fetch now</b> creates the records.</span></div>
+            }
+          </div>
+          <app-connector-mapper [sample]="sample" [taxes]="taxes()" (used)="useMapped($event)" />
           <label class="mt-3 block"><span class="label">Definition (JSON)</span>
             <textarea class="input font-mono text-xs" rows="16" name="spec" [(ngModel)]="form.spec" spellcheck="false"></textarea></label>
           <details class="mt-2 text-sm"><summary class="cursor-pointer font-medium">How to write the definition</summary>
@@ -134,6 +182,10 @@ export class Connectors implements OnInit {
   readonly help2 = 'Filters after a bar: upper, lower, trim, number, int, round:2, abs, neg, date, bool, default:x, map:A=1;B=2, replace:x:y, urlencode. For a list of lines write {"$each": "items", "as": { ... }}, where as is what to send for each line.';
   readonly starters = STARTERS;
   readonly connectors = signal<Connector[]>([]);
+  readonly connections = signal<{ id: number; name: string }[]>([]);
+  readonly taxes = signal<TaxOption[]>([]);
+  readonly runResult = signal('');
+  src: { mode: 'push' | 'pull'; kind: 'connection' | 'url'; connection: string; url: string; path: string } = { mode: 'push', kind: 'url', connection: '', url: '', path: '' };
   readonly log = signal<LogRow[]>([]);
   readonly logOf = signal('');
   readonly preview = signal('');
@@ -153,30 +205,99 @@ export class Connectors implements OnInit {
     return { id: 0, name: '', description: '', spec: '{\n  "steps": [\n    { "method": "POST", "path": "/api/customers", "body": { "name": "{{name}}" } }\n  ]\n}', active: true, branchId: null as number | null };
   }
 
+  /** The definition with the "where the data comes from" fields written into it. */
+  private specWithSource(): string {
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(this.form.spec);
+    } catch {
+      throw new Error('The definition is not valid JSON');
+    }
+    if (this.src.mode === 'pull') {
+      obj['source'] = this.src.kind === 'connection' ? { connection: this.src.connection, path: this.src.path || undefined } : { url: this.src.url };
+    } else {
+      delete obj['source'];
+    }
+    return JSON.stringify(obj, null, 2);
+  }
+
+  private readSource(spec: string): void {
+    try {
+      const s = JSON.parse(spec)?.source;
+      if (!s) this.src = { mode: 'push', kind: 'url', connection: '', url: '', path: '' };
+      else this.src = { mode: 'pull', kind: s.connection ? 'connection' : 'url', connection: s.connection ?? '', url: s.url ?? '', path: s.path ?? '' };
+    } catch {
+      this.src = { mode: 'push', kind: 'url', connection: '', url: '', path: '' };
+    }
+  }
+
+  pulls(c: Connector): boolean {
+    try {
+      return !!JSON.parse(c.spec).source;
+    } catch {
+      return false;
+    }
+  }
+
+  async getSample(): Promise<void> {
+    try {
+      const spec = this.specWithSource();
+      const r = await firstValueFrom(this.http.post<unknown>('/api/connectors/sample', { spec }));
+      this.form.spec = spec;
+      this.sample = JSON.stringify(r, null, 2);
+      this.toast.success('The first items of the source are in the sample box');
+    } catch (e) {
+      this.toast.error(e instanceof Error && !('error' in e) ? e.message : message(e));
+    }
+  }
+
+  async runNow(c: Connector): Promise<void> {
+    if (!confirm(`Fetch the data for ${c.name} now and create the records?`)) return;
+    try {
+      const r = await firstValueFrom(this.http.post<{ received: number; succeeded: number; skipped: number; failed: number; results: { index: number; status: string; error?: string }[] }>(`/api/connectors/${c.id}/pull`, {}));
+      const bad = r.results.filter(x => x.status === 'FAILED').slice(0, 5).map(x => `#${x.index + 1}: ${x.error}`).join('\n');
+      this.runResult.set(`${c.name}: ${r.received} items. ${r.succeeded} done, ${r.skipped} already seen, ${r.failed} failed.${bad ? '\n' + bad : ''}`);
+      await this.load();
+    } catch (e) {
+      this.runResult.set('');
+      this.toast.error(message(e));
+    }
+  }
+
+  /** The mapping chosen on screen becomes the definition; the source stays as set above. */
+  useMapped(spec: Record<string, unknown>): void {
+    this.form.spec = JSON.stringify(spec, null, 2);
+    this.toast.success('The definition is written below. Try it on the sample before saving.');
+    this.tryIt();
+  }
+
   useStarter(i: string): void {
     const s = STARTERS[Number(i)];
     if (!s) return;
     this.form.name = this.form.name || s.name;
     this.form.spec = JSON.stringify(s.spec, null, 2);
+    this.readSource(this.form.spec);
     this.sample = JSON.stringify(JSON.parse(s.sample), null, 2);
     this.preview.set('');
   }
 
   edit(c: Connector): void {
     this.form = { id: c.id, name: c.name, description: c.description ?? '', spec: c.spec, active: c.active, branchId: c.branchId };
+    this.readSource(c.spec);
     this.preview.set('');
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   }
 
   reset(): void {
     this.form = this.blank();
+    this.src = { mode: 'push', kind: 'url', connection: '', url: '', path: '' };
     this.sample = '';
     this.preview.set('');
   }
 
   async tryIt(): Promise<void> {
     try {
-      const r = await firstValueFrom(this.http.post<unknown>('/api/connectors/try', { spec: this.form.spec, sample: this.sample }));
+      const r = await firstValueFrom(this.http.post<unknown>('/api/connectors/try', { spec: this.specWithSource(), sample: this.sample }));
       this.preview.set(JSON.stringify(r, null, 2));
     } catch (e) {
       this.preview.set('');
@@ -185,8 +306,9 @@ export class Connectors implements OnInit {
   }
 
   async save(): Promise<void> {
-    const { id, ...body } = this.form;
+    const { id, ...rest } = this.form;
     try {
+      const body = { ...rest, spec: this.specWithSource() };
       if (id) await firstValueFrom(this.http.put(`/api/connectors/${id}`, body));
       else await firstValueFrom(this.http.post('/api/connectors', body));
       this.toast.success('Saved');
@@ -220,6 +342,8 @@ export class Connectors implements OnInit {
   async load(): Promise<void> {
     try {
       this.connectors.set(await firstValueFrom(this.http.get<Connector[]>('/api/connectors')));
+      this.connections.set(await firstValueFrom(this.http.get<{ id: number; name: string }[]>('/api/connections')).catch(() => []));
+      this.taxes.set((await firstValueFrom(this.http.get<{ taxes: TaxOption[] }>('/api/trade-options')).catch(() => ({ taxes: [] as TaxOption[] }))).taxes ?? []);
     } catch (e) {
       this.toast.error(message(e));
     }

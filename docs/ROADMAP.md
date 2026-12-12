@@ -123,6 +123,11 @@ Each line names what was built. Commit ids are given where known.
 - [x] Webhooks with the other system's own headers, codes in the invoice data, and Palladium starter templates; plain-http opt-in for public addresses (USER_GUIDE 106)
 - [x] A public documentation page with guides and the integration how-to (USER_GUIDE 107)
 
+- [x] Saved connections (base address and headers picked from a list); http and https both accepted (USER_GUIDE 106)
+- [x] Connectors that fetch their own data, with public test APIs (USER_GUIDE 108)
+
+- [x] A field mapper for connectors: choose fields from dropdowns instead of writing JSON (customers, suppliers, products, invoices with lines) (USER_GUIDE 109)
+
 ### Housekeeping
 
 - [x] Fixed: a stray config file from another project was committed by mistake, then removed (`f335806`). Credentials in it still need rotating (see section 2)

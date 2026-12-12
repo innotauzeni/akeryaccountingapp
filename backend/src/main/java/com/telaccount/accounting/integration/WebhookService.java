@@ -59,7 +59,8 @@ class WebhookService {
 
     private static final int[] RETRY_MINUTES = {1, 5, 30, 120};
 
-    record Due(long id, String event, String payload, int attempts, String url, String secretCipher, String fetchPath, String fetchKeyCipher, String template, String headersCipher) {
+    record Due(long id, String event, String payload, int attempts, String url, String secretCipher, String fetchPath, String fetchKeyCipher, String template, String headersCipher,
+               Long endpointId, Boolean endpointOn, String endpointHeadersCipher) {
     }
 
     private final JdbcClient jdbc;
@@ -75,7 +76,7 @@ class WebhookService {
 
     WebhookService(JdbcClient jdbc, ObjectMapper json, @Value("${app.secret-key}") String secretKey,
                    @Value("${app.webhooks.allow-private-hosts:false}") boolean allowPrivate,
-                   @Value("${app.webhooks.allow-http:false}") boolean allowHttp,
+                   @Value("${app.webhooks.allow-http:true}") boolean allowHttp,
                    com.telaccount.accounting.platform.cluster.JobLock jobs, PayloadMapper mapper, Loopback loopback) {
         this.jobs = jobs;
         this.mapper = mapper;
@@ -127,19 +128,25 @@ class WebhookService {
 
     private void sendDue() {
         List<Due> due = jdbc.sql("""
-                        select d.id, d.event, d.payload, d.attempts, w.url, w.secret_cipher, w.fetch_path, w.fetch_key_cipher, w.template, w.headers_cipher from webhook_delivery d
-                        join webhook w on w.id = d.webhook_id
+                        select d.id, d.event, d.payload, d.attempts, coalesce(concat(trim(trailing '/' from e.base_url), w.path), w.url) url, w.secret_cipher, w.fetch_path, w.fetch_key_cipher, w.template,
+                               w.headers_cipher, w.endpoint_id, e.active endpoint_on, e.headers_cipher endpoint_headers_cipher from webhook_delivery d
+                        join webhook w on w.id = d.webhook_id left join integration_endpoint e on e.id = w.endpoint_id
                         where d.status = 'PENDING' and d.next_attempt_at <= utc_timestamp(6) and w.active order by d.id limit 20""")
                 .query(Due.class).list();
         for (Due d : due) {
             Integer code = null;
             String error = null;
             try {
+                if (d.endpointId() != null && !Boolean.TRUE.equals(d.endpointOn())) {
+                    throw ApiException.bad("The connection this webhook uses is switched off or removed");
+                }
                 requireAllowed(d.url());
                 String payload = shape(d);
                 HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(d.url())).timeout(Duration.ofSeconds(10));
                 // headers the other system asks for, such as its own key; kept encrypted, and unable to replace the ones this system sets
-                for (Map.Entry<String, String> h : headers(d.headersCipher()).entrySet()) {
+                Map<String, String> merged = new LinkedHashMap<>(headers(d.endpointHeadersCipher()));
+                merged.putAll(headers(d.headersCipher()));
+                for (Map.Entry<String, String> h : merged.entrySet()) {
                     request.header(h.getKey(), h.getValue());
                 }
                 HttpResponse<Void> response = http.send(request
@@ -170,6 +177,53 @@ class WebhookService {
                     .params(Arrays.asList(status, attempts, code, error == null || error.length() <= 300 ? error : error.substring(0, 300),
                             wait, d.id()))
                     .update();
+        }
+    }
+
+    /** Asks the other system's address for its front page, to show that it can be reached from here and what it answers. */
+    Map<String, Object> probe(String url, Map<String, String> headers) {
+        requireAllowed(url);
+        long t0 = System.nanoTime();
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(8)).header("User-Agent", "Akery-Webhooks").GET();
+            headers.forEach(b::header);
+            HttpResponse<Void> r = http.send(b.build(), HttpResponse.BodyHandlers.discarding());
+            return Map.of("reached", true, "status", r.statusCode(), "ms", (System.nanoTime() - t0) / 1_000_000);
+        } catch (IOException e) {
+            return Map.of("reached", false, "error", "It could not be reached from this server: " + (e.getMessage() == null ? "no answer" : e.getMessage()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of("reached", false, "error", "Interrupted");
+        }
+    }
+
+    /** Reads JSON from another system's address (a connector that fetches its own data). Public addresses only, a few megabytes at most. */
+    tools.jackson.databind.JsonNode fetchJson(String url, Map<String, String> headers) {
+        requireAllowed(url);
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20)).header("User-Agent", "Akery-Connector").header("Accept", "application/json").GET();
+        headers.forEach(b::header);
+        try {
+            HttpResponse<java.io.InputStream> r = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+            byte[] body;
+            try (java.io.InputStream in = r.body()) {
+                body = in.readNBytes(3 * 1024 * 1024 + 1);
+            }
+            if (r.statusCode() / 100 != 2) {
+                throw ApiException.bad("The source answered HTTP " + r.statusCode());
+            }
+            if (body.length > 3 * 1024 * 1024) {
+                throw ApiException.bad("The source sent more than 3 MB. Ask it for a smaller page, for example ?limit=50");
+            }
+            try {
+                return json.readTree(body);
+            } catch (RuntimeException e) {
+                throw ApiException.bad("The source did not send JSON");
+            }
+        } catch (IOException e) {
+            throw ApiException.bad("The source could not be reached from this server: " + (e.getMessage() == null ? "no answer" : e.getMessage()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw ApiException.bad("Interrupted");
         }
     }
 
@@ -236,7 +290,7 @@ class WebhookService {
             String id = source.path("recordId").asText("");
             String path = d.fetchPath().replace("{recordId}", java.net.URLEncoder.encode(id, StandardCharsets.UTF_8));
             Long branch = source.hasNonNull("branchId") ? source.get("branchId").asLong() : null;
-            Loopback.Answer a = loopback.call("GET", path, null, "Bearer " + decrypt(d.fetchKeyCipher()), branch);
+            Loopback.Answer a = loopback.call("GET", path, null, "Bearer " + decrypt(d.fetchKeyCipher()), branch, source.hasNonNull("companyId") ? source.get("companyId").asLong() : null);
             if (!a.ok()) {
                 throw ApiException.bad("The record could not be fetched. " + Loopback.reason(a));
             }

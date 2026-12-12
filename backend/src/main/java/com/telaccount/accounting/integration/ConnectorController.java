@@ -36,8 +36,10 @@ class ConnectorController {
     private final Loopback loopback;
     private final ObjectMapper json;
     private final LogService logs;
+    private final WebhookService webhooks;
 
-    ConnectorController(JdbcClient jdbc, PayloadMapper mapper, Loopback loopback, ObjectMapper json, LogService logs) {
+    ConnectorController(JdbcClient jdbc, PayloadMapper mapper, Loopback loopback, ObjectMapper json, LogService logs, WebhookService webhooks) {
+        this.webhooks = webhooks;
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.loopback = loopback;
@@ -171,6 +173,11 @@ class ConnectorController {
         if (k.get("branch_id") != null) {
             branch = ((Number) k.get("branch_id")).longValue();
         }
+        return execute(id, c, spec, body, authorization, branch);
+    }
+
+    /** Works through every item of a document, one at a time, and answers for each. */
+    private Map<String, Object> execute(long id, RequestContext c, JsonNode spec, JsonNode body, String authorization, Long branch) {
         List<JsonNode> items = items(spec, body);
         if (items.isEmpty()) {
             throw ApiException.bad("The document holds nothing to process");
@@ -192,6 +199,90 @@ class ConnectorController {
             results.add(r);
         }
         return Map.of("received", items.size(), "succeeded", ok, "skipped", skipped, "failed", failed, "results", results);
+    }
+
+    // ---- a connector that fetches its own data
+
+    record Sample(@NotBlank @Size(max = 60000) String spec) {
+    }
+
+    /** Fetches the connector's source now and works through it, as if the other system had posted it. */
+    @PostMapping("/api/connectors/{id}/pull")
+    @PreAuthorize("hasAuthority('SET.CONNECTOR.EDIT')")
+    Map<String, Object> pull(@PathVariable long id, @RequestHeader("Authorization") String authorization, @RequestHeader(value = "X-Branch-Id", required = false) Long branchHeader) {
+        RequestContext c = RequestContext.get();
+        var rows = jdbc.sql("select spec, branch_id, active from integration_connector where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId()).query().listOfRows();
+        if (rows.isEmpty()) {
+            throw ApiException.notFound();
+        }
+        if (!Flags.is(rows.getFirst().get("active"))) {
+            throw ApiException.bad("This connector is switched off");
+        }
+        JsonNode spec = validate((String) rows.getFirst().get("spec"));
+        if (!spec.has("source")) {
+            throw ApiException.bad("This connector has no source to fetch from. It receives what the other system posts");
+        }
+        Long branch = branchHeader;
+        if (rows.getFirst().get("branch_id") != null) {
+            branch = ((Number) rows.getFirst().get("branch_id")).longValue();
+        }
+        JsonNode body = fetchSource(spec.get("source"), c);
+        Map<String, Object> out = new LinkedHashMap<>(execute(id, c, spec, body, authorization, branch));
+        logs.audit("PULL", "Connector", id, null, Map.of("received", out.get("received"), "failed", out.get("failed")));
+        return out;
+    }
+
+    /** Fetches the source and shows the start of it, to write a mapping against real data. Arrays are cut to their first three items. */
+    @PostMapping("/api/connectors/sample")
+    @PreAuthorize("hasAnyAuthority('SET.CONNECTOR.CREATE','SET.CONNECTOR.EDIT')")
+    JsonNode sample(@Valid @RequestBody Sample r) {
+        JsonNode spec = validate(r.spec());
+        if (!spec.has("source")) {
+            throw ApiException.bad("Say where the data comes from first");
+        }
+        return shorten(fetchSource(spec.get("source"), RequestContext.get()), 0);
+    }
+
+    private JsonNode fetchSource(JsonNode source, RequestContext c) {
+        String path = source.path("path").asText("");
+        Map<String, String> headers = Map.of();
+        String url;
+        if (source.hasNonNull("connection")) {
+            var rows = jdbc.sql("select base_url, headers_cipher, active from integration_endpoint where company_id = ? and tenant_id = ? and name = ?").params(c.companyId(), c.tenantId(), source.get("connection").asText()).query().listOfRows();
+            if (rows.isEmpty()) {
+                throw ApiException.bad("There is no connection called \"" + source.get("connection").asText() + "\". Add it under Settings → Webhooks → Connections");
+            }
+            if (!Flags.is(rows.getFirst().get("active"))) {
+                throw ApiException.bad("The connection is switched off");
+            }
+            url = rows.getFirst().get("base_url") + path;
+            headers = webhooks.headers((String) rows.getFirst().get("headers_cipher"));
+        } else {
+            url = source.get("url").asText();
+        }
+        return webhooks.fetchJson(url, headers);
+    }
+
+    private JsonNode shorten(JsonNode n, int depth) {
+        if (n.isArray()) {
+            ArrayNode out = json.createArrayNode();
+            int i = 0;
+            for (JsonNode e : n) {
+                if (i++ >= 3) {
+                    break;
+                }
+                out.add(shorten(e, depth + 1));
+            }
+            return out;
+        }
+        if (n.isObject()) {
+            ObjectNode out = json.createObjectNode();
+            for (Map.Entry<String, JsonNode> e : n.properties()) {
+                out.set(e.getKey(), shorten(e.getValue(), depth + 1));
+            }
+            return out;
+        }
+        return n;
     }
 
     private Map<String, Object> processOne(long connector, RequestContext c, JsonNode spec, JsonNode item, JsonNode root, String authorization, Long branch) {
@@ -235,9 +326,9 @@ class ConnectorController {
                 String method = step.path("method").asText("POST");
                 String path = PayloadMapper.render(mapper.map(json.valueToTree(step.get("path").asText()), scope));
                 JsonNode body = step.has("body") ? mapper.map(step.get("body"), scope) : null;
-                Loopback.Answer a = loopback.call(method, path, body, authorization, branch);
+                Loopback.Answer a = loopback.call(method, path, body, authorization, branch, c.companyId());
                 if (!a.ok()) {
-                    error = "Step " + n + " (" + method.toUpperCase(Locale.ROOT) + " " + path + ") " + Loopback.reason(a);
+                    error = "Step " + n + " (" + method.toUpperCase(Locale.ROOT) + " " + path + ") " + Loopback.reason(a) + sent(body);
                     done.add(Map.of("step", n, "status", a.status()));
                     break;
                 }
@@ -263,6 +354,15 @@ class ConnectorController {
         return out;
     }
 
+    /** What a failed step sent, so a mapping that sent nothing, or the wrong thing, is plain to see. */
+    private String sent(JsonNode body) {
+        if (body == null) {
+            return ". The step sent no body: add \"body\": { ... } to it";
+        }
+        String text = body.toString();
+        return ". Sent: " + (text.length() > 300 ? text.substring(0, 300) + "…" : text);
+    }
+
     private void record(long connector, RequestContext c, String key, Long logId, String status, String result, String error) {
         String shortResult = result == null || result.length() <= 8000 ? result : result.substring(0, 8000);
         String shortError = error == null || error.length() <= 500 ? error : error.substring(0, 500);
@@ -282,6 +382,21 @@ class ConnectorController {
         JsonNode spec = parse(text, "The definition");
         if (!spec.isObject() || !spec.has("steps") || !spec.get("steps").isArray() || spec.get("steps").isEmpty() || spec.get("steps").size() > MAX_STEPS) {
             throw ApiException.bad("The definition needs a list of \"steps\" with between 1 and " + MAX_STEPS + " steps");
+        }
+        if (spec.has("source")) {
+            JsonNode src = spec.get("source");
+            if (!src.isObject() || !(src.hasNonNull("connection") || src.hasNonNull("url"))) {
+                throw ApiException.bad("\"source\" needs a \"connection\" (the name of a saved connection) with a \"path\", or a full \"url\"");
+            }
+            if (src.hasNonNull("method") && !src.get("method").asText().equalsIgnoreCase("GET")) {
+                throw ApiException.bad("A source is read with GET");
+            }
+            if (src.hasNonNull("path") && !src.get("path").asText().startsWith("/")) {
+                throw ApiException.bad("The path of the source must start with /");
+            }
+            if (src.hasNonNull("url") && !src.get("url").asText().matches("(?i)https?://[^\\s]+")) {
+                throw ApiException.bad("The url of the source must start with http:// or https://");
+            }
         }
         int n = 0;
         for (JsonNode step : spec.get("steps")) {

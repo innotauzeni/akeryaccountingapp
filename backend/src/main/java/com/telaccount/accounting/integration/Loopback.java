@@ -42,11 +42,15 @@ public class Loopback {
         }
     }
 
-    public Answer call(String method, String path, JsonNode body, String authorization, Long branchId) {
+    public Answer call(String method, String path, JsonNode body, String authorization, Long branchId, Long companyId) {
         requireOwnApi(path);
         String port = env.getProperty("local.server.port", env.getProperty("server.port", "8080"));
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(30))
                 .header("Authorization", authorization).header("Accept", "application/json").header("User-Agent", "Akery-Connector");
+        // a person signed in is placed in a company and a branch by these two headers; without them a document would be made "for all branches"
+        if (companyId != null) {
+            b.header("X-Company-Id", String.valueOf(companyId));
+        }
         if (branchId != null) {
             b.header("X-Branch-Id", String.valueOf(branchId));
         }

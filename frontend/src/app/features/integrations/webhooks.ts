@@ -7,21 +7,22 @@ import { FormHead } from '../../shared/form-page';
 import { Icon } from '../../shared/icon';
 import { Toast } from '../../shared/toast';
 
-interface Hook { id: number; name: string; url: string; events: string; active: boolean; fetchPath: string | null; hasFetchKey: boolean; template: string | null; headerNames: string[] }
+interface Hook { id: number; name: string; url: string; events: string; active: boolean; fetchPath: string | null; hasFetchKey: boolean; template: string | null; headerNames: string[]; endpointId: number | null; path: string | null }
+interface Connection { id: number; name: string; baseUrl: string; active: boolean; headerNames: string[]; usedBy: number }
 interface Delivery { id: number; webhook: string; event: string; status: string; attempts: number; responseCode: number | null; error: string | null; createdAt: string }
 interface Data { events: Record<string, string>; webhooks: Hook[]; deliveries: Delivery[] }
 
 const PALLADIUM_LINES = { lineNo: '{{$index}}', partNumber: '{{productCode}}', partDesc: '{{description}}', location: 'MAIN', qty: '{{quantity|number}}', type: 'Stock', isPriceTaxInclusive: false, unitPrice: '{{unitPrice|number}}', taxCode: '{{taxCode}}', lineDiscountPerc: '{{discountPercent|number}}', lineTax: '{{tax|number}}', lineTotal: '{{net|number}}' };
-const STARTERS: { name: string; url: string; events: string[]; fetchPath: string; template: object; sample: object }[] = [
+const STARTERS: { name: string; url: string; path: string; events: string[]; fetchPath: string; template: object; sample: object }[] = [
   {
-    name: 'Palladium: send posted sales invoices', url: 'http://PALLADIUM-HOST:PORT/api/sales-invoices/process', events: ['sales_invoice.post'], fetchPath: '/api/trade/invoices/{recordId}',
+    name: 'Palladium: send posted sales invoices', url: 'http://PALLADIUM-HOST:PORT/api/sales-invoices/process', path: '/api/sales-invoices/process', events: ['sales_invoice.post'], fetchPath: '/api/trade/invoices/{recordId}',
     template: { UniquedocNo: '{{data.document.number}}', UniqueName: 'YOUR-PALLADIUM-DATASOURCE', docDate: '{{data.document.date|date}}', reqDate: '{{data.document.dueDate|date}}', currencyCode: '{{data.document.currencyCode}}',
       custNumber: '{{data.partyCode}}', reference: '{{data.reference}}', subTotal: '{{data.netTotal|number}}', tax: '{{data.taxTotal|number}}', total: '{{data.document.total|number}}', notes: '{{data.notes}}', exchangeRate: '{{data.exchangeRate|number}}',
       bypassSalesPersonValidation: true, Lines: { $each: 'data.lines', as: PALLADIUM_LINES } },
     sample: { event: 'sales_invoice.post', recordId: '5', data: { document: { number: 'INV/HO/2026/00005', date: '2026-12-10', dueDate: '2026-12-24', currencyCode: 'USD', total: 115 }, partyCode: 'CUS00001', exchangeRate: 1, netTotal: 100, taxTotal: 15, lines: [{ productCode: 'FLR', description: 'Flour', quantity: 4, unitPrice: 25, discountPercent: 0, taxCode: 'STD', tax: 15, net: 100 }] } },
   },
   {
-    name: 'Palladium: send posted credit notes', url: 'http://PALLADIUM-HOST:PORT/api/ProcessCreditNote', events: ['sales_credit.post'], fetchPath: '/api/trade/credit-notes/{recordId}',
+    name: 'Palladium: send posted credit notes', url: 'http://PALLADIUM-HOST:PORT/api/ProcessCreditNote', path: '/api/ProcessCreditNote', events: ['sales_credit.post'], fetchPath: '/api/trade/credit-notes/{recordId}',
     template: { UniquedocNo: '{{data.document.number}}', UniqueName: 'YOUR-PALLADIUM-DATASOURCE', DocNo: '{{data.document.number}}', DocDate: '{{data.document.date}}', ReqDate: '{{data.document.date}}', CustNumber: '{{data.partyCode}}',
       OriginalDocNumber: '{{data.originalNumber}}', Reference: '{{data.reference}}', Notes: '{{data.notes}}', CreditNoteReason: '{{data.notes|default:Credit note}}', CurrencyCode: '{{data.document.currencyCode}}', ExchangeRate: '{{data.exchangeRate|number}}',
       SubTotal: '{{data.netTotal|number}}', Tax: '{{data.taxTotal|number}}', Total: '{{data.document.total|number}}', Lines: { $each: 'data.lines', as: { LineNo: '{{$index}}', Type: 'Stock', PartNumber: '{{productCode}}', PartDesc: '{{description}}', Location: 'MAIN',
@@ -44,6 +45,32 @@ const STARTERS: { name: string; url: string; events: string[]; fetchPath: string
         </section>
       }
       <section class="section">
+        <h2>Connections to other systems</h2>
+        <p class="hint mb-2">Write the other system's address and the headers it needs once. A webhook then picks the connection from a list and gives only the path. Both http:// and https:// addresses are accepted; use https wherever the other system offers it.</p>
+        @for (c of connections(); track c.id) {
+          <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 py-2 dark:border-slate-800">
+            <div class="mr-auto"><div class="font-medium">{{ c.name }} @if (!c.active) { <span class="badge badge-red">off</span> }</div>
+              <div class="text-xs break-all text-slate-400">{{ c.baseUrl }}@if (c.headerNames.length) { · headers: {{ c.headerNames.join(', ') }} } · used by {{ c.usedBy }} webhooks</div></div>
+            @if (can('EDIT')) { <button class="btn-light" (click)="testConnection(c)">Test</button><button class="action" (click)="editConnection(c)" aria-label="Edit"><app-icon name="pencil" /></button> }
+            @if (can('DELETE')) { <button class="action" (click)="removeConnection(c)" aria-label="Delete"><app-icon name="trash" /></button> }
+          </div>
+        } @empty { <p class="text-slate-500">No connections yet.</p> }
+        @if (can('CREATE') || cf.id) {
+          <form class="mt-3 grid gap-3 md:grid-cols-3" (ngSubmit)="saveConnection()">
+            <label><span class="label">Name</span><input class="input" name="cname" [(ngModel)]="cf.name" required maxlength="80" placeholder="Palladium" /></label>
+            <label class="md:col-span-2"><span class="label">Base address</span><input class="input" name="cbase" [(ngModel)]="cf.baseUrl" required maxlength="300" placeholder="http://192.0.2.10:8090" /></label>
+            <label class="md:col-span-3"><span class="label">Headers it needs, one per line, Name: value @if (cf.id) { <span class="text-slate-400">(leave empty to keep the saved ones)</span> }</span>
+              <textarea class="input font-mono text-xs" rows="2" name="cheaders" [(ngModel)]="cf.headers" autocomplete="off" spellcheck="false" placeholder="Authorization: Bearer your-key"></textarea></label>
+            <div class="flex flex-wrap items-center gap-3 md:col-span-3">
+              <label class="flex items-center gap-2"><input type="checkbox" name="cactive" [(ngModel)]="cf.active" /> In use</label>
+              @if (cf.id) { <label class="flex items-center gap-2"><input type="checkbox" name="cclear" [(ngModel)]="cf.clearHeaders" /> Remove the saved headers</label> }
+              <button class="btn">{{ cf.id ? 'Save connection' : 'Add connection' }}</button>
+              @if (cf.id) { <button type="button" class="btn-light" (click)="resetConnection()">Cancel</button> }
+            </div>
+          </form>
+        }
+      </section>
+      <section class="section">
         <h2>Your webhooks</h2>
         @for (h of data()?.webhooks; track h.id) {
           <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 py-2 dark:border-slate-800">
@@ -62,7 +89,13 @@ const STARTERS: { name: string; url: string; events: string[]; fetchPath: string
           }
           <div class="grid gap-3 md:grid-cols-3">
             <label><span class="label">Name</span><input class="input" name="name" [(ngModel)]="form.name" required maxlength="80" /></label>
-            <label class="md:col-span-2"><span class="label">Address (https)</span><input class="input" name="url" [(ngModel)]="form.url" required placeholder="https://example.com/hooks/akery" /></label>
+            <label><span class="label">Send to</span>
+              <select class="input" name="endpoint" [(ngModel)]="form.endpointId"><option [ngValue]="null">A full address</option>@for (c of connections(); track c.id) { <option [ngValue]="c.id">{{ c.name }}: {{ c.baseUrl }}</option> }</select></label>
+            @if (form.endpointId) {
+              <label><span class="label">Path on that system</span><input class="input" name="path" [(ngModel)]="form.path" required maxlength="300" placeholder="/api/sales-invoices/process" /></label>
+            } @else {
+              <label><span class="label">Address (http or https)</span><input class="input" name="url" [(ngModel)]="form.url" required placeholder="https://example.com/hooks/akery" /></label>
+            }
           </div>
           <label class="mt-3 flex items-center gap-2 font-medium"><input type="checkbox" name="all" [(ngModel)]="all" /> Every event</label>
           @if (!all) {
@@ -119,6 +152,8 @@ export class Webhooks implements OnInit {
   private readonly session = inject(Session);
 
   readonly data = signal<Data | null>(null);
+  readonly connections = signal<Connection[]>([]);
+  cf: { id: number; name: string; baseUrl: string; headers: string; clearHeaders: boolean; active: boolean } = { id: 0, name: '', baseUrl: '', headers: '', clearHeaders: false, active: true };
   readonly secret = signal('');
   form = this.blank();
   all = true;
@@ -149,7 +184,7 @@ export class Webhooks implements OnInit {
   }
 
   edit(h: Hook): void {
-    this.form = { id: h.id, name: h.name, url: h.url, active: h.active, fetchPath: h.fetchPath ?? '', fetchKey: '', template: h.template ?? '', headers: '', clearHeaders: false };
+    this.form = { id: h.id, name: h.name, url: h.url, active: h.active, fetchPath: h.fetchPath ?? '', fetchKey: '', template: h.template ?? '', headers: '', clearHeaders: false, endpointId: h.endpointId, path: h.path ?? '' };
     this.savedHeaders = h.headerNames ?? [];
     this.editingHasKey = h.hasFetchKey;
     this.all = h.events === '*';
@@ -167,7 +202,7 @@ export class Webhooks implements OnInit {
 
   save(): Promise<void> {
     const { id, ...rest } = this.form;
-    const body = { ...rest, events: this.all ? ['*'] : [...this.chosen], fetchPath: rest.fetchPath.trim() || null, fetchKey: rest.fetchKey.trim() || null, template: rest.template.trim() || null, headers: rest.headers.trim() || null };
+    const body = { ...rest, events: this.all ? ['*'] : [...this.chosen], fetchPath: rest.fetchPath.trim() || null, fetchKey: rest.fetchKey.trim() || null, template: rest.template.trim() || null, headers: rest.headers.trim() || null, url: rest.endpointId ? null : rest.url.trim(), path: rest.endpointId ? rest.path.trim() : null };
     return this.run(async () => {
       if (id) await firstValueFrom(this.http.put(`/api/webhooks/${id}`, body));
       else this.secret.set((await firstValueFrom(this.http.post<{ secret: string }>('/api/webhooks', body))).secret);
@@ -181,12 +216,55 @@ export class Webhooks implements OnInit {
     if (!st) return;
     this.form.name = this.form.name || st.name;
     this.form.url = st.url;
+    this.form.path = st.path;
     this.form.fetchPath = st.fetchPath;
     this.form.template = JSON.stringify(st.template, null, 2);
     this.sample = JSON.stringify(st.sample, null, 2);
     this.all = false;
     this.chosen = new Set(st.events);
     this.previewText.set('');
+  }
+
+  editConnection(c: Connection): void {
+    this.cf = { id: c.id, name: c.name, baseUrl: c.baseUrl, headers: '', clearHeaders: false, active: c.active };
+  }
+
+  resetConnection(): void {
+    this.cf = { id: 0, name: '', baseUrl: '', headers: '', clearHeaders: false, active: true };
+  }
+
+  async saveConnection(): Promise<void> {
+    const { id, ...rest } = this.cf;
+    const body = { ...rest, headers: rest.headers.trim() || null };
+    try {
+      if (id) await firstValueFrom(this.http.put(`/api/connections/${id}`, body));
+      else await firstValueFrom(this.http.post('/api/connections', body));
+      this.toast.success('Saved');
+      this.resetConnection();
+      await this.load();
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  async removeConnection(c: Connection): Promise<void> {
+    if (!confirm(`Delete the connection ${c.name}?`)) return;
+    try {
+      await firstValueFrom(this.http.delete(`/api/connections/${c.id}`));
+      await this.load();
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  async testConnection(c: Connection): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ reached: boolean; status?: number; ms?: number; error?: string }>(`/api/connections/${c.id}/test`, {}));
+      if (r.reached) this.toast.success(`${c.name} answered ${r.status} in ${r.ms} ms`);
+      else this.toast.error(r.error ?? 'It could not be reached');
+    } catch (e) {
+      this.toast.error(message(e));
+    }
   }
 
   async preview(): Promise<void> {
@@ -213,13 +291,14 @@ export class Webhooks implements OnInit {
   async load(): Promise<void> {
     try {
       this.data.set(await firstValueFrom(this.http.get<Data>('/api/webhooks')));
+      this.connections.set(await firstValueFrom(this.http.get<Connection[]>('/api/connections')));
     } catch (e) {
       this.toast.error(message(e));
     }
   }
 
   private blank() {
-    return { id: 0, name: '', url: '', active: true, fetchPath: '', fetchKey: '', template: '', headers: '', clearHeaders: false };
+    return { id: 0, name: '', url: '', active: true, fetchPath: '', fetchKey: '', template: '', headers: '', clearHeaders: false, endpointId: null as number | null, path: '' };
   }
 
   private async run(work: () => Promise<unknown>): Promise<void> {

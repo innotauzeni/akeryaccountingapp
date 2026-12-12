@@ -22,10 +22,13 @@ import java.util.*;
 @RequestMapping("/api")
 @Transactional
 class IntegrationController {
-    record WebhookRequest(@NotBlank @Size(max = 80) String name, @NotBlank @Size(max = 500) String url,
+    record WebhookRequest(@NotBlank @Size(max = 80) String name, @Size(max = 500) String url,
                           @NotEmpty @Size(max = 50) List<String> events, boolean active,
                           @Size(max = 300) String fetchPath, @Size(max = 200) String fetchKey, @Size(max = 20000) String template,
-                          @Size(max = 4000) String headers, Boolean clearHeaders) {
+                          @Size(max = 4000) String headers, Boolean clearHeaders, Long endpointId, @Size(max = 300) String path) {
+    }
+
+    record EndpointRequest(@NotBlank @Size(max = 80) String name, @NotBlank @Size(max = 300) String baseUrl, @Size(max = 4000) String headers, Boolean clearHeaders, boolean active) {
     }
 
     record KeyRequest(@NotBlank @Size(max = 80) String name, boolean readOnly, @Min(1) @Max(3650) Integer days) {
@@ -59,7 +62,7 @@ class IntegrationController {
     public Map<String, Object> list() {
         RequestContext c = RequestContext.get();
         return Map.of("events", WebhookService.EVENTS,
-                "webhooks", jdbc.sql("select id, name, url, events, active, fetch_path fetchPath, fetch_key_cipher is not null hasFetchKey, template, headers_cipher from webhook where company_id = ? and tenant_id = ? order by name")
+                "webhooks", jdbc.sql("select id, name, url, events, active, fetch_path fetchPath, fetch_key_cipher is not null hasFetchKey, template, headers_cipher, endpoint_id endpointId, path from webhook where company_id = ? and tenant_id = ? order by name")
                         .params(c.companyId(), c.tenantId()).query().listOfRows().stream().map(this::withHeaderNames).toList(),
                 "deliveries", jdbc.sql("""
                                 select d.id, w.name webhook, d.event, d.status, d.attempts, d.response_code responseCode, d.error,
@@ -74,18 +77,20 @@ class IntegrationController {
     @PreAuthorize("hasAuthority('SET.WEBHOOK.CREATE')")
     public Map<String, String> create(@Valid @RequestBody WebhookRequest r) {
         RequestContext c = RequestContext.get();
-        String events = check(r);
+        String url = target(r, c);
+        String events = check(r, url);
         String secret = "whsec_" + token(24);
         String fetch = fetchPath(r);
         if (fetch != null && (r.fetchKey() == null || r.fetchKey().isBlank())) {
             throw ApiException.bad("To fetch the record, give a system key (read-only is enough). Make one under System Keys");
         }
         jdbc.sql("""
-                        insert into webhook (tenant_id, company_id, name, url, secret_cipher, events, active, fetch_path, fetch_key_cipher, template, headers_cipher, created_by, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
-                .params(Arrays.asList(c.tenantId(), c.companyId(), r.name(), r.url(), webhooks.encrypt(secret), events, r.active(), fetch,
-                        fetch == null ? null : webhooks.encrypt(r.fetchKey().trim()), template(r), webhooks.encryptHeaders(r.headers()), c.actor())).update();
-        logs.audit("CREATE", "Webhook", r.name(), null, Map.of("url", r.url(), "events", events));
+                        insert into webhook (tenant_id, company_id, name, url, secret_cipher, events, active, fetch_path, fetch_key_cipher, template, headers_cipher, endpoint_id, path, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), r.name(), url, webhooks.encrypt(secret), events, r.active(), fetch,
+                        fetch == null ? null : webhooks.encrypt(r.fetchKey().trim()), template(r), webhooks.encryptHeaders(r.headers()), r.endpointId(),
+                        r.endpointId() == null ? null : r.path().trim(), c.actor())).update();
+        logs.audit("CREATE", "Webhook", r.name(), null, Map.of("url", url, "events", events));
         return Map.of("secret", secret);
     }
 
@@ -93,7 +98,8 @@ class IntegrationController {
     @PreAuthorize("hasAuthority('SET.WEBHOOK.EDIT')")
     public void update(@PathVariable long id, @Valid @RequestBody WebhookRequest r) {
         RequestContext c = RequestContext.get();
-        String events = check(r);
+        String url = target(r, c);
+        String events = check(r, url);
         String fetch = fetchPath(r);
         boolean newKey = r.fetchKey() != null && !r.fetchKey().isBlank();
         // headers left empty keep the ones already saved; they are replaced when new ones are written, and removed on request
@@ -102,13 +108,13 @@ class IntegrationController {
             throw ApiException.bad("To fetch the record, give a system key (read-only is enough). Make one under System Keys");
         }
         // an empty key keeps the one already stored; taking the fetch address away drops the key too
-        if (jdbc.sql("update webhook set name = ?, url = ?, events = ?, active = ?, fetch_path = ?, fetch_key_cipher = case when ? is null then null when ? then ? else fetch_key_cipher end, template = ?, "
+        if (jdbc.sql("update webhook set name = ?, url = ?, endpoint_id = ?, path = ?, events = ?, active = ?, fetch_path = ?, fetch_key_cipher = case when ? is null then null when ? then ? else fetch_key_cipher end, template = ?, "
                 + "headers_cipher = case when ? then null when ? is not null then ? else headers_cipher end where id = ? and company_id = ? and tenant_id = ?")
-                .params(Arrays.asList(r.name(), r.url(), events, r.active(), fetch, fetch, newKey, newKey ? webhooks.encrypt(r.fetchKey().trim()) : null, template(r),
+                .params(Arrays.asList(r.name(), url, r.endpointId(), r.endpointId() == null ? null : r.path().trim(), events, r.active(), fetch, fetch, newKey, newKey ? webhooks.encrypt(r.fetchKey().trim()) : null, template(r),
                         Boolean.TRUE.equals(r.clearHeaders()), newHeaders, newHeaders, id, c.companyId(), c.tenantId())).update() == 0) {
             throw ApiException.notFound();
         }
-        logs.audit("UPDATE", "Webhook", id, null, Map.of("url", r.url(), "events", events, "active", r.active()));
+        logs.audit("UPDATE", "Webhook", id, null, Map.of("url", url, "events", events, "active", r.active()));
     }
 
     @DeleteMapping("/webhooks/{id}")
@@ -175,8 +181,25 @@ class IntegrationController {
         return mapper.map(template, new PayloadMapper.Scope(sample, sample, json.createArrayNode()));
     }
 
-    private String check(WebhookRequest r) {
-        webhooks.requireAllowed(r.url());
+    /** Where this webhook sends: a saved connection's base address and the path, or a full address. */
+    private String target(WebhookRequest r, RequestContext c) {
+        if (r.endpointId() == null) {
+            if (r.url() == null || r.url().isBlank()) {
+                throw ApiException.bad("Choose a connection and give the path, or give the full address");
+            }
+            return r.url().trim();
+        }
+        String base = jdbc.sql("select base_url from integration_endpoint where id = ? and company_id = ? and tenant_id = ?").params(r.endpointId(), c.companyId(), c.tenantId())
+                .query(String.class).optional().orElseThrow(() -> ApiException.bad("That connection does not exist"));
+        String path = r.path() == null ? "" : r.path().trim();
+        if (!path.startsWith("/") || path.contains(" ") || path.length() > 300) {
+            throw ApiException.bad("The path must start with / , for example /api/invoices");
+        }
+        return base + path;
+    }
+
+    private String check(WebhookRequest r, String url) {
+        webhooks.requireAllowed(url);
         if (r.events().contains("*")) {
             return "*";
         }
@@ -184,6 +207,91 @@ class IntegrationController {
             throw ApiException.bad("Unknown event");
         }
         return String.join(",", r.events());
+    }
+
+    // ---- saved connections: a base address and headers, written once
+
+    @GetMapping("/connections")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.VIEW')")
+    public List<Map<String, Object>> connections() {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("select e.id, e.name, e.base_url baseUrl, e.active, e.headers_cipher, (select count(*) from webhook w where w.endpoint_id = e.id) usedBy from integration_endpoint e where e.company_id = ? and e.tenant_id = ? order by e.name")
+                .params(c.companyId(), c.tenantId()).query().listOfRows().stream().map(this::withHeaderNames).toList();
+    }
+
+    @PostMapping("/connections")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.CREATE')")
+    public Map<String, Object> addConnection(@Valid @RequestBody EndpointRequest r) {
+        RequestContext c = RequestContext.get();
+        String base = baseUrl(r.baseUrl());
+        try {
+            jdbc.sql("insert into integration_endpoint (tenant_id, company_id, name, base_url, headers_cipher, active, created_by, created_at) values (?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
+                    .params(Arrays.asList(c.tenantId(), c.companyId(), r.name().trim(), base, webhooks.encryptHeaders(r.headers()), r.active(), c.actor())).update();
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw ApiException.bad("There is already a connection with that name");
+        }
+        logs.audit("CREATE", "Connection", r.name(), null, Map.of("baseUrl", base));
+        return Map.of("baseUrl", base);
+    }
+
+    @PutMapping("/connections/{id}")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.EDIT')")
+    public void editConnection(@PathVariable long id, @Valid @RequestBody EndpointRequest r) {
+        RequestContext c = RequestContext.get();
+        String base = baseUrl(r.baseUrl());
+        String newHeaders = webhooks.encryptHeaders(r.headers());
+        try {
+            if (jdbc.sql("update integration_endpoint set name = ?, base_url = ?, active = ?, headers_cipher = case when ? then null when ? is not null then ? else headers_cipher end where id = ? and company_id = ? and tenant_id = ?")
+                    .params(Arrays.asList(r.name().trim(), base, r.active(), Boolean.TRUE.equals(r.clearHeaders()), newHeaders, newHeaders, id, c.companyId(), c.tenantId())).update() == 0) {
+                throw ApiException.notFound();
+            }
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw ApiException.bad("There is already a connection with that name");
+        }
+        // webhooks that use it show the new address
+        jdbc.sql("update webhook w set w.url = concat(?, w.path) where w.endpoint_id = ? and w.company_id = ?").params(base, id, c.companyId()).update();
+        logs.audit("UPDATE", "Connection", id, null, Map.of("baseUrl", base));
+    }
+
+    @DeleteMapping("/connections/{id}")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.DELETE')")
+    public void deleteConnection(@PathVariable long id) {
+        RequestContext c = RequestContext.get();
+        if (jdbc.sql("select count(*) from webhook where endpoint_id = ? and company_id = ?").params(id, c.companyId()).query(Long.class).single() > 0) {
+            throw ApiException.bad("A webhook still uses this connection. Change or delete that webhook first");
+        }
+        jdbc.sql("delete from integration_endpoint where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId()).update();
+        logs.audit("DELETE", "Connection", id, null, null);
+    }
+
+    /** Opens the address from this server, with the connection's headers, to show that it can be reached. */
+    @PostMapping("/connections/{id}/test")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.EDIT')")
+    public Map<String, Object> testConnection(@PathVariable long id) {
+        RequestContext c = RequestContext.get();
+        var rows = jdbc.sql("select base_url, headers_cipher from integration_endpoint where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId()).query().listOfRows();
+        if (rows.isEmpty()) {
+            throw ApiException.notFound();
+        }
+        return webhooks.probe((String) rows.getFirst().get("base_url"), webhooks.headers((String) rows.getFirst().get("headers_cipher")));
+    }
+
+    private String baseUrl(String raw) {
+        String v = raw.trim();
+        while (v.endsWith("/")) {
+            v = v.substring(0, v.length() - 1);
+        }
+        java.net.URI u;
+        try {
+            u = java.net.URI.create(v);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.bad("That is not a valid address");
+        }
+        if (u.getQuery() != null || u.getFragment() != null) {
+            throw ApiException.bad("The base address is the start of the address only, for example http://server:8090, without a question mark or #");
+        }
+        webhooks.requireAllowed(v);
+        return v;
     }
 
     // ---- system keys
