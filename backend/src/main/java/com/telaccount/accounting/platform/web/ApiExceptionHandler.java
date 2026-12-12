@@ -40,7 +40,26 @@ class ApiExceptionHandler {
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ProblemDetail unreadable(Exception e) {
-        return problem(HttpStatus.BAD_REQUEST, "The request could not be read");
+        return problem(HttpStatus.BAD_REQUEST, "The request could not be read" + hint(e));
+    }
+
+    /** Says which field was wrong, without repeating what was sent, so a person can fix it. */
+    private static String hint(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String m = String.valueOf(t.getMessage());
+            java.util.regex.Matcher missing = java.util.regex.Pattern.compile("Missing required creator property '([A-Za-z0-9_.]+)'").matcher(m);
+            if (missing.find()) {
+                return ": the field " + missing.group(1) + " is missing";
+            }
+            if (t instanceof tools.jackson.core.JacksonException je && !je.getPath().isEmpty()) {
+                String path = je.getPath().stream().map(r -> r.getPropertyName() != null ? r.getPropertyName() : "[" + r.getIndex() + "]").collect(Collectors.joining(".")).replace(".[", "[");
+                return ": the field " + path + " has the wrong kind of value, or is missing";
+            }
+            if (m.contains("Required request body is missing")) {
+                return ": nothing was sent";
+            }
+        }
+        return "";
     }
 
     @ExceptionHandler(AccessDeniedException.class)

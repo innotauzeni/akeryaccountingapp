@@ -1253,20 +1253,22 @@ A connector can now **fetch** its data instead of waiting for the other system t
 
 Try them on a test company, not your real one: they create real customers and products. Each of the first three starters was run against its API and created 10, 20 and 20 records with none failing.
 
-## 109. The field mapper: connectors without writing JSON
+## 109. The field mapper: connectors without writing JSON, for anything Akery can create
 
 In **Settings → Connectors**, the form has **Map the fields by choosing, without writing JSON**. It writes the definition for you.
 
 1. Put a **sample** of the other system's data in the sample box: press **Get a sample from the source** if the connector fetches from an address, or paste one.
-2. Open the mapper and choose **what to create**: customers, suppliers, products, or sales invoices with lines.
-3. It finds the list of items in the sample, guesses which field of the other system fits each of ours (it knows the usual names: `full_name` for the name, `email_address` for the email, `mobile` for the phone, `sku` for a product code, and so on), and shows them in a table. For each field choose a field from the dropdown, *Not sent*, or *Text I write*, in which you can join fields: `{{firstName}} {{lastName}}`. A value in **If empty, use** is sent when the other system leaves the field out.
-4. Choose **what makes an item unique**, so it is never made twice if the other system sends it again.
-5. **Use this mapping** writes the definition into the box below and shows what would be created for the sample. Nothing is created until you save the connector and data arrives.
+2. Open the mapper and choose **what to create**. *Most used* lists customers, suppliers, products and sales invoices. Below it is **every other place in Akery where a record can be created**, grouped (about 90): journals, bank accounts, receipts and payments, cash spent or received, supplier bills, quotations and orders, stock adjustments and transfers, loan clients, loan applications and repayments in bulk, payroll employees and pay items, rental leases, fixed assets, projects, tax codes, units, warehouses, and more. Type in **Find in the list** to narrow it.
+3. It finds the list of items in the sample, guesses which field of the other system fits each of ours (it knows the usual names, and also matches a field that ends with ours, such as `tax_code` for *code*), and shows them in a table. For each field choose a field from the dropdown, *Not sent*, *Always this* (for a field that takes one of a few words), or *Text I write*, in which you can join fields: `{{firstName}} {{lastName}}`. A value in **If empty, use** is sent when the other system leaves the field out.
+4. A field marked *a customer, found by name or code* (a supplier, product, ledger account, branch, tax code, loan client, employee…) holds the number of a record here. Choose **Find the … here by** and the other system's field: the connector searches for the record and uses the **one whose code or name is exactly** what was sent. A name that only contains the value is never taken, none found fails that item with the reason, and two found are reported, never guessed between. So the records must exist first.
+5. A place with lines (a journal's lines, a bill's lines, a list of rows) shows a section for each list: say where the list is in the sample and map the fields of each line. A field inside a line can be looked up too, for example the account of each journal line by its code: the connector finds each line's record before it makes the document, and an item whose line names something that does not exist fails, naming the line.
+6. Choose **what makes an item unique**, so it is never made twice if the other system sends it again.
+7. **Use this mapping** writes the definition into the box below and shows what would be created for the sample. Nothing is created until you save the connector and data arrives.
 
-**Customers and suppliers**: name, code, email, phone, address, city, country, tax number, days to pay and, for customers, the credit limit. If you give a code, the other system's code is kept as ours, which is how the same customer is recognised in both.
+Numbers, dates and yes/no values are converted for you, so `"1,500.00"` becomes the number 1500 and `12/12/2026` becomes 2026-12-12. A yes/no that a record insists on is sent as *on* for active or enabled and *off* for the rest, unless you choose otherwise. If Akery refuses an item because a field is missing or the wrong kind of value, the item's answer names the field and shows what was sent.
 
-**Products**: code, name, description, selling and buying price, barcode and whether to keep a stock count.
+**Sales invoices** have their own layout: choose the field that names the customer (found by name or code), the date, the currency and their reference, where the lines are and each line's description, quantity and price, a **tax on every line**, and whether to **post** the invoice.
 
-**Sales invoices**: choose the field that names the customer (the customer must already exist here and is found by name or code, so make the customers first), the date, the currency and their reference, then where the lines are and which field gives each line's description, quantity and price. Choose a **tax on every line** and whether to **post** the invoice.
+**Not covered.** Adding something to an *existing* record by its number, such as the repayment of one loan, a guarantor of one client, or a task of one project, is not in the list; for loan repayments use *Lending / repayments / bulk*, which takes the loan number in each row. Anything the mapper cannot say, such as a second step, can still be written in the JSON below it.
 
-Numbers, dates and yes/no values are converted for you, so `"1,500.00"` becomes the number 1500 and `12/12/2026` becomes 2026-12-12. The JSON stays open below for anything the mapper cannot say, such as a second step.
+**When the API changes.** The list of places comes from `backend/src/main/resources/connector-catalog.json`, written from the API's own description. After adding or changing a place where records are created, run `node tools/build-catalog.mjs` against a development server and commit the file. The test `tests/catalog-smoke.mjs` fails when it has fallen behind.

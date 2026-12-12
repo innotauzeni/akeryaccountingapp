@@ -62,6 +62,8 @@ app:
 # Swagger (API explorer). Off unless API_DOCS=true, so a live server does not publish its API.
 ---
 springdoc:
+  # two request classes can share a simple name (LineRequest); full names keep their descriptions apart
+  use-fqn: true
   api-docs:
     enabled: ${API_DOCS:false}
   swagger-ui:

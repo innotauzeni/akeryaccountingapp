@@ -126,7 +126,7 @@ Each line names what was built. Commit ids are given where known.
 - [x] Saved connections (base address and headers picked from a list); http and https both accepted (USER_GUIDE 106)
 - [x] Connectors that fetch their own data, with public test APIs (USER_GUIDE 108)
 
-- [x] A field mapper for connectors: choose fields from dropdowns instead of writing JSON (customers, suppliers, products, invoices with lines) (USER_GUIDE 109)
+- [x] A field mapper for connectors: choose fields from dropdowns instead of writing JSON (any of about 90 places records can be created, with exact-match lookups for linked records) (USER_GUIDE 109)
 
 ### Housekeeping
 

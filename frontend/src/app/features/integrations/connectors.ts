@@ -6,6 +6,7 @@ import { message, Session } from '../../core/session';
 import { FormHead } from '../../shared/form-page';
 import { Toast } from '../../shared/toast';
 import { ConnectorMapper, TaxOption } from './connector-mapper';
+import { CatalogEntry } from './mapper-spec';
 
 interface Connector { id: number; name: string; description: string | null; spec: string; active: boolean; branchId: number | null; updatedAt: string; processed: number; failed: number }
 interface LogRow { id: number; key: string | null; status: string; error: string | null; result: string | null; by: string; at: string }
@@ -149,7 +150,7 @@ const STARTERS: Starter[] = [
               <div class="mt-2"><button type="button" class="btn-light" (click)="getSample()">Get a sample from the source</button> <span class="text-xs text-slate-500">Puts the first items in the sample box below, to write the mapping against real data. After saving, <b>Fetch now</b> creates the records.</span></div>
             }
           </div>
-          <app-connector-mapper [sample]="sample" [taxes]="taxes()" (used)="useMapped($event)" />
+          <app-connector-mapper [sample]="sample" [taxes]="taxes()" [catalog]="catalog()" (used)="useMapped($event)" />
           <label class="mt-3 block"><span class="label">Definition (JSON)</span>
             <textarea class="input font-mono text-xs" rows="16" name="spec" [(ngModel)]="form.spec" spellcheck="false"></textarea></label>
           <details class="mt-2 text-sm"><summary class="cursor-pointer font-medium">How to write the definition</summary>
@@ -184,6 +185,7 @@ export class Connectors implements OnInit {
   readonly connectors = signal<Connector[]>([]);
   readonly connections = signal<{ id: number; name: string }[]>([]);
   readonly taxes = signal<TaxOption[]>([]);
+  readonly catalog = signal<CatalogEntry[]>([]);
   readonly runResult = signal('');
   src: { mode: 'push' | 'pull'; kind: 'connection' | 'url'; connection: string; url: string; path: string } = { mode: 'push', kind: 'url', connection: '', url: '', path: '' };
   readonly log = signal<LogRow[]>([]);
@@ -343,6 +345,7 @@ export class Connectors implements OnInit {
     try {
       this.connectors.set(await firstValueFrom(this.http.get<Connector[]>('/api/connectors')));
       this.connections.set(await firstValueFrom(this.http.get<{ id: number; name: string }[]>('/api/connections')).catch(() => []));
+      this.catalog.set(await firstValueFrom(this.http.get<CatalogEntry[]>('/api/connectors/catalog')).catch(() => []));
       this.taxes.set((await firstValueFrom(this.http.get<{ taxes: TaxOption[] }>('/api/trade-options')).catch(() => ({ taxes: [] as TaxOption[] }))).taxes ?? []);
     } catch (e) {
       this.toast.error(message(e));

@@ -125,6 +125,26 @@ class ConnectorController {
                 ArrayNode steps = json.createArrayNode();
                 for (JsonNode step : spec.get("steps")) {
                     PayloadMapper.Scope scope = new PayloadMapper.Scope(item, sample, steps);
+                    if (step.has("enrich")) {
+                        Map<String, Object> look = new LinkedHashMap<>();
+                        JsonNode en = step.get("enrich");
+                        look.put("method", "GET");
+                        look.put("path", en.path("lookup").path("path").asText() + "?q=…");
+                        look.put("note", "For each of the " + en.path("list").asText() + ", the one record whose " + lookupFields(en.path("lookup")) + " is exactly " + en.path("lookup").path("value").asText() + " is found, and its number is kept as " + en.path("as").asText());
+                        calls.add(look);
+                        steps.addNull();
+                        continue;
+                    }
+                    if (step.has("lookup")) {
+                        Map<String, Object> look = new LinkedHashMap<>();
+                        String wanted = PayloadMapper.render(mapper.map(json.valueToTree(step.get("lookup").path("value").asText()), scope));
+                        look.put("method", "GET");
+                        look.put("path", step.get("lookup").path("path").asText() + "?q=" + wanted);
+                        look.put("note", "Then the one record whose " + lookupFields(step.get("lookup")) + " is exactly \"" + wanted + "\" is used");
+                        calls.add(look);
+                        steps.addNull();
+                        continue;
+                    }
                     Map<String, Object> call = new LinkedHashMap<>();
                     call.put("method", step.path("method").asText("POST").toUpperCase(Locale.ROOT));
                     call.put("path", PayloadMapper.render(mapper.map(json.valueToTree(step.get("path").asText()), scope)));
@@ -148,6 +168,24 @@ class ConnectorController {
             }
         }
         return Map.of("items", out, "note", "Nothing was sent. A step that uses the answer of an earlier step (steps[0].id) shows empty here, because no step was run.");
+    }
+
+    // ---- what a connector can create
+
+    private volatile JsonNode catalog;
+
+    /** Every place a record can be created, with the fields it takes: written from the API's own description when the system is built. */
+    @GetMapping("/api/connectors/catalog")
+    @PreAuthorize("hasAuthority('SET.CONNECTOR.VIEW')")
+    JsonNode catalog() {
+        if (catalog == null) {
+            try (java.io.InputStream in = new org.springframework.core.io.ClassPathResource("connector-catalog.json").getInputStream()) {
+                catalog = json.readTree(in.readAllBytes());
+            } catch (java.io.IOException e) {
+                throw ApiException.bad("The list of places to create records is missing from this build");
+            }
+        }
+        return catalog;
     }
 
     // ---- the door other systems knock on
@@ -315,12 +353,45 @@ class ConnectorController {
         String error = null;
         int n = 0;
         try {
+            JsonNode work = item;
             for (JsonNode step : spec.get("steps")) {
                 n++;
-                PayloadMapper.Scope scope = new PayloadMapper.Scope(item, root, steps);
+                PayloadMapper.Scope scope = new PayloadMapper.Scope(work, root, steps);
                 if (step.has("when") && !truthy(mapper.map(json.valueToTree("{{" + step.get("when").asText() + "}}"), scope))) {
                     steps.addNull();
                     done.add(Map.of("step", n, "skipped", true));
+                    continue;
+                }
+                if (step.has("enrich")) {
+                    // each line gets the number of the record it names, found once here, before the document is made
+                    if (work == item) {
+                        work = item.deepCopy();
+                    }
+                    JsonNode en = step.get("enrich");
+                    JsonNode list = mapper.resolve(en.get("list").asText().trim(), new PayloadMapper.Scope(work, root, steps));
+                    if (list == null || !list.isArray()) {
+                        throw ApiException.bad("there is no list called " + en.get("list").asText() + " in this item");
+                    }
+                    int line = 0;
+                    for (JsonNode element : list) {
+                        line++;
+                        try {
+                            JsonNode rec = lookup(en.get("lookup"), new PayloadMapper.Scope(element, root, steps), authorization, branch, c, n);
+                            if (element instanceof ObjectNode obj) {
+                                obj.set(en.get("as").asText(), rec.get("id"));
+                            }
+                        } catch (ApiException e) {
+                            throw ApiException.bad("line " + line + ": " + e.getMessage());
+                        }
+                    }
+                    steps.addNull();
+                    done.add(Map.of("step", n, "found", list.size()));
+                    continue;
+                }
+                if (step.has("lookup")) {
+                    JsonNode found = lookup(step.get("lookup"), scope, authorization, branch, c, n);
+                    steps.add(found);
+                    done.add(Map.of("step", n, "found", true));
                     continue;
                 }
                 String method = step.path("method").asText("POST");
@@ -352,6 +423,55 @@ class ConnectorController {
         }
         record(connector, c, key, logId, "OK", last == null ? null : last.toString(), null);
         return out;
+    }
+
+    /** The fields a lookup compares: its "match" list, or code, name and number. */
+    private static String lookupFields(JsonNode lk) {
+        List<String> names = new ArrayList<>();
+        if (lk.has("match")) {
+            lk.get("match").forEach(m -> names.add(m.asText()));
+        } else {
+            names.addAll(List.of("code", "name", "number"));
+        }
+        return String.join(" or ", names);
+    }
+
+    /**
+     * Finds the one record a value names, for a field that needs the record's number here: searches the list, then keeps only the records whose
+     * code, name or number is exactly the value, so a partly matching name never picks the wrong record. It is an error unless exactly one is found.
+     */
+    private JsonNode lookup(JsonNode lk, PayloadMapper.Scope scope, String authorization, Long branch, RequestContext c, int n) {
+        String wanted = PayloadMapper.render(mapper.map(json.valueToTree(lk.path("value").asText()), scope)).trim();
+        String path = lk.path("path").asText();
+        if (wanted.isEmpty()) {
+            throw ApiException.bad("the value to look up in " + path + " is empty for this item");
+        }
+        Loopback.Answer a = loopback.call("GET", path + "?size=50&q=" + java.net.URLEncoder.encode(wanted, java.nio.charset.StandardCharsets.UTF_8), null, authorization, branch, c.companyId());
+        if (!a.ok()) {
+            throw ApiException.bad("looking up \"" + wanted + "\" in " + path + " failed. " + Loopback.reason(a));
+        }
+        JsonNode list = a.body() != null && a.body().has("items") ? a.body().get("items") : a.body();
+        List<String> fields = new ArrayList<>();
+        if (lk.has("match")) {
+            lk.get("match").forEach(m -> fields.add(m.asText()));
+        } else {
+            fields.addAll(List.of("code", "name", "number"));
+        }
+        List<JsonNode> hits = new ArrayList<>();
+        if (list != null && list.isArray()) {
+            for (JsonNode rec : list) {
+                if (fields.stream().anyMatch(fl -> rec.hasNonNull(fl) && rec.get(fl).asText().trim().equalsIgnoreCase(wanted))) {
+                    hits.add(rec);
+                }
+            }
+        }
+        if (hits.isEmpty()) {
+            throw ApiException.bad("nothing in " + path + " has a " + lookupFields(lk) + " of \"" + wanted + "\". Create it first, or correct the value");
+        }
+        if (hits.size() > 1) {
+            throw ApiException.bad("more than one record in " + path + " has a " + lookupFields(lk) + " of \"" + wanted + "\", so it is not clear which is meant");
+        }
+        return hits.getFirst();
     }
 
     /** What a failed step sent, so a mapping that sent nothing, or the wrong thing, is plain to see. */
@@ -401,6 +521,25 @@ class ConnectorController {
         int n = 0;
         for (JsonNode step : spec.get("steps")) {
             n++;
+            if (step.isObject() && step.has("enrich")) {
+                JsonNode en = step.get("enrich");
+                JsonNode lk = en.path("lookup");
+                String lp = lk.path("path").asText("");
+                if (!en.hasNonNull("list") || !en.path("as").asText("").matches("[A-Za-z_][A-Za-z0-9_]*") || !lp.startsWith("/api/") || lp.contains("?") || !lk.hasNonNull("value")) {
+                    throw ApiException.bad("Step " + n + ": an enrich step needs a \"list\", a name to store the result as, and a lookup with a path such as /api/accounts and a value");
+                }
+                Loopback.requireOwnApi(lp);
+                continue;
+            }
+            if (step.isObject() && step.has("lookup")) {
+                JsonNode lk = step.get("lookup");
+                String lp = lk.path("path").asText("");
+                if (!lp.startsWith("/api/") || lp.contains("?") || !lk.hasNonNull("value")) {
+                    throw ApiException.bad("Step " + n + ": a lookup needs a \"path\" such as /api/customers (without ?) and a \"value\" to look for");
+                }
+                Loopback.requireOwnApi(lp);
+                continue;
+            }
             if (!step.isObject() || !step.has("path") || !step.get("path").isString()) {
                 throw ApiException.bad("Step " + n + " needs a \"path\", for example \"/api/customers\"");
             }
