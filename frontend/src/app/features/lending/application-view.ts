@@ -10,6 +10,7 @@ import { Toast } from '../../shared/toast';
 import { Sheet, SheetData, money } from '../inventory/sheet';
 import { today } from '../inventory/stock-documents';
 import { BADGE, LendingOptions } from './common';
+import { Compare, Effective, LoanWorkings, WorkRow, WorkStep } from './loan-workings';
 
 interface Row { id: number; no: number; due: string; principal: number; interest: number; principalPaid: number; interestPaid: number; interestWaived: number; penaltyCharged: number; penaltyPaid: number }
 interface Receipt { id: number; receipt: string; date: string; amount: number; principal: number; interest: number; penalty: number; reference: string | null; status: string }
@@ -20,7 +21,7 @@ interface View {
 
 /** A loan from application to the last repayment. */
 @Component({
-  imports: [FormsModule, FormHead, DecimalPipe, RouterLink, Sheet],
+  imports: [FormsModule, FormHead, DecimalPipe, RouterLink, Sheet, LoanWorkings],
   template: `
     @if (view(); as v) {
       <div class="mx-auto max-w-5xl space-y-4">
@@ -84,9 +85,23 @@ interface View {
               <label class="flex items-center gap-2 pt-6"><input type="checkbox" name="rp" [(ngModel)]="resched.waivePenalties" /> Waive the penalties owing</label>
             </div>
             <p class="hint">The principal still owed is spread over the new instalments. Interest already due, and penalties unless waived, go on the first one. The old instalments are closed and can be brought back with <b>Undo last reschedule</b> until a repayment is taken. The number of reschedules a loan may have is set under Lending limits.</p>
-            <div class="mt-4 flex gap-2"><button class="btn" [disabled]="busy() || !resched.reason.trim() || !resched.firstDueDate" (click)="submitReschedule()">Reschedule</button><button class="btn-light" (click)="panel.set(null)">Cancel</button></div>
+            <div class="mt-4 flex flex-wrap gap-2"><button class="btn-light" [disabled]="busy() || !resched.firstDueDate" (click)="previewReschedule()">Show the calculation</button><button class="btn" [disabled]="busy() || !resched.reason.trim() || !resched.firstDueDate" (click)="submitReschedule()">Reschedule</button><button class="btn-light" (click)="panel.set(null)">Cancel</button></div>
           </section>
         }
+        @if (look(); as l) {
+          <section class="section">
+            <h2>What is rescheduled</h2>
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div class="card"><div class="text-xs text-slate-500">Principal still owed (spread over the new instalments)</div><div class="mt-1 text-xl font-bold tabular-nums">{{ l.principal | number: '1.2-2' }}</div></div>
+              <div class="card"><div class="text-xs text-slate-500">Interest already due, put on the first instalment</div><div class="mt-1 text-xl font-bold tabular-nums">{{ l.carriedInterest | number: '1.2-2' }}</div></div>
+              <div class="card"><div class="text-xs text-slate-500">Penalties: {{ l.penalty | number: '1.2-2' }} owing, {{ l.waivedPenalty | number: '1.2-2' }} waived</div><div class="mt-1 text-xl font-bold tabular-nums">{{ l.carriedPenalty | number: '1.2-2' }}</div></div>
+              <div class="card"><div class="text-xs text-slate-500">First new instalment, with all that is carried</div><div class="mt-1 text-xl font-bold tabular-nums">{{ l.firstInstalmentWithCarried | number: '1.2-2' }}</div></div>
+            </div>
+            <p class="hint">The new interest on the rescheduled principal is {{ l.newInterest | number: '1.2-2' }} ({{ l.instalments }} instalments at {{ l.rate }}%, {{ l.method === 'FLAT' ? 'flat' : 'reducing balance' }}).</p>
+          </section>
+          <app-loan-workings [workings]="l.workings" [rules]="l.rules" [comparison]="l.comparison" [schedule]="l.schedule" [method]="l.method" />
+        }
+
         @if (panel() === 'topup') {
           <section class="section">
             <h2>Pay out and settle an earlier loan</h2>
@@ -211,6 +226,7 @@ export class ApplicationView implements OnInit {
   readonly refinance = signal<{ id: number; number: string; principal: number; settlement: number }[]>([]);
   topup = { oldId: null as number | null, accountId: null as number | null, date: today() };
   readonly groups = signal<{ id: number; name: string }[]>([]);
+  readonly look = signal<{ method: string; principal: number; carriedInterest: number; penalty: number; waivedPenalty: number; carriedPenalty: number; rate: number; instalments: number; newInterest: number; firstInstalmentWithCarried: number; schedule: WorkRow[]; workings: WorkStep[]; rules: WorkStep[]; comparison: Compare[]; effective: Effective } | null>(null);
   resched = { instalments: 6, firstDueDate: '', interestRate: null as number | null, repaymentFrequency: null as string | null, waivePenalties: false, reason: '' };
   move2 = { branchId: null as number | null, date: today(), note: '' };
   move = { date: today(), accountId: null as number | null, exchangeRate: null as number | null, amount: null as number | null, reference: '' };
@@ -254,6 +270,7 @@ export class ApplicationView implements OnInit {
 
   openPanel(which: 'reschedule' | 'transfer'): void {
     this.action.set(null);
+    this.look.set(null);
     this.panel.set(which);
   }
 
@@ -274,6 +291,18 @@ export class ApplicationView implements OnInit {
 
   undoReschedule(): Promise<void> | void {
     if (confirm('Put the schedule back as it was before the last reschedule?')) return this.post('undo-reschedule', {}, 'Reschedule undone');
+  }
+
+  async previewReschedule(): Promise<void> {
+    this.busy.set(true);
+    try {
+      const { reason: _reason, ...body } = this.resched;
+      this.look.set(await firstValueFrom(this.http.post<NonNullable<ReturnType<typeof this.look>>>(`/api/lending/applications/${this.view()?.application.id}/reschedule/preview`, body)));
+    } catch (e) {
+      this.toast.error(message(e));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   submitReschedule(): Promise<void> {

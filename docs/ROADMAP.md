@@ -118,6 +118,8 @@ Each line names what was built. Commit ids are given where known.
 - [x] Connectors: any system's JSON mapped to this system's API with no code, safe to resend; webhooks that fetch and reshape the record (USER_GUIDE 103)
 - [x] Bulk SMS and email to customers, suppliers and loan clients (USER_GUIDE 104)
 
+- [x] Loan calculator and the formulas shown before a reschedule: flat and reducing side by side, true cost a year (USER_GUIDE 105)
+
 ### Housekeeping
 
 - [x] Fixed: a stray config file from another project was committed by mistake, then removed (`f335806`). Credentials in it still need rotating (see section 2)

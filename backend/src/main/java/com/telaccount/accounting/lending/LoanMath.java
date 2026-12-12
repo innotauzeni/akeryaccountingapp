@@ -31,21 +31,30 @@ final class LoanMath {
     record Instalment(int no, LocalDate due, BigDecimal principal, BigDecimal interest) {
     }
 
-    static List<Instalment> schedule(BigDecimal principal, Terms t, LocalDate firstDue, Calendar calendar, int scale) {
-        int n = t.instalments();
-        BigDecimal annual = t.interestRate().multiply(BigDecimal.valueOf(switch (t.rateFrequency()) {
+    /** The rate in the three forms the schedule needs: a year, the number of repayments in a year, and one repayment. */
+    record Rates(BigDecimal annual, int perYear, BigDecimal periodic, int rateMultiplier) {
+    }
+
+    static Rates rates(Terms t) {
+        int multiplier = switch (t.rateFrequency()) {
             case "PER_MONTH" -> 12;
             case "PER_WEEK" -> 52;
             case "PER_DAY" -> 365;
             default -> 1;
-        }));
+        };
+        BigDecimal annual = t.interestRate().multiply(BigDecimal.valueOf(multiplier));
         int perYear = switch (t.repaymentFrequency()) {
             case "DAILY" -> 365;
             case "WEEKLY" -> 52;
             case "FORTNIGHTLY" -> 26;
             default -> 12;
         };
-        BigDecimal periodic = annual.divide(BigDecimal.valueOf(100L * perYear), MathContext.DECIMAL64);
+        return new Rates(annual, perYear, annual.divide(BigDecimal.valueOf(100L * perYear), MathContext.DECIMAL64), multiplier);
+    }
+
+    static List<Instalment> schedule(BigDecimal principal, Terms t, LocalDate firstDue, Calendar calendar, int scale) {
+        int n = t.instalments();
+        BigDecimal periodic = rates(t).periodic();
         boolean flat = t.method().equals("FLAT") || periodic.signum() == 0;
         BigDecimal payment = null, flatInterest = BigDecimal.ZERO, flatTotal = BigDecimal.ZERO;
         if (flat) {

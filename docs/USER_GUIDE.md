@@ -1166,3 +1166,30 @@ If the record cannot be fetched, the message is retried after 1, 5, 30 and 120 m
 Bulk **SMS** can now go to **all customers** with a phone number, **all suppliers** with a phone number and **all loan clients**, as well as numbers typed in, clients behind on payments and clients with a running loan. Bulk **email** can go to all customers, all suppliers, **all loan clients** with an email address, or addresses typed in. `{name}` and `{company}` are filled in for each person.
 
 An organisation can send only when SMS or bulk email has been switched on for it by its provider and it has credits. It buys credits with its wallet (section 102), or its provider adds them.
+
+## 105. The loan calculator, and seeing the formulas before a reschedule
+
+**Loan → Loan Calculator** works out any loan without saving anything. Enter the amount, the interest rate and what it is per (month, year, week or day), flat or reducing balance, how often it is repaid and how many instalments. A first due date, a processing fee, an insurance premium and penalty terms are optional, and **Start from a loan product** fills in a product's terms. It needs the permission *View Loan Calculator*, which everyone who can see loan applications was given.
+
+The screen shows:
+
+- **The result**: the first instalment, the total interest, the total to repay, what is paid out after the fee and insurance, and the **true cost for a year**.
+- **How it is worked out**: every formula, with the loan's own numbers put in, step by step.
+- **The same loan under flat and under reducing balance**, side by side.
+- **The schedule**, with the balance after each instalment.
+- **Other rules**: how penalties, paying early, due dates and rounding work for these terms.
+
+**The formulas**
+
+| | Flat | Reducing balance |
+|---|---|---|
+| Rate for one repayment, *i* | yearly rate ÷ (100 × repayments in a year) | the same |
+| Interest | loan × *i* × number of instalments, shared evenly (the last instalment takes what rounding left) | balance owed at the start of the period × *i*, so it falls each time |
+| Principal | loan ÷ number of instalments (the last takes what is left) | instalment − interest; the last instalment clears the balance |
+| Instalment | principal + interest, the same every time | loan × *i* × (1 + *i*)^n ÷ ((1 + *i*)^n − 1), the same every time |
+
+The yearly rate is the quoted rate times the periods in a year (5% a month is 60% a year). Repayments in a year are 12 monthly, 26 every two weeks, 52 weekly and 365 daily (on working days). A processing fee and an insurance premium are kept from the money paid out, and interest is not charged on them. Settling early costs the principal still owed, interest on instalments already due and penalties, less the interest that belongs to instalments not yet due.
+
+**True cost for a year.** The same quoted rate costs more flat than on a reducing balance, because flat interest is charged on the whole loan even as it is paid down. The true cost is the rate that makes the instalments worth exactly the money paid out, including fees and insurance. Use it to compare two offers fairly. For example, 5% a month on 1,000 over 6 months costs 79.59% a year on a reducing balance and 153.31% flat.
+
+**Before a reschedule.** On a running loan, **Reschedule** now has **Show the calculation**. It shows, without changing anything: the principal still owed that will be spread over the new instalments, the interest already due and the penalties that go on the first new instalment, the first new instalment in full, every formula for the loan's method, the other method for comparison, and the new schedule. Choose **Reschedule** only when you are satisfied. The schedule you saw is exactly the one that is created.

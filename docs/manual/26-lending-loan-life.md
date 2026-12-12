@@ -77,6 +77,23 @@ FLOW: Pending -> Submitted (if the matrix requires) -> Approved or Rejected
 
 Branches often collect many small repayments a day. See **Repayments from a sheet** in Chapter 27.
 
+### How the schedule is calculated
+
+**Loan → Loan Calculator** shows any loan worked out step by step, and **Show the calculation** on a reschedule shows the same for a running loan before anything is changed. The formulas are:
+
+| | Flat | Reducing balance |
+|---|---|---|
+| Rate for one repayment, *i* | yearly rate ÷ (100 × repayments in a year) | the same |
+| Interest | loan × *i* × number of instalments, shared evenly | balance at the start of the period × *i* |
+| Principal | loan ÷ number of instalments | instalment − interest |
+| Instalment | principal + interest, the same each time | loan × *i* × (1 + *i*)^n ÷ ((1 + *i*)^n − 1), the same each time |
+
+The yearly rate is the quoted rate times the periods in a year: 5% a month is 60% a year. Repayments in a year are 12 monthly, 26 every two weeks, 52 weekly and 365 daily. The last instalment takes what rounding left over (flat) or clears the balance (reducing). The processing fee and the insurance premium are kept from the money paid out and carry no interest.
+
+For 1,000 at 5% a month over 6 months: reducing balance gives 197.02 a month and 182.11 of interest in all; flat gives 216.66 a month and 300.00 of interest. The **true cost for a year**, which makes the two comparable, is 79.59% reducing and 153.31% flat. The calculator shows both side by side.
+
+> WHY: A client who is quoted "5% a month" cannot tell what the loan really costs unless the method is named. Showing the formulas, and the true cost for a year, lets the officer explain the loan, and lets a client compare two lenders fairly.
+
 ## 5. Due dates, arrears and penalties
 
 A due date on a non-working day or holiday moves to the next working day. When an instalment is unpaid:

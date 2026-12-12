@@ -155,6 +155,64 @@ class LoanAuthorityController {
 
     // ---- rescheduling
 
+    /** Everything a reschedule works out before anything is written: what is owed, what moves to the first new instalment, and the new schedule. */
+    record Plan(List<Row> stored, List<Row> rows, BigDecimal principal, BigDecimal carriedInterest, BigDecimal penalty, BigDecimal waived, BigDecimal carriedPenalty,
+                BigDecimal rate, Terms terms, List<LoanMath.Instalment> schedule) {
+    }
+
+    Plan plan(Application a, int instalments, LocalDate firstDue, BigDecimal newRate, String newFrequency, boolean waive, LocalDate today, LoanMath.Calendar calendar) {
+        List<Row> stored = accounts.rows(a.id());
+        List<Row> rows = accounts.accrue(a, stored, today, calendar);
+        BigDecimal principal = rows.stream().map(Row::principalDue).reduce(ZERO, BigDecimal::add);
+        if (principal.signum() <= 0) {
+            throw ApiException.bad("No principal is owed");
+        }
+        BigDecimal carriedInterest = rows.stream().filter(x -> !x.due().isAfter(today)).map(Row::interestDue).reduce(ZERO, BigDecimal::add);
+        BigDecimal penalty = rows.stream().map(Row::penaltyDue).reduce(ZERO, BigDecimal::add);
+        BigDecimal waived = waive ? penalty : ZERO;
+        Terms t = a.terms();
+        BigDecimal rate = newRate == null ? t.interestRate() : newRate;
+        Terms nt = new Terms(t.feeType(), t.feeValue(), rate, t.rateFrequency(), t.method(), newFrequency == null ? t.repaymentFrequency() : newFrequency, instalments,
+                t.penaltyType(), t.penaltyRate(), t.penaltyBase(), t.penaltyFrequency(), t.graceDays());
+        return new Plan(stored, rows, principal, carriedInterest, penalty, waived, penalty.subtract(waived), rate, nt,
+                LoanMath.schedule(principal, nt, firstDue, calendar, posting.decimals(a.currencyCode())));
+    }
+
+    record Look(@NotNull @Min(1) @Max(600) Integer instalments, @NotNull LocalDate firstDueDate, @PositiveOrZero @Max(1000) BigDecimal interestRate,
+                @Pattern(regexp = "DAILY|WEEKLY|FORTNIGHTLY|MONTHLY") String repaymentFrequency, Boolean waivePenalties) {
+    }
+
+    /** Shows the new schedule and every formula behind it, for flat and for reducing balance, before anything is changed. */
+    @PostMapping("/applications/{id}/reschedule/preview")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.POST')")
+    Map<String, Object> previewReschedule(@PathVariable long id, @Valid @RequestBody Look r) {
+        Application a = accounts.find(id);
+        LoanAccountController.require(a, "DISBURSED");
+        LocalDate today = LocalDate.now();
+        LoanMath.Calendar calendar = lending.calendar();
+        Plan p = plan(a, r.instalments(), r.firstDueDate(), r.interestRate(), r.repaymentFrequency(), Boolean.TRUE.equals(r.waivePenalties()), today, calendar);
+        int scale = posting.decimals(a.currencyCode());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("currency", a.currencyCode());
+        out.put("method", p.terms().method());
+        out.put("principal", p.principal());
+        out.put("carriedInterest", p.carriedInterest());
+        out.put("penalty", p.penalty());
+        out.put("waivedPenalty", p.waived());
+        out.put("carriedPenalty", p.carriedPenalty());
+        out.put("rate", p.rate());
+        out.put("instalments", p.terms().instalments());
+        BigDecimal interest = p.schedule().stream().map(LoanMath.Instalment::interest).reduce(ZERO, BigDecimal::add);
+        out.put("newInterest", interest);
+        out.put("firstInstalmentWithCarried", p.schedule().getFirst().principal().add(p.schedule().getFirst().interest()).add(p.carriedInterest()).add(p.carriedPenalty()));
+        out.put("schedule", LoanWorkings.table(p.principal(), p.schedule()));
+        out.put("workings", LoanWorkings.maps(LoanWorkings.steps(p.principal(), p.terms(), p.schedule(), ZERO, ZERO, scale)));
+        out.put("rules", LoanWorkings.maps(LoanWorkings.rules(p.terms())));
+        out.put("effective", LoanWorkings.effective(p.principal(), p.schedule(), ZERO, ZERO, LoanMath.rates(p.terms()).perYear()));
+        out.put("comparison", LoanWorkings.compare(p.principal(), p.terms(), r.firstDueDate(), calendar, ZERO, ZERO, scale));
+        return out;
+    }
+
     /**
      * Replaces what is still owed with a new schedule. Principal still owed is spread over the new instalments; interest and penalties already due
      * are carried to the first of them (penalties may be waived). The old instalments are closed, and kept so it can be undone.
@@ -174,17 +232,9 @@ class LoanAuthorityController {
             throw ApiException.bad("This loan has already been rescheduled " + done + (done == 1 ? " time" : " times") + ", the most allowed");
         }
         LoanMath.Calendar calendar = lending.calendar();
-        List<Row> stored = accounts.rows(id);
-        List<Row> rows = accounts.accrue(a, stored, today, calendar);
-        BigDecimal principal = rows.stream().map(Row::principalDue).reduce(ZERO, BigDecimal::add);
-        if (principal.signum() <= 0) {
-            throw ApiException.bad("No principal is owed");
-        }
-        BigDecimal carriedInterest = rows.stream().filter(x -> !x.due().isAfter(today)).map(Row::interestDue).reduce(ZERO, BigDecimal::add);
-        BigDecimal penalty = rows.stream().map(Row::penaltyDue).reduce(ZERO, BigDecimal::add);
-        boolean waive = Boolean.TRUE.equals(r.waivePenalties());
-        BigDecimal waived = waive ? penalty : ZERO, carriedPenalty = penalty.subtract(waived);
-
+        Plan plan = plan(a, r.instalments(), r.firstDueDate(), r.interestRate(), r.repaymentFrequency(), Boolean.TRUE.equals(r.waivePenalties()), today, calendar);
+        List<Row> stored = plan.stored(), rows = plan.rows();
+        BigDecimal principal = plan.principal(), carriedInterest = plan.carriedInterest(), penalty = plan.penalty(), waived = plan.waived(), carriedPenalty = plan.carriedPenalty();
         // close what is open, remembering how it was
         List<Map<String, Object>> old = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
@@ -212,12 +262,8 @@ class LoanAuthorityController {
             jdbc.sql("update loan_application set interest_receivable = interest_receivable - ?, interest_receivable_base = interest_receivable_base - ?, interest_income = interest_income - ? where id = ?")
                     .params(giveBack, giveBackBase, giveBack, id).update();
         }
-        Terms t = a.terms();
-        BigDecimal rate = r.interestRate() == null ? t.interestRate() : r.interestRate();
-        Terms nt = new Terms(t.feeType(), t.feeValue(), rate, t.rateFrequency(), t.method(),
-                r.repaymentFrequency() == null ? t.repaymentFrequency() : r.repaymentFrequency(), r.instalments(), t.penaltyType(), t.penaltyRate(),
-                t.penaltyBase(), t.penaltyFrequency(), t.graceDays());
-        var schedule = LoanMath.schedule(principal, nt, r.firstDueDate(), calendar, posting.decimals(a.currencyCode()));
+        BigDecimal rate = plan.rate();
+        var schedule = plan.schedule();
         int first = jdbc.sql("select coalesce(max(instalment_no), 0) + 1 from loan_schedule where application_id = ?").param(id).query(Integer.class).single();
         for (int i = 0; i < schedule.size(); i++) {
             var row = schedule.get(i);
