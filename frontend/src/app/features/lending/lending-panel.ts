@@ -22,6 +22,7 @@ interface Dash {
   imports: [DecimalPipe, RouterLink],
   template: `
     @if (d(); as d) {
+     @if (active(d)) {
       <div class="mb-2 flex items-center gap-3">
         <h2 class="mr-auto text-lg font-bold">Lending</h2>
         <span class="text-xs text-slate-500">Position on {{ d.asOf }}</span>
@@ -76,6 +77,7 @@ interface Dash {
           }
         </div>
       </div>
+     }
     }
   `,
 })
@@ -90,6 +92,11 @@ export class LendingPanel implements OnInit {
     } catch (e) {
       this.toast.error(message(e));
     }
+  }
+
+  /** A company that has never lent anything sees nothing here, so a producer or a shop is not shown a row of zeros. */
+  active(d: Dash): boolean {
+    return d.total.loans > 0 || d.waitingForApproval > 0 || d.newClientsMonth > 0 || d.trend.some(m => m.collected > 0 || m.disbursed > 0);
   }
 
   height(v: number): number {

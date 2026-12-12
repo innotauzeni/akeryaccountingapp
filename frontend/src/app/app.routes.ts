@@ -144,6 +144,9 @@ export const routes: Routes = [
         loadComponent: () => import('./features/email/email-credits').then(m => m.EmailCredits),
       },
       { path: 'platform/sms', canActivate: [permitted], data: { permission: 'PLT.SMS.VIEW' }, loadComponent: () => import('./features/sms/sms-providers').then(m => m.SmsProviders) },
+      { path: 'integrations/connectors', canActivate: [permitted], data: { permission: 'SET.CONNECTOR.VIEW' }, loadComponent: () => import('./features/integrations/connectors').then(m => m.Connectors) },
+      { path: 'platform/wallet', canActivate: [permitted], data: { permission: 'PLT.WALLET.VIEW' }, loadComponent: () => import('./features/wallet/platform-wallet').then(m => m.PlatformWallet) },
+      { path: 'wallet', canActivate: [permitted], data: { permission: 'COM.WALLET.VIEW' }, loadComponent: () => import('./features/wallet/wallet').then(m => m.Wallet) },
       { path: 'platform/sms-credits', canActivate: [permitted], data: { permission: 'PLT.SMSRESELL.VIEW' }, loadComponent: () => import('./features/sms/sms-credits').then(m => m.SmsCredits) },
       { path: 'sms', canActivate: [permitted], data: { permission: 'COM.SMS.VIEW' }, loadComponent: () => import('./features/sms/sms').then(m => m.Sms) },
       {

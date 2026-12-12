@@ -7,7 +7,7 @@ import { FormHead } from '../../shared/form-page';
 import { Icon } from '../../shared/icon';
 import { Toast } from '../../shared/toast';
 
-interface Hook { id: number; name: string; url: string; events: string; active: boolean }
+interface Hook { id: number; name: string; url: string; events: string; active: boolean; fetchPath: string | null; hasFetchKey: boolean; template: string | null }
 interface Delivery { id: number; webhook: string; event: string; status: string; attempts: number; responseCode: number | null; error: string | null; createdAt: string }
 interface Data { events: Record<string, string>; webhooks: Hook[]; deliveries: Delivery[] }
 
@@ -49,6 +49,22 @@ interface Data { events: Record<string, string>; webhooks: Hook[]; deliveries: D
               }
             </div>
           }
+          <details class="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700" [open]="!!form.fetchPath || !!form.template">
+            <summary class="cursor-pointer font-medium">Send the data itself, in the other system's shape (optional)</summary>
+            <p class="hint">By default the message holds only the event and the record's number. Fill these in to have the record fetched and reshaped, so the other system needs no code to read it.</p>
+            <div class="mt-2 grid gap-3 md:grid-cols-2">
+              <label><span class="label">Fetch the record from</span><input class="input" name="fetchPath" [(ngModel)]="form.fetchPath" [placeholder]="pathExample" /></label>
+              <label><span class="label">System key to fetch it with @if (editingHasKey) { <span class="text-slate-400">(leave empty to keep the saved key)</span> }</span><input class="input" type="password" autocomplete="off" name="fetchKey" [(ngModel)]="form.fetchKey" placeholder="ak_… (a read-only key is enough)" /></label>
+            </div>
+            <label class="mt-3 block"><span class="label">Template: the JSON to send</span>
+              <textarea class="input font-mono text-xs" rows="8" name="template" [(ngModel)]="form.template" [placeholder]="templateExample"></textarea></label>
+            <p class="hint">The record is available as data, the event as event, and the record's number as recordId. Filters after a bar: upper, lower, trim, number, int, round:2, date, default:x, map:a=b;c=d, replace:x:y.</p>
+            <div class="mt-2 flex flex-wrap items-end gap-2">
+              <label class="grow"><span class="label">A sample record to try it on (JSON)</span><textarea class="input font-mono text-xs" rows="3" name="sample" [(ngModel)]="sample" [placeholder]="sampleExample"></textarea></label>
+              <button type="button" class="btn-light" (click)="preview()">Try it</button>
+            </div>
+            @if (previewText()) { <pre class="mt-2 max-h-60 overflow-auto rounded-lg bg-slate-100 p-3 text-xs dark:bg-slate-800">{{ previewText() }}</pre> }
+          </details>
           <label class="mt-3 flex items-center gap-2"><input type="checkbox" name="active" [(ngModel)]="form.active" /> Active</label>
           <div class="mt-3 flex gap-2"><button class="btn">Save webhook</button>@if (form.id) { <button type="button" class="btn-light" (click)="reset()">Cancel</button> }</div>
         </form>
@@ -65,7 +81,7 @@ interface Data { events: Record<string, string>; webhooks: Hook[]; deliveries: D
             } @empty { <tr><td colspan="6" class="p-3 text-slate-500">Nothing sent yet.</td></tr> }
           </tbody>
         </table>
-        <p class="hint">A failed message is retried after 1, 5, 30 and 120 minutes. The body holds the event and the record's id; your system reads details through the API with a system key.</p>
+        <p class="hint">A failed message is retried after 1, 5, 30 and 120 minutes. Unless you set a template, the body holds the event and the record's id, and your system reads the details through the API with a system key.</p>
       </section>
     </div>
   `,
@@ -80,6 +96,12 @@ export class Webhooks implements OnInit {
   form = this.blank();
   all = true;
   chosen = new Set<string>();
+  editingHasKey = false;
+  readonly pathExample = '/api/trade/invoices/{recordId}';
+  readonly templateExample = '{"event": "{{event}}", "invoice": "{{data.document.number}}", "total": "{{data.document.total|number}}"}';
+  readonly sampleExample = '{"event": "sales_invoice.post", "recordId": "5", "data": {"document": {"number": "INV/1", "total": 115}}}';
+  sample = '';
+  readonly previewText = signal('');
 
   ngOnInit(): void {
     this.load();
@@ -98,26 +120,39 @@ export class Webhooks implements OnInit {
   }
 
   edit(h: Hook): void {
-    this.form = { id: h.id, name: h.name, url: h.url, active: h.active };
+    this.form = { id: h.id, name: h.name, url: h.url, active: h.active, fetchPath: h.fetchPath ?? '', fetchKey: '', template: h.template ?? '' };
+    this.editingHasKey = h.hasFetchKey;
     this.all = h.events === '*';
     this.chosen = new Set(this.all ? [] : h.events.split(','));
   }
 
   reset(): void {
     this.form = this.blank();
+    this.editingHasKey = false;
+    this.previewText.set('');
     this.all = true;
     this.chosen = new Set();
   }
 
   save(): Promise<void> {
     const { id, ...rest } = this.form;
-    const body = { ...rest, events: this.all ? ['*'] : [...this.chosen] };
+    const body = { ...rest, events: this.all ? ['*'] : [...this.chosen], fetchPath: rest.fetchPath.trim() || null, fetchKey: rest.fetchKey.trim() || null, template: rest.template.trim() || null };
     return this.run(async () => {
       if (id) await firstValueFrom(this.http.put(`/api/webhooks/${id}`, body));
       else this.secret.set((await firstValueFrom(this.http.post<{ secret: string }>('/api/webhooks', body))).secret);
       this.reset();
       this.toast.success('Saved');
     });
+  }
+
+  async preview(): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<unknown>('/api/webhooks/try', { template: this.form.template, sample: this.sample }));
+      this.previewText.set(JSON.stringify(r, null, 2));
+    } catch (e) {
+      this.previewText.set('');
+      this.toast.error(message(e));
+    }
   }
 
   test(h: Hook): Promise<void> {
@@ -140,7 +175,7 @@ export class Webhooks implements OnInit {
   }
 
   private blank() {
-    return { id: 0, name: '', url: '', active: true };
+    return { id: 0, name: '', url: '', active: true, fetchPath: '', fetchKey: '', template: '' };
   }
 
   private async run(work: () => Promise<unknown>): Promise<void> {

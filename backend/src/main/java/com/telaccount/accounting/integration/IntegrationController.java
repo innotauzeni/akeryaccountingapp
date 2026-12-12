@@ -23,7 +23,8 @@ import java.util.*;
 @Transactional
 class IntegrationController {
     record WebhookRequest(@NotBlank @Size(max = 80) String name, @NotBlank @Size(max = 500) String url,
-                          @NotEmpty @Size(max = 50) List<String> events, boolean active) {
+                          @NotEmpty @Size(max = 50) List<String> events, boolean active,
+                          @Size(max = 300) String fetchPath, @Size(max = 200) String fetchKey, @Size(max = 20000) String template) {
     }
 
     record KeyRequest(@NotBlank @Size(max = 80) String name, boolean readOnly, @Min(1) @Max(3650) Integer days) {
@@ -38,9 +39,13 @@ class IntegrationController {
     private final JdbcClient jdbc;
     private final WebhookService webhooks;
     private final LogService logs;
+    private final PayloadMapper mapper;
+    private final tools.jackson.databind.ObjectMapper json;
     private final SecureRandom random = new SecureRandom();
 
-    IntegrationController(JdbcClient jdbc, WebhookService webhooks, LogService logs) {
+    IntegrationController(JdbcClient jdbc, WebhookService webhooks, LogService logs, PayloadMapper mapper, tools.jackson.databind.ObjectMapper json) {
+        this.mapper = mapper;
+        this.json = json;
         this.jdbc = jdbc;
         this.webhooks = webhooks;
         this.logs = logs;
@@ -53,7 +58,7 @@ class IntegrationController {
     public Map<String, Object> list() {
         RequestContext c = RequestContext.get();
         return Map.of("events", WebhookService.EVENTS,
-                "webhooks", jdbc.sql("select id, name, url, events, active from webhook where company_id = ? and tenant_id = ? order by name")
+                "webhooks", jdbc.sql("select id, name, url, events, active, fetch_path fetchPath, fetch_key_cipher is not null hasFetchKey, template from webhook where company_id = ? and tenant_id = ? order by name")
                         .params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "deliveries", jdbc.sql("""
                                 select d.id, w.name webhook, d.event, d.status, d.attempts, d.response_code responseCode, d.error,
@@ -70,10 +75,15 @@ class IntegrationController {
         RequestContext c = RequestContext.get();
         String events = check(r);
         String secret = "whsec_" + token(24);
+        String fetch = fetchPath(r);
+        if (fetch != null && (r.fetchKey() == null || r.fetchKey().isBlank())) {
+            throw ApiException.bad("To fetch the record, give a system key (read-only is enough). Make one under System Keys");
+        }
         jdbc.sql("""
-                        insert into webhook (tenant_id, company_id, name, url, secret_cipher, events, active, created_by, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
-                .params(c.tenantId(), c.companyId(), r.name(), r.url(), webhooks.encrypt(secret), events, r.active(), c.actor()).update();
+                        insert into webhook (tenant_id, company_id, name, url, secret_cipher, events, active, fetch_path, fetch_key_cipher, template, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), r.name(), r.url(), webhooks.encrypt(secret), events, r.active(), fetch,
+                        fetch == null ? null : webhooks.encrypt(r.fetchKey().trim()), template(r), c.actor())).update();
         logs.audit("CREATE", "Webhook", r.name(), null, Map.of("url", r.url(), "events", events));
         return Map.of("secret", secret);
     }
@@ -83,8 +93,14 @@ class IntegrationController {
     public void update(@PathVariable long id, @Valid @RequestBody WebhookRequest r) {
         RequestContext c = RequestContext.get();
         String events = check(r);
-        if (jdbc.sql("update webhook set name = ?, url = ?, events = ?, active = ? where id = ? and company_id = ? and tenant_id = ?")
-                .params(r.name(), r.url(), events, r.active(), id, c.companyId(), c.tenantId()).update() == 0) {
+        String fetch = fetchPath(r);
+        boolean newKey = r.fetchKey() != null && !r.fetchKey().isBlank();
+        if (fetch != null && !newKey && jdbc.sql("select count(*) from webhook where id = ? and fetch_key_cipher is not null").param(id).query(Long.class).single() == 0) {
+            throw ApiException.bad("To fetch the record, give a system key (read-only is enough). Make one under System Keys");
+        }
+        // an empty key keeps the one already stored; taking the fetch address away drops the key too
+        if (jdbc.sql("update webhook set name = ?, url = ?, events = ?, active = ?, fetch_path = ?, fetch_key_cipher = case when ? is null then null when ? then ? else fetch_key_cipher end, template = ? where id = ? and company_id = ? and tenant_id = ?")
+                .params(Arrays.asList(r.name(), r.url(), events, r.active(), fetch, fetch, newKey, newKey ? webhooks.encrypt(r.fetchKey().trim()) : null, template(r), id, c.companyId(), c.tenantId())).update() == 0) {
             throw ApiException.notFound();
         }
         logs.audit("UPDATE", "Webhook", id, null, Map.of("url", r.url(), "events", events, "active", r.active()));
@@ -107,6 +123,44 @@ class IntegrationController {
             throw ApiException.bad("Save it as active first");
         }
         webhooks.enqueue(id, "test.ping", c.companyId(), c.branchId(), "0");
+    }
+
+    private String fetchPath(WebhookRequest r) {
+        if (r.fetchPath() == null || r.fetchPath().isBlank()) {
+            return null;
+        }
+        String p = r.fetchPath().trim();
+        Loopback.requireOwnApi(p.replace("{recordId}", "x"));
+        return p;
+    }
+
+    private String template(WebhookRequest r) {
+        if (r.template() == null || r.template().isBlank()) {
+            return null;
+        }
+        try {
+            json.readTree(r.template());
+        } catch (RuntimeException e) {
+            throw ApiException.bad("The template is not valid JSON");
+        }
+        return r.template();
+    }
+
+    record Preview(@NotBlank @Size(max = 20000) String template, @NotBlank @Size(max = 100000) String sample) {
+    }
+
+    /** Shows what the other system would receive for a sample record, without sending anything. */
+    @PostMapping("/webhooks/try")
+    @PreAuthorize("hasAuthority('SET.WEBHOOK.VIEW')")
+    public tools.jackson.databind.JsonNode tryOut(@Valid @RequestBody Preview p) {
+        tools.jackson.databind.JsonNode template, sample;
+        try {
+            template = json.readTree(p.template());
+            sample = json.readTree(p.sample());
+        } catch (RuntimeException e) {
+            throw ApiException.bad("The template or the sample is not valid JSON");
+        }
+        return mapper.map(template, new PayloadMapper.Scope(sample, sample, json.createArrayNode()));
     }
 
     private String check(WebhookRequest r) {

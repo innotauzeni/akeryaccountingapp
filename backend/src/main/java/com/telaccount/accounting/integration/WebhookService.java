@@ -59,18 +59,25 @@ class WebhookService {
 
     private static final int[] RETRY_MINUTES = {1, 5, 30, 120};
 
+    record Due(long id, String event, String payload, int attempts, String url, String secretCipher, String fetchPath, String fetchKeyCipher, String template) {
+    }
+
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final String secretKey;
     private final boolean allowPrivate;
     private final com.telaccount.accounting.platform.cluster.JobLock jobs;
+    private final PayloadMapper mapper;
+    private final Loopback loopback;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
     WebhookService(JdbcClient jdbc, ObjectMapper json, @Value("${app.secret-key}") String secretKey,
                    @Value("${app.webhooks.allow-private-hosts:false}") boolean allowPrivate,
-                   com.telaccount.accounting.platform.cluster.JobLock jobs) {
+                   com.telaccount.accounting.platform.cluster.JobLock jobs, PayloadMapper mapper, Loopback loopback) {
         this.jobs = jobs;
+        this.mapper = mapper;
+        this.loopback = loopback;
         this.jdbc = jdbc;
         this.json = json;
         this.secretKey = secretKey;
@@ -116,10 +123,8 @@ class WebhookService {
     }
 
     private void sendDue() {
-        record Due(long id, String event, String payload, int attempts, String url, String secretCipher) {
-        }
         List<Due> due = jdbc.sql("""
-                        select d.id, d.event, d.payload, d.attempts, w.url, w.secret_cipher from webhook_delivery d
+                        select d.id, d.event, d.payload, d.attempts, w.url, w.secret_cipher, w.fetch_path, w.fetch_key_cipher, w.template from webhook_delivery d
                         join webhook w on w.id = d.webhook_id
                         where d.status = 'PENDING' and d.next_attempt_at <= utc_timestamp(6) and w.active order by d.id limit 20""")
                 .query(Due.class).list();
@@ -128,13 +133,14 @@ class WebhookService {
             String error = null;
             try {
                 requireAllowed(d.url());
+                String payload = shape(d);
                 HttpResponse<Void> response = http.send(HttpRequest.newBuilder(URI.create(d.url())).timeout(Duration.ofSeconds(10))
                         .header("Content-Type", "application/json")
                         .header("User-Agent", "Akery-Webhooks")
                         .header("X-Akery-Event", d.event())
                         .header("X-Akery-Delivery", String.valueOf(d.id()))
-                        .header("X-Akery-Signature", "sha256=" + sign(decrypt(d.secretCipher()), d.payload()))
-                        .POST(HttpRequest.BodyPublishers.ofString(d.payload())).build(), HttpResponse.BodyHandlers.discarding());
+                        .header("X-Akery-Signature", "sha256=" + sign(decrypt(d.secretCipher()), payload))
+                        .POST(HttpRequest.BodyPublishers.ofString(payload)).build(), HttpResponse.BodyHandlers.discarding());
                 code = response.statusCode();
                 if (code >= 300) {
                     error = "Answered " + code;
@@ -157,6 +163,31 @@ class WebhookService {
                             wait, d.id()))
                     .update();
         }
+    }
+
+    /**
+     * What is actually sent. A webhook can fetch the record that changed (through this system's own API, with a key of its own) and reshape it with a template,
+     * so the other system receives the JSON it expects, with the data in it, and does not have to call back.
+     */
+    private String shape(Due d) {
+        if (d.fetchPath() == null && d.template() == null) {
+            return d.payload();
+        }
+        tools.jackson.databind.node.ObjectNode source = (tools.jackson.databind.node.ObjectNode) json.readTree(d.payload());
+        if (d.fetchPath() != null && d.fetchKeyCipher() != null && !d.event().equals("test.ping")) {
+            String id = source.path("recordId").asText("");
+            String path = d.fetchPath().replace("{recordId}", java.net.URLEncoder.encode(id, StandardCharsets.UTF_8));
+            Long branch = source.hasNonNull("branchId") ? source.get("branchId").asLong() : null;
+            Loopback.Answer a = loopback.call("GET", path, null, "Bearer " + decrypt(d.fetchKeyCipher()), branch);
+            if (!a.ok()) {
+                throw ApiException.bad("The record could not be fetched. " + Loopback.reason(a));
+            }
+            source.set("data", a.body());
+        }
+        if (d.template() == null) {
+            return json.writeValueAsString(source);
+        }
+        return json.writeValueAsString(mapper.map(json.readTree(d.template()), new PayloadMapper.Scope(source, source, json.createArrayNode())));
     }
 
     /** Only public https addresses, so a webhook cannot be used to reach machines inside this server's network. */

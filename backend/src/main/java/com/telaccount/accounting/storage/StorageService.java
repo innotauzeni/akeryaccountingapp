@@ -111,6 +111,21 @@ public class StorageService {
         }
     }
 
+    /** A file of any organisation, for the system owner checking a proof of payment. The caller must have checked that it is the owner. */
+    public Download openAny(long id) {
+        List<Map<String, Object>> rows = jdbc.sql("select provider, object_key, file_name, content_type, size_bytes from stored_file where id = ? and deleted_at is null").param(id).query().listOfRows();
+        if (rows.isEmpty()) {
+            throw ApiException.notFound();
+        }
+        Map<String, Object> f = rows.getFirst();
+        try {
+            InputStream in = storeFor((String) f.get("provider"), config()).get((String) f.get("object_key"));
+            return new Download((String) f.get("file_name"), (String) f.get("content_type"), ((Number) f.get("size_bytes")).longValue(), in);
+        } catch (IOException e) {
+            throw ApiException.bad("The file could not be read from storage: " + shortMessage(e));
+        }
+    }
+
     /** Removes the file from storage and from the company's list, freeing the space it used. */
     public void remove(long id) {
         Map<String, Object> f = find(id);

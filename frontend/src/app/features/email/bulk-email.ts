@@ -8,7 +8,7 @@ import { FormHead } from '../../shared/form-page';
 import { Toast } from '../../shared/toast';
 
 interface Campaign { id: number; subject: string; audience: string; total: number; sent: number; failed: number; status: string; lastError: string | null; createdAt: string }
-interface Overview { enabled: boolean; balance: number; customers: number; suppliers: number; campaigns: Campaign[] }
+interface Overview { enabled: boolean; balance: number; customers: number; suppliers: number; loanClients: number; campaigns: Campaign[] }
 
 @Component({
   imports: [FormsModule, FormHead, DatePipe, DecimalPipe],
@@ -30,7 +30,7 @@ interface Overview { enabled: boolean; balance: number; customers: number; suppl
               <div class="grid gap-4 md:grid-cols-2">
                 <label><span class="label">Send to</span>
                   <select class="input" name="audience" [(ngModel)]="form.audience">
-                    <option value="CUSTOMERS">All customers</option><option value="SUPPLIERS">All suppliers</option><option value="LIST">Addresses I type</option>
+                    <option value="CUSTOMERS">All customers</option><option value="SUPPLIERS">All suppliers</option><option value="LOAN_CLIENTS">All loan clients</option><option value="LIST">Addresses I type</option>
                   </select></label>
                 <label><span class="label">Replies go to</span><input type="email" class="input" name="replyTo" [(ngModel)]="form.replyTo" /></label>
               </div>
@@ -97,6 +97,7 @@ export class BulkEmail implements OnInit, OnDestroy {
     const v = this.view();
     if (this.form.audience === 'CUSTOMERS') return v?.customers ?? 0;
     if (this.form.audience === 'SUPPLIERS') return v?.suppliers ?? 0;
+    if (this.form.audience === 'LOAN_CLIENTS') return v?.loanClients ?? 0;
     return new Set(this.form.addresses.split(/[\s,;]+/).filter(a => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a))).size;
   }
 

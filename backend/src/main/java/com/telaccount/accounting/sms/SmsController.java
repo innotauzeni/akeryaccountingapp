@@ -20,7 +20,7 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/sms")
 class SmsController {
-    record Send(@NotBlank @Pattern(regexp = "LIST|ARREARS|RUNNING") String audience, @Size(max = 60000) String numbers, @NotBlank @Size(max = 1600) String text,
+    record Send(@NotBlank @Pattern(regexp = "LIST|ARREARS|RUNNING|CUSTOMERS|SUPPLIERS|LOAN_CLIENTS") String audience, @Size(max = 60000) String numbers, @NotBlank @Size(max = 1600) String text,
                 @PositiveOrZero @Max(3650) Integer minDaysLate) {
     }
 
@@ -174,6 +174,28 @@ class SmsController {
                 List<String> found = n != null ? List.of(n) : Arrays.stream(token.trim().split("\\s+")).map(x -> SmsService.normalise(x, country)).filter(Objects::nonNull).toList();
                 for (String each : found) {
                     byNumber.putIfAbsent(each, new Recipient(each, Map.of("company", company)));
+                }
+            }
+            return new ArrayList<>(byNumber.values());
+        }
+        if (r.audience().equals("CUSTOMERS") || r.audience().equals("SUPPLIERS")) {
+            var parties = jdbc.sql("select name, phone from party where tenant_id = ? and company_id = ? and kind = ? and active and not is_deleted and phone is not null and phone <> '' order by name")
+                    .params(c.tenantId(), c.companyId(), r.audience().equals("CUSTOMERS") ? "CUSTOMER" : "SUPPLIER").query().listOfRows();
+            for (var row : parties) {
+                String n = SmsService.normalise((String) row.get("phone"), country);
+                if (n != null) {
+                    byNumber.putIfAbsent(n, new Recipient(n, Map.of("name", ((String) row.get("name")).trim().split("\\s+")[0], "company", company)));
+                }
+            }
+            return new ArrayList<>(byNumber.values());
+        }
+        if (r.audience().equals("LOAN_CLIENTS")) {
+            var clients = jdbc.sql("select full_name, phone from loan_client where tenant_id = ? and company_id = ? and (? or branch_id = ?) and status <> 'REJECTED' and phone is not null and phone <> '' order by full_name")
+                    .params(c.tenantId(), c.companyId(), c.companyWide(), c.branchId()).query().listOfRows();
+            for (var row : clients) {
+                String n = SmsService.normalise((String) row.get("phone"), country);
+                if (n != null) {
+                    byNumber.putIfAbsent(n, new Recipient(n, Map.of("name", ((String) row.get("full_name")).trim().split("\\s+")[0], "company", company)));
                 }
             }
             return new ArrayList<>(byNumber.values());

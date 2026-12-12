@@ -36,12 +36,12 @@ const BADGE: Record<string, string> = { QUEUED: 'badge', SENT: 'badge-amber', DE
           <h2>Send a message</h2>
           <div class="grid gap-3 sm:grid-cols-3">
             <label><span class="label">To</span>
-              <select class="input" name="audience" [(ngModel)]="audience" (ngModelChange)="quote.set(null)"><option value="LIST">Numbers I type</option><option value="ARREARS">Clients behind on payments</option><option value="RUNNING">Clients with a running loan</option></select></label>
+              <select class="input" name="audience" [(ngModel)]="audience" (ngModelChange)="quote.set(null)"><option value="LIST">Numbers I type</option><option value="CUSTOMERS">All customers with a phone number</option><option value="SUPPLIERS">All suppliers with a phone number</option><option value="LOAN_CLIENTS">All loan clients</option><option value="ARREARS">Clients behind on payments</option><option value="RUNNING">Clients with a running loan</option></select></label>
             @if (audience === 'ARREARS') { <label><span class="label">At least this many days late</span><input type="number" min="1" class="input" name="days" [(ngModel)]="days" (ngModelChange)="quote.set(null)" /></label> }
           </div>
           @if (audience === 'LIST') { <label class="mt-3 block"><span class="label">Numbers, separated by commas or new lines</span><textarea class="input" rows="3" name="numbers" [(ngModel)]="numbers" (ngModelChange)="quote.set(null)" placeholder="0771234567, 0712345678"></textarea></label> }
           <label class="mt-3 block"><span class="label">Message</span><textarea class="input" rows="3" name="text" maxlength="1600" [(ngModel)]="text" (ngModelChange)="quote.set(null)"></textarea>
-            <span class="hint">{{ text.length }} characters. @if (audience !== 'LIST') { Words in braces are filled in for each client: {{ '{name} {loan} {arrears} {days} {balance} {company}' }}. } @else { {{ '{company}' }} is filled in with your company name. }</span></label>
+            <span class="hint">{{ text.length }} characters. @if (audience === 'ARREARS' || audience === 'RUNNING') { Words in braces are filled in for each client: {{ '{name} {loan} {arrears} {days} {balance} {company}' }}. } @else if (audience !== 'LIST') { Words in braces are filled in for each person: {{ '{name} {company}' }}. } @else { {{ '{company}' }} is filled in with your company name. }</span></label>
           <div class="mt-3 flex flex-wrap items-center gap-2">
             <button class="btn-light" [disabled]="busy() || !text" (click)="check()">Check cost</button>
             <button class="btn" [disabled]="busy() || !text" (click)="send()">Send</button>
@@ -87,7 +87,7 @@ export class Sms implements OnInit {
   readonly total = signal(0);
   readonly page = signal(0);
   readonly busy = signal(false);
-  audience: 'LIST' | 'ARREARS' | 'RUNNING' = 'LIST';
+  audience: 'LIST' | 'ARREARS' | 'RUNNING' | 'CUSTOMERS' | 'SUPPLIERS' | 'LOAN_CLIENTS' = 'LIST';
   numbers = '';
   text = '';
   days = 1;

@@ -1081,6 +1081,88 @@ Not covered: WhatsApp, two-way replies, scheduled campaigns for later, and deliv
 - What falls due in the next 7 days, what was paid out this month, loans waiting for a decision, and new clients this month.
 - A six-month chart of money paid out against money collected, the principal by days late, and the five branches with the most loans more than 30 days late.
 
-The position comes from the nightly loan snapshot, so it opens quickly however many loans there are. Collections are counted in the company currency.
+The panel appears only for a company that has made or applied for loans; a producer or a shop does not see a row of zeros. The position comes from the nightly loan snapshot, so it opens quickly however many loans there are. Collections are counted in the company currency.
 
 **Handing over an officer's loans.** On Portfolio Risk, the section **Hand over an officer's loans** moves every running and waiting loan from one officer to another in one step, for when someone leaves or a branch is reorganised. Inside a branch it moves only that branch's loans. Written-off and closed loans stay with the officer who had them. Each move is written to the audit log. You need permission to edit loan applications.
+
+## 102. The wallet: paying your provider and buying SMS and email credits
+
+**For an organisation** (menu **Wallet**). The wallet holds US dollars you have paid to your provider. It buys SMS and email credits.
+
+1. **Pay your provider.** Choose how you paid and which of your provider's accounts you paid into. The screen then shows that account's number and any instructions. Methods: bank transfer (RTGS, ZIPIT or a USD transfer), EcoCash, OneMoney, InnBucks, Telecash, O'mari or another mobile wallet.
+2. **Send the proof.** Enter the amount, the date, the **reference** from your bank or from the phone message, and attach a **picture of the slip or a screenshot** (PNG, JPG or PDF). For a bank transfer you may also enter the **statement reference**.
+3. **Wait for it to be checked.** Your provider compares the proof with their bank or mobile money statement and loads the amount, or refuses it with a reason you can read on the same screen. Until then nothing is in your wallet.
+4. **Buy credits.** Choose SMS or email, enter how many, and the screen shows the cost. The credits are added to your organisation at once.
+
+**Cash** is handed to your provider, who records it and loads it straight away. There is nothing to send from the screen.
+
+Rules that protect you and your provider:
+
+- **Each reference can be used once.** A reference typed twice, even with different capitals, spaces or dashes, is refused. A statement reference can be used once for each account.
+- **A payment you got wrong can be withdrawn** while it is waiting, and a refused one frees its reference, so you can send it again correctly.
+- **You can have up to 5 payments waiting** at once.
+- The date you paid must be in the last 90 days.
+- A payment in ZWG is accepted into a ZWG account. Your provider works out the US dollars to load.
+
+**For the system owner** (Platform Control → **Wallet Top-ups**):
+
+- **Where they pay** lists your bank accounts and mobile money numbers, with the currency and instructions. Organisations see only the accounts in use, and can pay a method only into an account of the matching kind.
+- **Waiting to be checked** lists each payment with the organisation, the account, the reference and a **Proof** button that opens the picture. **Load** puts the amount in the wallet (for a ZWG payment you enter the US dollars). **Refuse** needs a reason. Loading the same payment twice does nothing more.
+- **Cash received**: choose the organisation and the amount, with a receipt number if you give one. It is loaded at once. A receipt number can be used once; without one the system makes one.
+- **Organisations** shows each wallet's balance, what was loaded, what was spent and what is waiting. **History** lists every movement, and **Correct** adds or takes away an amount with a reason.
+- **Prices** sets what one SMS credit and one email credit cost. An organisation with its own SMS price (on the SMS reselling screen) pays that for SMS.
+
+Every wallet movement is written to a list that adds up to the balance, and the owner screens are closed to everyone else.
+
+## 103. Connectors: joining another system without writing code
+
+**Settings → Connectors.** A connector receives JSON from another system and turns it into calls to this system's own API, one item at a time. Anything a screen can do can be done by a step, because a step calls the same API, so it passes the same checks, permissions, numbering and audit trail.
+
+**How another system uses it**
+
+1. Make a **system key** (Settings → System Keys). It acts as the person who made it, so it can do only what that person may. A read-only key cannot send data in.
+2. Make a connector and describe the mapping (below).
+3. The other system sends its JSON: `POST /api/inbound/<connector number>` with the header `Authorization: Bearer <key>`, and `X-Branch-Id: <branch>` unless the connector names a branch.
+4. The answer lists every item: done, skipped (already seen) or failed with the reason.
+
+**The definition** is JSON:
+
+```
+{
+  "itemsPath": "orders",          where the list is (leave out if the other system sends a list, or one item)
+  "key": "{{number}}",            what makes an item unique: it is never done twice
+  "steps": [                      the calls to make for each item, in order
+    { "method": "GET",  "path": "/api/customers?q={{customer.name|urlencode}}" },
+    { "method": "POST", "path": "/api/trade/invoices",
+      "body": { "partyId": "{{steps[0].items[0].id}}", "documentDate": "{{date|date}}", "lines": { "$each": "items", "as": { "description": "{{description}}", "quantity": "{{qty|number}}", "unitPrice": "{{price|number}}" } } } },
+    { "method": "POST", "path": "/api/trade/invoices/{{steps[1].id}}/post" }
+  ]
+}
+```
+
+- `{{name}}` is the item's field; `{{customer.address.city}}` goes deeper; `{{items[0].sku}}` picks from a list; `{{^.batchId}}` reads from the whole document; `{{steps[0].id}}` reads the answer of an earlier step.
+- A value that stands alone keeps its type, so `"{{qty|number}}"` sends the number 4. Inside a sentence the value becomes text.
+- Filters after a bar: `upper lower trim number int round:2 abs neg date bool default:x map:PAID=POSTED;OPEN=DRAFT replace:x:y urlencode`. `date` reads 2026-12-31, 31/12/2026, 31-12-2026, 2026/12/31, ISO date and time, and epoch seconds or milliseconds; a pattern can be given, for example `date:dd MMM yyyy`.
+- `{"$each": "items", "as": {...}}` makes one object for each element of a list, for the lines of an invoice.
+- A property whose value comes out empty is left out, so an optional field is simply not sent.
+- A step can have `"when": "customer.id"` to run only if that field is present.
+
+**Why it is safe to send twice.** An item that has a key is claimed before it is processed, so the same item sent twice, even in one message or by two servers at once, is done once. A failed item gives its key back, so it can be sent again when the cause is fixed.
+
+**Trying it first.** The screen has starter definitions (customers, suppliers, products, a posted sales invoice with lines). **Try it on the sample** shows the calls that would be made for each item, without sending anything. A step that uses the answer of an earlier step (`steps[0].id`) shows empty in the trial, because no step is run.
+
+**Limits.** A step can call only this system's own API under `/api/`, never a connector, a sign-in page or another host. Up to 500 items and 10 steps for each message. A key cannot reach settings, users and roles, logs or platform screens.
+
+**Webhooks that send the data.** A webhook can now fetch the record that changed and reshape it, so the other system receives the JSON it expects and need not call back. In **Settings → Webhooks**, open *Send the data itself*:
+
+- **Fetch the record from**: for example `/api/trade/invoices/{recordId}`, with a system key (read-only is enough; it is stored encrypted and never shown again).
+- **Template**: the JSON to send, using the same language. The record is `data`, the event is `event`, and its number is `recordId`, for example `{"order": "{{data.reference}}", "total": "{{data.document.total|round:2}}"}`.
+- **Try it** shows the result for a sample record. The message is signed as before.
+
+If the record cannot be fetched, the message is retried after 1, 5, 30 and 120 minutes like any other.
+
+## 104. Bulk messages to every kind of client
+
+Bulk **SMS** can now go to **all customers** with a phone number, **all suppliers** with a phone number and **all loan clients**, as well as numbers typed in, clients behind on payments and clients with a running loan. Bulk **email** can go to all customers, all suppliers, **all loan clients** with an email address, or addresses typed in. `{name}` and `{company}` are filled in for each person.
+
+An organisation can send only when SMS or bulk email has been switched on for it by its provider and it has credits. It buys credits with its wallet (section 102), or its provider adds them.

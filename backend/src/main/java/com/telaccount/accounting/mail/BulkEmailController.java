@@ -24,7 +24,7 @@ import java.util.*;
 @RestController
 class BulkEmailController {
     record Send(@NotBlank @Size(max = 200) String subject, @NotBlank @Size(max = 10000) String body,
-                @NotBlank @Pattern(regexp = "CUSTOMERS|SUPPLIERS|LIST") String audience, @Size(max = 60000) String addresses,
+                @NotBlank @Pattern(regexp = "CUSTOMERS|SUPPLIERS|LOAN_CLIENTS|LIST") String audience, @Size(max = 60000) String addresses,
                 @Email String replyTo) {
     }
 
@@ -74,7 +74,7 @@ class BulkEmailController {
         RequestContext c = RequestContext.get();
         Account account = account(c.tenantId());
         return Map.of("enabled", account.enabled(), "balance", account.balance(),
-                "customers", recipients("CUSTOMER").size(), "suppliers", recipients("SUPPLIER").size(),
+                "customers", recipients("CUSTOMER").size(), "suppliers", recipients("SUPPLIER").size(), "loanClients", loanClients().size(),
                 "campaigns", campaigns.findTop100ByCompanyIdOrderByIdDesc(c.companyId()));
     }
 
@@ -89,6 +89,7 @@ class BulkEmailController {
             throw ApiException.forbidden("Bulk email is not switched on for your organisation. Contact your provider");
         }
         List<Recipient> recipients = r.audience().equals("LIST") ? typed(r.addresses())
+                : r.audience().equals("LOAN_CLIENTS") ? loanClients()
                 : recipients(r.audience().equals("CUSTOMERS") ? "CUSTOMER" : "SUPPLIER");
         if (recipients.isEmpty() || recipients.size() > 5000) {
             throw ApiException.bad("Choose between 1 and 5000 recipients with an email address");
@@ -202,6 +203,14 @@ class BulkEmailController {
         return jdbc.sql("select id party_id, name, email from party where tenant_id = ? and company_id = ? and kind = ? "
                         + "and active and not is_deleted and not email_opt_out and email like '%_@_%' order by name")
                 .params(c.tenantId(), c.companyId(), kind).query(Recipient.class).list();
+    }
+
+    /** Clients of the lending side, who have an email address. They have no unsubscribe link of their own, so the footer says how to stop. */
+    private List<Recipient> loanClients() {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("select cast(null as signed) party_id, full_name name, email from loan_client where tenant_id = ? and company_id = ? and (? or branch_id = ?) "
+                        + "and status <> 'REJECTED' and email like '%_@_%' order by full_name")
+                .params(c.tenantId(), c.companyId(), c.companyWide(), c.branchId()).query(Recipient.class).list();
     }
 
     private static List<Recipient> typed(String addresses) {
