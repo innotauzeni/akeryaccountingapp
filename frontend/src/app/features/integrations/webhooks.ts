@@ -7,9 +7,28 @@ import { FormHead } from '../../shared/form-page';
 import { Icon } from '../../shared/icon';
 import { Toast } from '../../shared/toast';
 
-interface Hook { id: number; name: string; url: string; events: string; active: boolean; fetchPath: string | null; hasFetchKey: boolean; template: string | null }
+interface Hook { id: number; name: string; url: string; events: string; active: boolean; fetchPath: string | null; hasFetchKey: boolean; template: string | null; headerNames: string[] }
 interface Delivery { id: number; webhook: string; event: string; status: string; attempts: number; responseCode: number | null; error: string | null; createdAt: string }
 interface Data { events: Record<string, string>; webhooks: Hook[]; deliveries: Delivery[] }
+
+const PALLADIUM_LINES = { lineNo: '{{$index}}', partNumber: '{{productCode}}', partDesc: '{{description}}', location: 'MAIN', qty: '{{quantity|number}}', type: 'Stock', isPriceTaxInclusive: false, unitPrice: '{{unitPrice|number}}', taxCode: '{{taxCode}}', lineDiscountPerc: '{{discountPercent|number}}', lineTax: '{{tax|number}}', lineTotal: '{{net|number}}' };
+const STARTERS: { name: string; url: string; events: string[]; fetchPath: string; template: object; sample: object }[] = [
+  {
+    name: 'Palladium: send posted sales invoices', url: 'http://PALLADIUM-HOST:PORT/api/sales-invoices/process', events: ['sales_invoice.post'], fetchPath: '/api/trade/invoices/{recordId}',
+    template: { UniquedocNo: '{{data.document.number}}', UniqueName: 'YOUR-PALLADIUM-DATASOURCE', docDate: '{{data.document.date|date}}', reqDate: '{{data.document.dueDate|date}}', currencyCode: '{{data.document.currencyCode}}',
+      custNumber: '{{data.partyCode}}', reference: '{{data.reference}}', subTotal: '{{data.netTotal|number}}', tax: '{{data.taxTotal|number}}', total: '{{data.document.total|number}}', notes: '{{data.notes}}', exchangeRate: '{{data.exchangeRate|number}}',
+      bypassSalesPersonValidation: true, Lines: { $each: 'data.lines', as: PALLADIUM_LINES } },
+    sample: { event: 'sales_invoice.post', recordId: '5', data: { document: { number: 'INV/HO/2026/00005', date: '2026-12-10', dueDate: '2026-12-24', currencyCode: 'USD', total: 115 }, partyCode: 'CUS00001', exchangeRate: 1, netTotal: 100, taxTotal: 15, lines: [{ productCode: 'FLR', description: 'Flour', quantity: 4, unitPrice: 25, discountPercent: 0, taxCode: 'STD', tax: 15, net: 100 }] } },
+  },
+  {
+    name: 'Palladium: send posted credit notes', url: 'http://PALLADIUM-HOST:PORT/api/ProcessCreditNote', events: ['sales_credit.post'], fetchPath: '/api/trade/credit-notes/{recordId}',
+    template: { UniquedocNo: '{{data.document.number}}', UniqueName: 'YOUR-PALLADIUM-DATASOURCE', DocNo: '{{data.document.number}}', DocDate: '{{data.document.date}}', ReqDate: '{{data.document.date}}', CustNumber: '{{data.partyCode}}',
+      OriginalDocNumber: '{{data.originalNumber}}', Reference: '{{data.reference}}', Notes: '{{data.notes}}', CreditNoteReason: '{{data.notes|default:Credit note}}', CurrencyCode: '{{data.document.currencyCode}}', ExchangeRate: '{{data.exchangeRate|number}}',
+      SubTotal: '{{data.netTotal|number}}', Tax: '{{data.taxTotal|number}}', Total: '{{data.document.total|number}}', Lines: { $each: 'data.lines', as: { LineNo: '{{$index}}', Type: 'Stock', PartNumber: '{{productCode}}', PartDesc: '{{description}}', Location: 'MAIN',
+        Qty: '{{quantity|number}}', UnitPrice: '{{unitPrice|number}}', IsPriceTaxInclusive: false, LineDiscountPerc: '{{discountPercent|number}}', TaxCode: '{{taxCode}}', LineTax: '{{tax|number}}', LineTotal: '{{net|number}}' } } },
+    sample: { event: 'sales_credit.post', recordId: '2', data: { document: { number: 'CRN/HO/2026/00002', date: '2026-12-11', currencyCode: 'USD', total: 23 }, partyCode: 'CUS00001', originalNumber: 'INV/HO/2026/00005', exchangeRate: 1, netTotal: 20, taxTotal: 3, lines: [{ productCode: 'FLR', description: 'Flour returned', quantity: 1, unitPrice: 20, discountPercent: 0, taxCode: 'STD', tax: 3, net: 20 }] } },
+  },
+];
 
 @Component({
   imports: [FormsModule, FormHead, Icon],
@@ -37,6 +56,10 @@ interface Data { events: Record<string, string>; webhooks: Hook[]; deliveries: D
       @if (can('CREATE') || form.id) {
         <form class="section" (ngSubmit)="save()">
           <h2>{{ form.id ? 'Edit webhook' : 'New webhook' }}</h2>
+          @if (!form.id) {
+            <label class="mb-3 block"><span class="label">Start from</span>
+              <select class="input !w-96" name="starter" [ngModel]="''" (ngModelChange)="useStarter($event)"><option value="">An empty webhook</option>@for (st of starters; track st.name; let i = $index) { <option [value]="i">{{ st.name }}</option> }</select></label>
+          }
           <div class="grid gap-3 md:grid-cols-3">
             <label><span class="label">Name</span><input class="input" name="name" [(ngModel)]="form.name" required maxlength="80" /></label>
             <label class="md:col-span-2"><span class="label">Address (https)</span><input class="input" name="url" [(ngModel)]="form.url" required placeholder="https://example.com/hooks/akery" /></label>
@@ -65,6 +88,10 @@ interface Data { events: Record<string, string>; webhooks: Hook[]; deliveries: D
             </div>
             @if (previewText()) { <pre class="mt-2 max-h-60 overflow-auto rounded-lg bg-slate-100 p-3 text-xs dark:bg-slate-800">{{ previewText() }}</pre> }
           </details>
+          <label class="mt-3 block"><span class="label">Extra headers the other system asks for (optional): one per line, Name: value</span>
+            <textarea class="input font-mono text-xs" rows="3" name="headers" [(ngModel)]="form.headers" autocomplete="off" spellcheck="false" placeholder="Authorization: Bearer your-key"></textarea></label>
+          @if (savedHeaders.length) { <p class="hint">Saved headers: {{ savedHeaders.join(', ') }}. Their values are hidden. Leave this empty to keep them, write new ones to replace them, or <label class="inline-flex items-center gap-1"><input type="checkbox" name="clearHeaders" [(ngModel)]="form.clearHeaders" /> remove them</label>.</p> }
+          <p class="hint">Headers and the data travel to the address you gave. Use https wherever the other system offers it.</p>
           <label class="mt-3 flex items-center gap-2"><input type="checkbox" name="active" [(ngModel)]="form.active" /> Active</label>
           <div class="mt-3 flex gap-2"><button class="btn">Save webhook</button>@if (form.id) { <button type="button" class="btn-light" (click)="reset()">Cancel</button> }</div>
         </form>
@@ -97,6 +124,8 @@ export class Webhooks implements OnInit {
   all = true;
   chosen = new Set<string>();
   editingHasKey = false;
+  savedHeaders: string[] = [];
+  readonly starters = STARTERS;
   readonly pathExample = '/api/trade/invoices/{recordId}';
   readonly templateExample = '{"event": "{{event}}", "invoice": "{{data.document.number}}", "total": "{{data.document.total|number}}"}';
   readonly sampleExample = '{"event": "sales_invoice.post", "recordId": "5", "data": {"document": {"number": "INV/1", "total": 115}}}';
@@ -120,7 +149,8 @@ export class Webhooks implements OnInit {
   }
 
   edit(h: Hook): void {
-    this.form = { id: h.id, name: h.name, url: h.url, active: h.active, fetchPath: h.fetchPath ?? '', fetchKey: '', template: h.template ?? '' };
+    this.form = { id: h.id, name: h.name, url: h.url, active: h.active, fetchPath: h.fetchPath ?? '', fetchKey: '', template: h.template ?? '', headers: '', clearHeaders: false };
+    this.savedHeaders = h.headerNames ?? [];
     this.editingHasKey = h.hasFetchKey;
     this.all = h.events === '*';
     this.chosen = new Set(this.all ? [] : h.events.split(','));
@@ -129,6 +159,7 @@ export class Webhooks implements OnInit {
   reset(): void {
     this.form = this.blank();
     this.editingHasKey = false;
+    this.savedHeaders = [];
     this.previewText.set('');
     this.all = true;
     this.chosen = new Set();
@@ -136,13 +167,26 @@ export class Webhooks implements OnInit {
 
   save(): Promise<void> {
     const { id, ...rest } = this.form;
-    const body = { ...rest, events: this.all ? ['*'] : [...this.chosen], fetchPath: rest.fetchPath.trim() || null, fetchKey: rest.fetchKey.trim() || null, template: rest.template.trim() || null };
+    const body = { ...rest, events: this.all ? ['*'] : [...this.chosen], fetchPath: rest.fetchPath.trim() || null, fetchKey: rest.fetchKey.trim() || null, template: rest.template.trim() || null, headers: rest.headers.trim() || null };
     return this.run(async () => {
       if (id) await firstValueFrom(this.http.put(`/api/webhooks/${id}`, body));
       else this.secret.set((await firstValueFrom(this.http.post<{ secret: string }>('/api/webhooks', body))).secret);
       this.reset();
       this.toast.success('Saved');
     });
+  }
+
+  useStarter(i: string): void {
+    const st = STARTERS[Number(i)];
+    if (!st) return;
+    this.form.name = this.form.name || st.name;
+    this.form.url = st.url;
+    this.form.fetchPath = st.fetchPath;
+    this.form.template = JSON.stringify(st.template, null, 2);
+    this.sample = JSON.stringify(st.sample, null, 2);
+    this.all = false;
+    this.chosen = new Set(st.events);
+    this.previewText.set('');
   }
 
   async preview(): Promise<void> {
@@ -175,7 +219,7 @@ export class Webhooks implements OnInit {
   }
 
   private blank() {
-    return { id: 0, name: '', url: '', active: true, fetchPath: '', fetchKey: '', template: '' };
+    return { id: 0, name: '', url: '', active: true, fetchPath: '', fetchKey: '', template: '', headers: '', clearHeaders: false };
   }
 
   private async run(work: () => Promise<unknown>): Promise<void> {

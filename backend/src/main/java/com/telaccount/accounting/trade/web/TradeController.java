@@ -50,12 +50,13 @@ class TradeController {
     }
 
     record LineView(Long productId, Long accountId, String description, BigDecimal quantity, BigDecimal unitPrice,
-                    BigDecimal discountPercent, Long taxCodeId, BigDecimal net, BigDecimal tax, Long costCentreId) {
+                    BigDecimal discountPercent, Long taxCodeId, BigDecimal net, BigDecimal tax, Long costCentreId,
+                    String productCode, String taxCode, BigDecimal taxRate) {
     }
 
     record Detail(Row document, BigDecimal exchangeRate, boolean taxInclusive, String reference, String notes,
                   BigDecimal netTotal, BigDecimal taxTotal, BigDecimal baseTotal, boolean needsApproval,
-                  Long journalId, Long originalDocumentId, List<LineView> lines, Long warehouseId) {
+                  Long journalId, Long originalDocumentId, List<LineView> lines, Long warehouseId, String partyCode, String originalNumber) {
     }
 
     record OnDate(@NotNull LocalDate date) {
@@ -128,8 +129,23 @@ class TradeController {
         return new Detail(row(d, names(List.of(d.getPartyId())).get(d.getPartyId()), null), d.getExchangeRate(),
                 d.isTaxInclusive(), d.getReference(), d.getNotes(), d.getNetTotal(), d.getTaxTotal(), d.getBaseTotal(),
                 open && trade.rule(d).isPresent(), d.getJournalId(), d.getOriginalDocumentId(),
-                d.getLines().stream().map(l -> new LineView(l.getProductId(), l.getAccountId(), l.getDescription(), l.getQuantity(),
-                        l.getUnitPrice(), l.getDiscountPercent(), l.getTaxCodeId(), l.getNet(), l.getTax(), l.getCostCentreId())).toList(), d.getWarehouseId());
+                d.getLines().stream().map(l -> lineView(l)).toList(), d.getWarehouseId(), partyCode(d.getPartyId()), originalNumber(d.getOriginalDocumentId()));
+    }
+
+    /** The codes another system knows a customer, a product and a tax by, so an integration can name them without a lookup. */
+    private LineView lineView(com.telaccount.accounting.trade.domain.TradeLine l) {
+        String productCode = l.getProductId() == null ? null : jdbc.sql("select code from product where id = ?").param(l.getProductId()).query(String.class).optional().orElse(null);
+        var tax = l.getTaxCodeId() == null ? List.<Map<String, Object>>of() : jdbc.sql("select code, rate from tax_code where id = ?").param(l.getTaxCodeId()).query().listOfRows();
+        return new LineView(l.getProductId(), l.getAccountId(), l.getDescription(), l.getQuantity(), l.getUnitPrice(), l.getDiscountPercent(), l.getTaxCodeId(), l.getNet(), l.getTax(),
+                l.getCostCentreId(), productCode, tax.isEmpty() ? null : (String) tax.getFirst().get("code"), tax.isEmpty() ? null : (BigDecimal) tax.getFirst().get("rate"));
+    }
+
+    private String partyCode(Long partyId) {
+        return partyId == null ? null : jdbc.sql("select code from party where id = ?").param(partyId).query(String.class).optional().orElse(null);
+    }
+
+    private String originalNumber(Long documentId) {
+        return documentId == null ? null : jdbc.sql("select document_number from trade_document where id = ?").param(documentId).query(String.class).optional().orElse(null);
     }
 
     @PostMapping("/trade/{slug}")

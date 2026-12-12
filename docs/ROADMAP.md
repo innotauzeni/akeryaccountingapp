@@ -120,6 +120,9 @@ Each line names what was built. Commit ids are given where known.
 
 - [x] Loan calculator and the formulas shown before a reschedule: flat and reducing side by side, true cost a year (USER_GUIDE 105)
 
+- [x] Webhooks with the other system's own headers, codes in the invoice data, and Palladium starter templates; plain-http opt-in for public addresses (USER_GUIDE 106)
+- [x] A public documentation page with guides and the integration how-to (USER_GUIDE 107)
+
 ### Housekeeping
 
 - [x] Fixed: a stray config file from another project was committed by mistake, then removed (`f335806`). Credentials in it still need rotating (see section 2)

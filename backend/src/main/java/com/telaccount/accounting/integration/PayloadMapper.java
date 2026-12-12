@@ -40,7 +40,10 @@ public class PayloadMapper {
             DateTimeFormatter.ofPattern("yyyy/MM/dd"), DateTimeFormatter.ofPattern("dd.MM.yyyy"), DateTimeFormatter.ofPattern("yyyyMMdd")};
 
     /** What a path can see: the item being worked on, the whole document, and the answers of earlier calls. */
-    public record Scope(JsonNode item, JsonNode root, JsonNode steps) {
+    public record Scope(JsonNode item, JsonNode root, JsonNode steps, int index) {
+        public Scope(JsonNode item, JsonNode root, JsonNode steps) {
+            this(item, root, steps, 0);
+        }
     }
 
     private final ObjectMapper json;
@@ -99,7 +102,7 @@ public class PayloadMapper {
             if (++i > 1000) {
                 throw ApiException.bad("A list can have up to 1000 lines");
             }
-            JsonNode v = walk(as, new Scope(element, s.root(), s.steps()));
+            JsonNode v = walk(as, new Scope(element, s.root(), s.steps(), i));
             if (v != null && !v.isNull() && !v.isMissingNode()) {
                 out.add(v);
             }
@@ -175,6 +178,9 @@ public class PayloadMapper {
         JsonNode node;
         if (p.equals("$") || p.equals(".")) {
             return s.item();
+        }
+        if (p.equals("$index")) {
+            return s.index() > 0 ? json.valueToTree(s.index()) : null;
         }
         if (p.startsWith("^.") || p.equals("^")) {
             node = s.root();

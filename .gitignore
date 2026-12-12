@@ -17,3 +17,6 @@ docs/images/onboarding/ch/
 # uploaded files kept by the local file store
 /backend/storage/
 /storage/
+
+# guides copied into the frontend for the public documentation page (tools/publish-guides.mjs); docs/ holds the originals
+frontend/public/guides/

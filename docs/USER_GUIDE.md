@@ -1193,3 +1193,49 @@ The yearly rate is the quoted rate times the periods in a year (5% a month is 60
 **True cost for a year.** The same quoted rate costs more flat than on a reducing balance, because flat interest is charged on the whole loan even as it is paid down. The true cost is the rate that makes the instalments worth exactly the money paid out, including fees and insurance. Use it to compare two offers fairly. For example, 5% a month on 1,000 over 6 months costs 79.59% a year on a reducing balance and 153.31% flat.
 
 **Before a reschedule.** On a running loan, **Reschedule** now has **Show the calculation**. It shows, without changing anything: the principal still owed that will be spread over the new instalments, the interest already due and the penalties that go on the first new instalment, the first new instalment in full, every formula for the loan's method, the other method for comparison, and the new schedule. Choose **Reschedule** only when you are satisfied. The schedule you saw is exactly the one that is created.
+
+## 106. Sending invoices and credit notes to Palladium (or any system with its own web API)
+
+Palladium Web Services takes a sales invoice at `POST /api/sales-invoices/process` and a credit note at `POST /api/ProcessCreditNote`. A **webhook** can send each one the moment it is posted, in Palladium's own field names, with no code.
+
+**What you need from Palladium's provider first.** Its help page lists the fields but not these, which only they can tell you:
+
+1. **How a caller is let in**: a key or token in a header (for example `Authorization: Bearer …` or an API key header), or a login. The webhook can send any headers.
+2. **The data source name** that goes in `UniqueName`.
+3. **That every customer and every stock item exists in Palladium with the same codes as here.** The invoice is sent with *our* customer code as `custNumber` and *our* product code as `partNumber`. The easiest way is to give the customers and products here the codes Palladium uses (customer and product codes can be typed or imported), or to import Palladium's lists once.
+4. **The values it expects** for `location` (warehouse), `type` (for example Stock or Service), the tax codes, and whether `lineTotal` includes tax.
+5. **Whether it refuses an invoice number it has already seen.** `UniquedocNo` carries our invoice number, so a message sent twice (after a timeout, say) is not taken twice if Palladium treats it as unique.
+
+**Set it up** (Settings → Webhooks → New webhook)
+
+1. **Start from** *Palladium: send posted sales invoices*. It fills in the address pattern, the event (*Sales invoice posted*), the record to fetch (`/api/trade/invoices/{recordId}`) and a template of Palladium's fields.
+2. Put Palladium's real address in **Address**, for example `http://192.0.2.10:8090/api/sales-invoices/process`.
+3. Make a **read-only system key** (Settings → System Keys) and paste it in *System key to fetch it with*. The webhook uses it to read the invoice it is about to send.
+4. In **Extra headers** write what Palladium asks for, one per line, for example `Authorization: Bearer your-key`. They are stored encrypted and never shown again; the screen only lists their names.
+5. In the template change `UniqueName` to the data source, and `location`, `type` and the other constants to Palladium's values. Use **Try it** with the sample to see the exact JSON that would be sent.
+6. Save, then post a test invoice for a customer and a product that exist in both systems, and look at **Recent messages** at the bottom of the screen: *SENT* means Palladium answered with a success code.
+7. Repeat with *Palladium: send posted credit notes* (event *Credit note posted*, address `…/api/ProcessCreditNote`). The credit note carries the number of the invoice it reverses as `OriginalDocNumber`.
+
+A message Palladium refuses (any answer that is not a success code) is tried again after 1, 5, 30 and 120 minutes, then marked *FAILED* with the reason it gave, so nothing is lost silently.
+
+**An address that starts with http://.** For safety a webhook address must start with https://. Palladium's server may offer only http. Then the system owner must allow it once, in the server's settings file (`application.yml`):
+
+```
+app:
+  webhooks:
+    allow-http: true
+```
+
+and restart the service. This allows plain http to **public** addresses only; machines inside this server's own network stay blocked. With plain http the invoice and the key travel unencrypted across the internet, so ask Palladium's provider for https (a certificate on the web service), or send over a VPN. The machine that runs this system must also be able to reach Palladium's address and port.
+
+**Not covered**
+
+- Palladium answering a request with HTTP 200 but a failure inside its reply (for example `Success: 0`) is treated as sent.
+- Bringing Palladium's customers, stock or prices *into* this system needs Palladium to offer a way to read them; the web service shown lists only posting endpoints.
+- Lines with no product (a delivery charge, for instance) are sent without a `partNumber`; Palladium may need a stock code for them. Give such a charge a product here.
+
+## 107. The public documentation page
+
+Anyone can open **/documentation** on the site without signing in, and the sign-in page links to it ("Documentation and guides"). It offers the user manual, the product sheet, the production and accounting guide and the mine set-up guide as PDF downloads, and explains how to connect another system: system keys, connectors and webhooks, with a worked example.
+
+The guides come from the `docs` folder. `tools/publish-guides.mjs` copies them into the frontend before it is built (`npm run build` does it), so rebuild the frontend after a guide changes. To add or remove a guide edit the list in that script and in `frontend/src/app/features/public/documentation.ts`. The guides for onboarding a client and for implementing a large lender are for your own team, so they are not on the public page.

@@ -5,6 +5,7 @@ import { TRADE } from './features/trade/kinds';
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./features/auth/login').then(m => m.Login) },
+  { path: 'documentation', loadComponent: () => import('./features/public/documentation').then(m => m.Documentation) },
   { path: 'sso-done', loadComponent: () => import('./features/auth/sso-done').then(m => m.SsoDone) },
   {
     path: '',

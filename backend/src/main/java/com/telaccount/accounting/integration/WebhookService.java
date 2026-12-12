@@ -59,13 +59,14 @@ class WebhookService {
 
     private static final int[] RETRY_MINUTES = {1, 5, 30, 120};
 
-    record Due(long id, String event, String payload, int attempts, String url, String secretCipher, String fetchPath, String fetchKeyCipher, String template) {
+    record Due(long id, String event, String payload, int attempts, String url, String secretCipher, String fetchPath, String fetchKeyCipher, String template, String headersCipher) {
     }
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final String secretKey;
     private final boolean allowPrivate;
+    private final boolean allowHttp;
     private final com.telaccount.accounting.platform.cluster.JobLock jobs;
     private final PayloadMapper mapper;
     private final Loopback loopback;
@@ -74,6 +75,7 @@ class WebhookService {
 
     WebhookService(JdbcClient jdbc, ObjectMapper json, @Value("${app.secret-key}") String secretKey,
                    @Value("${app.webhooks.allow-private-hosts:false}") boolean allowPrivate,
+                   @Value("${app.webhooks.allow-http:false}") boolean allowHttp,
                    com.telaccount.accounting.platform.cluster.JobLock jobs, PayloadMapper mapper, Loopback loopback) {
         this.jobs = jobs;
         this.mapper = mapper;
@@ -82,6 +84,7 @@ class WebhookService {
         this.json = json;
         this.secretKey = secretKey;
         this.allowPrivate = allowPrivate;
+        this.allowHttp = allowHttp;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
@@ -124,7 +127,7 @@ class WebhookService {
 
     private void sendDue() {
         List<Due> due = jdbc.sql("""
-                        select d.id, d.event, d.payload, d.attempts, w.url, w.secret_cipher, w.fetch_path, w.fetch_key_cipher, w.template from webhook_delivery d
+                        select d.id, d.event, d.payload, d.attempts, w.url, w.secret_cipher, w.fetch_path, w.fetch_key_cipher, w.template, w.headers_cipher from webhook_delivery d
                         join webhook w on w.id = d.webhook_id
                         where d.status = 'PENDING' and d.next_attempt_at <= utc_timestamp(6) and w.active order by d.id limit 20""")
                 .query(Due.class).list();
@@ -134,7 +137,12 @@ class WebhookService {
             try {
                 requireAllowed(d.url());
                 String payload = shape(d);
-                HttpResponse<Void> response = http.send(HttpRequest.newBuilder(URI.create(d.url())).timeout(Duration.ofSeconds(10))
+                HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(d.url())).timeout(Duration.ofSeconds(10));
+                // headers the other system asks for, such as its own key; kept encrypted, and unable to replace the ones this system sets
+                for (Map.Entry<String, String> h : headers(d.headersCipher()).entrySet()) {
+                    request.header(h.getKey(), h.getValue());
+                }
+                HttpResponse<Void> response = http.send(request
                         .header("Content-Type", "application/json")
                         .header("User-Agent", "Akery-Webhooks")
                         .header("X-Akery-Event", d.event())
@@ -163,6 +171,56 @@ class WebhookService {
                             wait, d.id()))
                     .update();
         }
+    }
+
+    /** Names an integration may not set, because this system sets them or the transport needs them. */
+    private static final Set<String> RESERVED = Set.of("host", "content-length", "content-type", "connection", "transfer-encoding", "user-agent", "expect", "upgrade", "te", "trailer", "keep-alive", "proxy-authorization");
+
+    /** "Name: value" on each line, checked and turned into one encrypted text. Null when there are none. */
+    String encryptHeaders(String lines) {
+        Map<String, String> map = parseHeaders(lines);
+        return map.isEmpty() ? null : encrypt(json.writeValueAsString(map));
+    }
+
+    static Map<String, String> parseHeaders(String lines) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (lines == null || lines.isBlank()) {
+            return out;
+        }
+        for (String line : lines.split("\\r?\\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            int colon = line.indexOf(':');
+            String name = colon < 0 ? "" : line.substring(0, colon).trim();
+            String value = colon < 0 ? "" : line.substring(colon + 1).trim();
+            if (!name.matches("[A-Za-z0-9-]{1,60}") || value.isEmpty() || value.length() > 600 || value.chars().anyMatch(c -> c < 32 || c == 127)) {
+                throw ApiException.bad("Write each header as Name: value, for example Authorization: Bearer abc123");
+            }
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (RESERVED.contains(lower) || lower.startsWith("x-akery")) {
+                throw ApiException.bad("The header " + name + " is set by this system and cannot be replaced");
+            }
+            out.put(name, value);
+        }
+        if (out.size() > 10) {
+            throw ApiException.bad("Up to 10 headers");
+        }
+        return out;
+    }
+
+    Map<String, String> headers(String cipher) {
+        if (cipher == null) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        json.readTree(decrypt(cipher)).properties().forEach(e -> out.put(e.getKey(), e.getValue().asText()));
+        return out;
+    }
+
+    /** The names only, so a screen can show which headers are set without ever showing their values. */
+    List<String> headerNames(String cipher) {
+        return new ArrayList<>(headers(cipher).keySet());
     }
 
     /**
@@ -199,8 +257,8 @@ class WebhookService {
             throw ApiException.bad("That is not a valid address");
         }
         if (uri.getHost() == null || uri.getUserInfo() != null
-                || !("https".equals(uri.getScheme()) || allowPrivate && "http".equals(uri.getScheme()))) {
-            throw ApiException.bad("The address must start with https://");
+                || !("https".equals(uri.getScheme()) || (allowPrivate || allowHttp) && "http".equals(uri.getScheme()))) {
+            throw ApiException.bad(allowHttp ? "The address must start with https:// or http://" : "The address must start with https://");
         }
         try {
             for (InetAddress a : InetAddress.getAllByName(uri.getHost())) {

@@ -24,7 +24,8 @@ import java.util.*;
 class IntegrationController {
     record WebhookRequest(@NotBlank @Size(max = 80) String name, @NotBlank @Size(max = 500) String url,
                           @NotEmpty @Size(max = 50) List<String> events, boolean active,
-                          @Size(max = 300) String fetchPath, @Size(max = 200) String fetchKey, @Size(max = 20000) String template) {
+                          @Size(max = 300) String fetchPath, @Size(max = 200) String fetchKey, @Size(max = 20000) String template,
+                          @Size(max = 4000) String headers, Boolean clearHeaders) {
     }
 
     record KeyRequest(@NotBlank @Size(max = 80) String name, boolean readOnly, @Min(1) @Max(3650) Integer days) {
@@ -58,8 +59,8 @@ class IntegrationController {
     public Map<String, Object> list() {
         RequestContext c = RequestContext.get();
         return Map.of("events", WebhookService.EVENTS,
-                "webhooks", jdbc.sql("select id, name, url, events, active, fetch_path fetchPath, fetch_key_cipher is not null hasFetchKey, template from webhook where company_id = ? and tenant_id = ? order by name")
-                        .params(c.companyId(), c.tenantId()).query().listOfRows(),
+                "webhooks", jdbc.sql("select id, name, url, events, active, fetch_path fetchPath, fetch_key_cipher is not null hasFetchKey, template, headers_cipher from webhook where company_id = ? and tenant_id = ? order by name")
+                        .params(c.companyId(), c.tenantId()).query().listOfRows().stream().map(this::withHeaderNames).toList(),
                 "deliveries", jdbc.sql("""
                                 select d.id, w.name webhook, d.event, d.status, d.attempts, d.response_code responseCode, d.error,
                                        cast(d.created_at as char) createdAt
@@ -80,10 +81,10 @@ class IntegrationController {
             throw ApiException.bad("To fetch the record, give a system key (read-only is enough). Make one under System Keys");
         }
         jdbc.sql("""
-                        insert into webhook (tenant_id, company_id, name, url, secret_cipher, events, active, fetch_path, fetch_key_cipher, template, created_by, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                        insert into webhook (tenant_id, company_id, name, url, secret_cipher, events, active, fetch_path, fetch_key_cipher, template, headers_cipher, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), r.name(), r.url(), webhooks.encrypt(secret), events, r.active(), fetch,
-                        fetch == null ? null : webhooks.encrypt(r.fetchKey().trim()), template(r), c.actor())).update();
+                        fetch == null ? null : webhooks.encrypt(r.fetchKey().trim()), template(r), webhooks.encryptHeaders(r.headers()), c.actor())).update();
         logs.audit("CREATE", "Webhook", r.name(), null, Map.of("url", r.url(), "events", events));
         return Map.of("secret", secret);
     }
@@ -95,12 +96,16 @@ class IntegrationController {
         String events = check(r);
         String fetch = fetchPath(r);
         boolean newKey = r.fetchKey() != null && !r.fetchKey().isBlank();
+        // headers left empty keep the ones already saved; they are replaced when new ones are written, and removed on request
+        String newHeaders = webhooks.encryptHeaders(r.headers());
         if (fetch != null && !newKey && jdbc.sql("select count(*) from webhook where id = ? and fetch_key_cipher is not null").param(id).query(Long.class).single() == 0) {
             throw ApiException.bad("To fetch the record, give a system key (read-only is enough). Make one under System Keys");
         }
         // an empty key keeps the one already stored; taking the fetch address away drops the key too
-        if (jdbc.sql("update webhook set name = ?, url = ?, events = ?, active = ?, fetch_path = ?, fetch_key_cipher = case when ? is null then null when ? then ? else fetch_key_cipher end, template = ? where id = ? and company_id = ? and tenant_id = ?")
-                .params(Arrays.asList(r.name(), r.url(), events, r.active(), fetch, fetch, newKey, newKey ? webhooks.encrypt(r.fetchKey().trim()) : null, template(r), id, c.companyId(), c.tenantId())).update() == 0) {
+        if (jdbc.sql("update webhook set name = ?, url = ?, events = ?, active = ?, fetch_path = ?, fetch_key_cipher = case when ? is null then null when ? then ? else fetch_key_cipher end, template = ?, "
+                + "headers_cipher = case when ? then null when ? is not null then ? else headers_cipher end where id = ? and company_id = ? and tenant_id = ?")
+                .params(Arrays.asList(r.name(), r.url(), events, r.active(), fetch, fetch, newKey, newKey ? webhooks.encrypt(r.fetchKey().trim()) : null, template(r),
+                        Boolean.TRUE.equals(r.clearHeaders()), newHeaders, newHeaders, id, c.companyId(), c.tenantId())).update() == 0) {
             throw ApiException.notFound();
         }
         logs.audit("UPDATE", "Webhook", id, null, Map.of("url", r.url(), "events", events, "active", r.active()));
@@ -123,6 +128,13 @@ class IntegrationController {
             throw ApiException.bad("Save it as active first");
         }
         webhooks.enqueue(id, "test.ping", c.companyId(), c.branchId(), "0");
+    }
+
+    private Map<String, Object> withHeaderNames(Map<String, Object> row) {
+        Map<String, Object> out = new LinkedHashMap<>(row);
+        Object cipher = out.remove("headers_cipher");
+        out.put("headerNames", cipher == null ? List.of() : webhooks.headerNames((String) cipher));
+        return out;
     }
 
     private String fetchPath(WebhookRequest r) {

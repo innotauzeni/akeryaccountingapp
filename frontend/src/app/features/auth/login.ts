@@ -93,6 +93,7 @@ import { ForgotPassword } from './forgot-password';
               {{ register() ? 'Sign in' : 'Create a new organisation' }}
             </button>
           </p>
+          <p class="mt-2 text-center text-sm"><a href="documentation" class="text-slate-500 hover:underline">Documentation and guides</a></p>
         </div>
       </section>
     </div>
