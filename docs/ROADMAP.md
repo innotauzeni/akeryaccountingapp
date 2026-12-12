@@ -21,8 +21,8 @@ Priority: 1 is what hurts a national lender most. Effort: S is about a day or tw
 
 | Done | # | Item | Effort | Needs |
 |---|---|---|---|---|
-| [ ] | 1 | **Lending dashboard** as the first screen for a lender: portfolio, arrears, the share more than 30 and 90 days late, collections today against target, disbursements this month | S | Nothing |
-| [ ] | 2 | **Reassign a loan officer's whole portfolio** in one step (today the officer is changed one loan at a time) | S | Nothing |
+| [x] | 1 | **Lending dashboard** as the first screen for a lender: portfolio, arrears, the share more than 30 and 90 days late, collections today against target, disbursements this month | S | Nothing |
+| [x] | 2 | **Reassign a loan officer's whole portfolio** in one step (today the officer is changed one loan at a time) | S | Nothing |
 | [ ] | 3 | **Printable loan documents**: loan agreement, offer letter, guarantor form, in the lender's wording. Check what the current print already covers | S to M | Wording |
 | [ ] | 4 | **Required documents for each product**: a loan cannot be approved until its checklist is attached | S to M | The checklist |
 | [x] | 5 | **SMS reminders, receipts and payout notices**, resold as prepaid credits (Nhume, eSolutions, Twilio, Africa's Talking, custom). Built and tested against a stand-in gateway; **not yet tried against a real account of each**. WhatsApp is not built | M | Keys to try each gateway for real |

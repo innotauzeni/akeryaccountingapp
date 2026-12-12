@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
 import { Icon } from '../../shared/icon';
 import { Toast } from '../../shared/toast';
+import { LendingPanel } from '../lending/lending-panel';
 import { today } from '../ledger/journals';
 
 interface Card { key: string; label: string; value: number; money: boolean; hint: string; icon: string; tone: string; route: string }
@@ -28,7 +29,7 @@ const QUICK = [
 ];
 
 @Component({
-  imports: [RouterLink, Icon, FormsModule, DecimalPipe],
+  imports: [RouterLink, Icon, FormsModule, DecimalPipe, LendingPanel],
   template: `
     @if (session.me(); as me) {
       <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -40,6 +41,8 @@ const QUICK = [
         </div>
         <button class="btn-light" (click)="load()">↻ Refresh</button>
       </div>
+
+      @if (session.can('LON.RISK.VIEW')) { <div class="mb-6"><app-lending-panel /></div> }
 
       <div class="card mb-4 flex flex-wrap items-center gap-2">
         <span class="mr-2 font-semibold text-slate-500">Sales and purchases</span>

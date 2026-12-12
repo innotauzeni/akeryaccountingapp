@@ -67,6 +67,14 @@ check('somebody with no access here cannot be given one', (await call('PUT', `/a
 const s2 = (await call('GET', '/api/lending/risk/summary', null, { branch: null })).body;
 check('now two officers share the book', s2.byOfficer.length === 2 && s2.byOfficer.find(o => o.name === 'Collector').principal === 500, s2.byOfficer);
 
+// ---- the lender's front page
+const dash = (await call('GET', '/api/lending/dashboard', null, { branch: null })).body;
+check('the dashboard counts the book', dash.total.loans === 4 && dash.total.principal === 2300 && dash.par30Percent === 65.22 && dash.par90Percent === 39.13, [dash.total, dash.par30Percent, dash.par90Percent]);
+check('paid out this month: the December loan only', dash.disbursedMonth.loans === 1 && dash.disbursedMonth.amount === 300, dash.disbursedMonth);
+check('nothing collected yet, six months of trend', dash.collectedMonth === 0 && dash.trend.length === 6, dash.trend);
+check('two branches are ranked', dash.worstBranches.length === 2, dash.worstBranches);
+check('standing in a branch narrows the dashboard', (await call('GET', '/api/lending/dashboard', null, { branch: east })).body.total.loans === 1);
+
 // ---- the list of loans behind on payments
 const late = (await call('GET', '/api/lending/risk/loans', null, { branch: null })).body;
 check('three loans are behind, the oldest first', late.total === 3 && late.items.map(i => i.number).join() === [l1, l2, l4].map(l => l.number).join(), late.items.map(i => [i.number, i.days]));
@@ -134,6 +142,16 @@ const release = await call('POST', '/api/lending/risk/provision', { date: today 
 check('and is released with a journal', release.status === 200 && release.body.journals >= 1 && release.body.adjustment < 0, release.body);
 check('a rate above 100 is refused', (await call('PUT', '/api/lending/risk/provision-rates', { rates: [{ bucket: '90+', rate: 150 }] })).status === 400);
 check('someone without the permission is refused', (await call('GET', '/api/dashboard', null, { token: colToken, branch: null })).status !== 500);
+
+// ---- handing a whole portfolio over
+const officerId = s2.byOfficer.find(o => o.name === 'Officer').id;
+check('the same person cannot be both sides', (await call('POST', '/api/lending/risk/reassign', { fromOfficerId: officerId, toOfficerId: officerId })).status === 400);
+check('nor someone with no access here', (await call('POST', '/api/lending/risk/reassign', { fromOfficerId: officerId, toOfficerId: 999999999 })).status === 400);
+const moved = await call('POST', '/api/lending/risk/reassign', { fromOfficerId: officerId, toOfficerId: collector });
+check('the two running loans move in one step (one was written off)', moved.status === 200 && moved.body.moved === 2, moved.body);
+const s3 = (await call('GET', '/api/lending/risk/summary', null, { branch: null })).body;
+check('the whole book is now with the collector', s3.byOfficer.length === 1 && s3.byOfficer[0].name === 'Collector' && s3.byOfficer[0].loans === 3, s3.byOfficer);
+check('asking again moves nothing', (await call('POST', '/api/lending/risk/reassign', { fromOfficerId: officerId, toOfficerId: collector })).body.moved === 0);
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

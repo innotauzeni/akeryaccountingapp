@@ -291,6 +291,126 @@ class LoanRiskController {
         logs.audit("ASSIGN", TYPE, id, null, body);
     }
 
+    // ---- the lender's front page, and moving a whole portfolio
+
+    record Reassign(@NotNull Long fromOfficerId, @NotNull Long toOfficerId) {
+    }
+
+    @GetMapping("/dashboard")
+    @PreAuthorize("hasAuthority('LON.RISK.VIEW')")
+    Map<String, Object> dashboard() {
+        RequestContext c = RequestContext.get();
+        LocalDate asOf = fresh();
+        LocalDate today = LocalDate.now();
+        LocalDate monthStart = today.withDayOfMonth(1);
+        Group total = groups("1", "'All loans'", "").stream().findFirst().orElse(new Group(null, "All loans", 0, ZERO, ZERO, ZERO, ZERO, ZERO, ZERO));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("asOf", asOf);
+        out.put("total", total);
+        BigDecimal base = total.principal().signum() == 0 ? BigDecimal.ONE : total.principal();
+        out.put("par1Percent", total.par1().multiply(BigDecimal.valueOf(100)).divide(base, 2, RoundingMode.HALF_UP));
+        out.put("par30Percent", total.par30().multiply(BigDecimal.valueOf(100)).divide(base, 2, RoundingMode.HALF_UP));
+        out.put("par90Percent", total.par90().multiply(BigDecimal.valueOf(100)).divide(base, 2, RoundingMode.HALF_UP));
+        // collected, in the company currency
+        BigDecimal collectedToday = collected(today, today);
+        BigDecimal collectedMonth = collected(monthStart, today);
+        out.put("collectedToday", collectedToday);
+        out.put("collectedMonth", collectedMonth);
+        // due this month: instalments falling due from the first of the month to today, and what is still unpaid on them
+        Map<String, Object> due = jdbc.sql("""
+                        select coalesce(sum(i.principal + i.interest), 0) due, coalesce(sum(i.principal_paid + i.interest_paid), 0) paid
+                        from loan_schedule i join loan_application a on a.id = i.application_id
+                        where a.company_id = :company and a.tenant_id = :tenant and a.status = 'DISBURSED' and (:branch is null or a.branch_id = :branch)
+                          and i.due_date between :from and :to""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("from", monthStart).param("to", today)
+                .query().singleRow();
+        BigDecimal dueAmount = (BigDecimal) due.get("due");
+        BigDecimal paidAmount = (BigDecimal) due.get("paid");
+        out.put("dueThisMonth", dueAmount);
+        out.put("paidOfDueThisMonth", paidAmount);
+        out.put("collectionRatePercent", dueAmount.signum() == 0 ? null
+                : paidAmount.multiply(BigDecimal.valueOf(100)).divide(dueAmount, 1, RoundingMode.HALF_UP));
+        Map<String, Object> next = jdbc.sql("""
+                        select count(*) loans, coalesce(sum(i.principal + i.interest - i.principal_paid - i.interest_paid), 0) amount
+                        from loan_schedule i join loan_application a on a.id = i.application_id
+                        where a.company_id = :company and a.tenant_id = :tenant and a.status = 'DISBURSED' and (:branch is null or a.branch_id = :branch)
+                          and i.due_date > :today and i.due_date <= :end and i.principal + i.interest > i.principal_paid + i.interest_paid""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("today", today).param("end", today.plusDays(7))
+                .query().singleRow();
+        out.put("dueNextSevenDays", next);
+        // paid out this month and the last six months
+        out.put("disbursedMonth", jdbc.sql("""
+                        select count(*) loans, coalesce(sum(amount), 0) amount from loan_application
+                        where company_id = :company and tenant_id = :tenant and status in ('DISBURSED', 'CLOSED') and (:branch is null or branch_id = :branch)
+                          and disbursed_date between :from and :to""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("from", monthStart).param("to", today)
+                .query().singleRow());
+        out.put("newClientsMonth", jdbc.sql("""
+                        select count(*) from loan_client where company_id = :company and tenant_id = :tenant and (:branch is null or branch_id = :branch)
+                          and created_at >= :from""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("from", monthStart.atStartOfDay())
+                .query(Long.class).single());
+        out.put("waitingForApproval", jdbc.sql("""
+                        select count(*) from loan_application where company_id = :company and tenant_id = :tenant and (:branch is null or branch_id = :branch)
+                          and status in ('PENDING', 'REFERRED', 'APPROVED')""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).query(Long.class).single());
+        List<Map<String, Object>> trend = new ArrayList<>();
+        for (int k = 5; k >= 0; k--) {
+            LocalDate from = monthStart.minusMonths(k);
+            LocalDate to = k == 0 ? today : from.plusMonths(1).minusDays(1);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("month", from.toString().substring(0, 7));
+            row.put("collected", collected(from, to));
+            row.put("disbursed", jdbc.sql("""
+                            select coalesce(sum(amount), 0) from loan_application
+                            where company_id = :company and tenant_id = :tenant and status in ('DISBURSED', 'CLOSED') and (:branch is null or branch_id = :branch)
+                              and disbursed_date between :from and :to""")
+                    .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("from", from).param("to", to)
+                    .query(BigDecimal.class).single());
+            trend.add(row);
+        }
+        out.put("trend", trend);
+        List<Group> branches = groups("s.branch_id", "b.name", "join branch b on b.id = s.branch_id");
+        out.put("worstBranches", branches.stream().filter(g -> g.principal().signum() > 0)
+                .sorted((x, y) -> y.par30().multiply(x.principal()).compareTo(x.par30().multiply(y.principal()))).limit(5).toList());
+        out.put("buckets", summary().get("buckets"));
+        return out;
+    }
+
+    private BigDecimal collected(LocalDate from, LocalDate to) {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select coalesce(sum(r.amount * coalesce(a.exchange_rate, 1)), 0) from loan_repayment r join loan_application a on a.id = r.application_id
+                        where a.company_id = :company and a.tenant_id = :tenant and r.status = 'POSTED' and (:branch is null or a.branch_id = :branch)
+                          and r.paid_date between :from and :to""")
+                .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).param("from", from).param("to", to)
+                .query(BigDecimal.class).single().setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Hands every running and waiting loan of one officer to another, for when someone leaves or a branch is reorganised. */
+    @PostMapping("/risk/reassign")
+    @PreAuthorize("hasAuthority('LON.APPLICATION.EDIT')")
+    Map<String, Object> reassign(@Valid @RequestBody Reassign body) {
+        RequestContext c = RequestContext.get();
+        if (body.fromOfficerId().equals(body.toOfficerId())) throw ApiException.bad("Choose two different officers");
+        if (jdbc.sql("select count(*) from user_branch_access where user_id = ? and company_id = ? and tenant_id = ? and not is_deleted")
+                .params(body.toOfficerId(), c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("That person has no access to this company");
+        }
+        int moved = jdbc.sql("""
+                        update loan_application set officer_id = :to where company_id = :company and tenant_id = :tenant and officer_id = :from
+                          and status in ('PENDING', 'REFERRED', 'APPROVED', 'DISBURSED') and (:branch is null or branch_id = :branch)""")
+                .param("to", body.toOfficerId()).param("company", c.companyId()).param("tenant", c.tenantId()).param("from", body.fromOfficerId())
+                .param("branch", c.branchId()).update();
+        jdbc.sql("""
+                        update loan_snapshot set officer_id = :to where company_id = :company and tenant_id = :tenant and officer_id = :from
+                          and (:branch is null or branch_id = :branch)""")
+                .param("to", body.toOfficerId()).param("company", c.companyId()).param("tenant", c.tenantId()).param("from", body.fromOfficerId())
+                .param("branch", c.branchId()).update();
+        logs.audit("REASSIGN", TYPE, null, null, Map.of("from", body.fromOfficerId(), "to", body.toOfficerId(), "loans", moved));
+        return Map.of("moved", moved);
+    }
+
     // ---- collections
 
     @GetMapping("/applications/{id}/followups")

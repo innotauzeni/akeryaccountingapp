@@ -1071,3 +1071,16 @@ A company's code is made for it: three letters from its name and its own number,
 **Automatic messages**, set under Settings, SMS: a receipt when a repayment is recorded; a notice when a loan is paid out; reminders a set number of days before an instalment is due (for example 3 and 1) and after it is missed (for example 1, 7 and 14). Each message has wording you can change, with words in braces filled in for each client. Reminders go out every morning at 7, and **Send today's reminders now** runs them on demand; nobody is reminded twice for the same instalment. Numbers starting 0 are given the country code in the settings (263 for Zimbabwe).
 
 Not covered: WhatsApp, two-way replies, scheduled campaigns for later, and delivery reports from Africa's Talking and custom gateways (they stay as sent). Each gateway was built from its published interface and tested against a stand-in server, not against a live account.
+
+## 101. The lending dashboard, and handing over an officer's loans
+
+**The lending dashboard.** Anyone who can see Portfolio Risk now sees a **Lending** panel at the top of the Dashboard. It shows, for the branch you are standing in (or the whole company if you are not in one):
+
+- Running loans and the principal owed, the arrears, and the share of the book that is behind, more than 30 days late and more than 90 days late.
+- Collected today and this month, and how much has fallen due this month so far with the share that has been paid.
+- What falls due in the next 7 days, what was paid out this month, loans waiting for a decision, and new clients this month.
+- A six-month chart of money paid out against money collected, the principal by days late, and the five branches with the most loans more than 30 days late.
+
+The position comes from the nightly loan snapshot, so it opens quickly however many loans there are. Collections are counted in the company currency.
+
+**Handing over an officer's loans.** On Portfolio Risk, the section **Hand over an officer's loans** moves every running and waiting loan from one officer to another in one step, for when someone leaves or a branch is reorganised. Inside a branch it moves only that branch's loans. Written-off and closed loans stay with the officer who had them. Each move is written to the audit log. You need permission to edit loan applications.

@@ -84,6 +84,20 @@ const LABELS: Record<string, string> = { CURRENT: 'Not late', '1-30': '1 to 30 d
           <p class="hint mt-2">PAR 30 is the share of principal on loans more than 30 days behind. Click a name to see its loans.</p>
         </section>
 
+        @if (canAssign) {
+          <section class="section">
+            <h2>Hand over an officer's loans</h2>
+            <p class="mb-2 text-xs text-slate-500">When an officer leaves or a branch is reorganised, move every running and waiting loan to someone else in one step.</p>
+            <div class="flex flex-wrap items-end gap-2">
+              <label><span class="label">From</span>
+                <select class="input !w-48" [(ngModel)]="handFrom" name="handFrom"><option [ngValue]="null">Choose</option>@for (o of officers(); track o.id) { <option [ngValue]="o.id">{{ o.name }}</option> }</select></label>
+              <label><span class="label">To</span>
+                <select class="input !w-48" [(ngModel)]="handTo" name="handTo"><option [ngValue]="null">Choose</option>@for (o of officers(); track o.id) { <option [ngValue]="o.id">{{ o.name }}</option> }</select></label>
+              <button class="btn" type="button" [disabled]="!handFrom || !handTo || handFrom === handTo" (click)="handOver()">Move all their loans</button>
+            </div>
+          </section>
+        }
+
         <section class="section overflow-x-auto">
           <h2>Loans behind on payments</h2>
           <div class="mb-3 flex flex-wrap items-end gap-2">
@@ -378,6 +392,22 @@ export class PortfolioRisk implements OnInit {
       await this.load();
       this.toast.success('Recorded');
     });
+  }
+
+  handFrom: number | null = null;
+  handTo: number | null = null;
+
+  async handOver(): Promise<void> {
+    if (!confirm('Move every running and waiting loan from ' + this.names.get(this.handFrom!) + ' to ' + this.names.get(this.handTo!) + '?')) return;
+    try {
+      const r = await firstValueFrom(this.http.post<{ moved: number }>('/api/lending/risk/reassign', { fromOfficerId: this.handFrom, toOfficerId: this.handTo }));
+      this.toast.success(r.moved + ' loans moved');
+      this.handFrom = null;
+      this.handTo = null;
+      await this.reload();
+    } catch (e) {
+      this.toast.error(message(e));
+    }
   }
 
   assign(l: Line, officerId: number | null): Promise<void> | void {
