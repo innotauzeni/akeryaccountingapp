@@ -112,10 +112,12 @@ public class LoanAccountController {
     private final LogService logs;
     private final EntityManager entities;
     private final ObjectMapper json;
+    private final com.telaccount.accounting.sms.SmsService sms;
 
     LoanAccountController(JdbcClient jdbc, JournalService journals, PostingService posting, NumberingService numbering,
                           ApprovalService approvals, BankAccounts banks, Lending lending, LoanLimits limits, LogService logs, EntityManager entities,
-                          ObjectMapper json) {
+                          ObjectMapper json, com.telaccount.accounting.sms.SmsService sms) {
+        this.sms = sms;
         this.jdbc = jdbc;
         this.journals = journals;
         this.posting = posting;
@@ -295,6 +297,7 @@ public class LoanAccountController {
                           exchange_rate = ?, base_outstanding = ?, journal_id = ? where id = ?""")
                 .params(d.date(), bank, portfolio, rate, principal, journal, id).update();
         logs.audit("DISBURSE", TYPE, id, null, d);
+        sms.afterDisbursement(id, a.amount(), LocalDate.parse(a.firstDueDate()));
     }
 
     @PostMapping("/applications/{id}/cancel-disbursement")
@@ -414,6 +417,7 @@ public class LoanAccountController {
                           interest_receivable_base = interest_receivable_base - ?, interest_income = interest_income + ? - ? where id = ?""")
                 .params(carried, cleared ? "CLOSED" : "DISBURSED", clearing.add(writeBack), clearingBase.add(writeBackBase), incomePart, writeBack, id).update();
         logs.audit("REPAY", TYPE, id, null, r);
+        sms.afterRepayment(id, number, r.amount(), r.date());
         return Map.of("receipt", number);
     }
 

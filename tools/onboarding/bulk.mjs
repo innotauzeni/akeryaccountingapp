@@ -9,6 +9,9 @@
 //   users     users.csv            Email,FullName,Role,Branches                                          (Branches: ALL, or codes separated by ;)  -> writes --out credentials.csv
 //   clients   clients.csv          FullName,NationalId,DateOfBirth,Phone,Email,Address,City,Country,Employer,MonthlyIncome,NextOfKin   needs --branch CODE; sent in batches
 //   approve-clients                Approves clients that are pending and have a national ID. Optional --branch CODE and --note "text"
+//   clearing                       Creates the cash account "Migration clearing" that moved loans are paid out of and repaid into, so the real bank is not touched
+//   loans  loans.csv [repayments.csv]   Replays running loans and their repayments in date order. loans.csv: LoanRef,Branch,NationalId,Product,Amount,Currency,DisbursedOn,FirstDueOn,InterestRate,RateFrequency,Method,Instalments,Frequency,OfficerEmail,Purpose
+//                                  repayments.csv: LoanRef,PaidOn,Amount,Reference. Options: --clearing "name" --accrue --skip-bad --report file.csv. Run again to continue: nothing is entered twice.
 //
 // Options: --dry-run (check the file and say what would happen, change nothing)  --chunk 500  --out credentials.csv
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -81,7 +84,7 @@ const ROLES = {
     'LON.DISBURSE.REVERSE', 'LON.REPAYMENT.VIEW', 'LON.REPAYMENT.REVERSE', 'LON.PORTFOLIO.VIEW', 'LON.PORTFOLIO.EXPORT', 'LON.RISK.VIEW', 'LON.RISK.CREATE', 'LON.RISK.POST', 'LON.RISK.EXPORT', 'LON.GROUP.VIEW',
     'LON.GROUP.CREATE', 'LON.GROUP.EDIT', 'LON.LIMIT.VIEW', 'LON.LIMIT.EDIT', 'LON.LIMIT.APPROVE', 'LON.PRODUCT.VIEW', 'LON.PRODUCT.CREATE', 'LON.PRODUCT.EDIT', 'LON.CALENDAR.VIEW', 'LON.CALENDAR.EDIT',
     'SET.FILE.VIEW', 'SET.FILE.CREATE', 'SET.FILE.DELETE'],
-  'Collections officer': ['LON.CLIENT.VIEW', 'LON.APPLICATION.VIEW', 'LON.REPAYMENT.VIEW', 'LON.REPAYMENT.CREATE', 'LON.PORTFOLIO.VIEW', 'LON.PORTFOLIO.EXPORT', 'LON.RISK.VIEW', 'LON.RISK.CREATE', 'LON.RISK.EXPORT', 'LON.GROUP.VIEW', 'SET.FILE.VIEW'],
+  'Collections officer': ['LON.CLIENT.VIEW', 'LON.APPLICATION.VIEW', 'LON.REPAYMENT.VIEW', 'LON.REPAYMENT.CREATE', 'LON.PORTFOLIO.VIEW', 'LON.PORTFOLIO.EXPORT', 'LON.RISK.VIEW', 'LON.RISK.CREATE', 'LON.RISK.EXPORT', 'LON.GROUP.VIEW', 'COM.SMS.VIEW', 'COM.SMS.CREATE', 'SET.FILE.VIEW'],
   'Finance officer': [...VIEW_REPORTS, 'RPT.BS.EXPORT', 'RPT.PL.EXPORT', 'RPT.TRIAL.EXPORT', 'RPT.CASHFLOW.EXPORT', 'RPT.LEDGER.EXPORT', 'FIN.JOURNAL.VIEW', 'FIN.JOURNAL.CREATE', 'FIN.JOURNAL.EDIT', 'FIN.JOURNAL.SUBMIT', 'FIN.JOURNAL.PRINT',
     'FIN.JOURNAL.EXPORT', 'FIN.ACCOUNT.VIEW', 'FIN.PERIOD.VIEW', 'FIN.RATE.VIEW', 'CSH.BANK.VIEW', 'CSH.RECON.VIEW', 'CSH.RECON.CREATE', 'CSH.RECEIVE.VIEW', 'CSH.RECEIVE.CREATE', 'CSH.SPEND.VIEW',
     'CSH.TRANSFER.VIEW', 'CSH.TRANSFER.CREATE', 'CSH.BRANCH.VIEW', 'CSH.BRANCH.CREATE', 'CSH.BRANCH.RECEIVE', 'LON.PORTFOLIO.VIEW', 'LON.RISK.VIEW', 'LON.REPAYMENT.VIEW', 'SET.FILE.VIEW', 'SET.FILE.CREATE'],
@@ -111,9 +114,10 @@ if (command === 'branches') {
   for (const [i, v] of rows.entries()) {
     const code = v('Code').toUpperCase();
     if (!code || !v('Name')) { console.log(`  line ${i + 2}: needs a Code and a Name`); problems++; continue; }
-    if (have.has(code)) { skipped++; continue; }
+    const named = have.get(code);
+    if (named && !(named.headOffice && /^(y|yes|true|1)$/i.test(v('HeadOffice')))) { skipped++; continue; }
     // Sign-up already made a head office. A head office row renames it (its code stays, because document numbers are built on it) instead of adding a second one.
-    const existingHead = [...have.values()].find(b => b.headOffice);
+    const existingHead = named ?? [...have.values()].find(b => b.headOffice);
     if (/^(y|yes|true|1)$/i.test(v('HeadOffice')) && existingHead) {
       if (!DRY) {
         const u = await call('PUT', `/api/branches/${existingHead.id}`, { code: existingHead.code, name: v('Name'), address: v('Address') || null, phone: v('Phone') || null, email: v('Email') || null, headOffice: true, active: true });
@@ -206,6 +210,146 @@ if (command === 'approve-clients') {
   }
   console.log(`  ${approved} ${DRY ? 'would be ' : ''}approved, ${failed} failed. ${noId > 0 ? 'Clients with no national ID are left pending.' : ''}`);
 }
-if (!['roles', 'branches', 'users', 'clients', 'approve-clients'].includes(command)) { console.error(`Unknown command "${command}". Run with no arguments to see the list.`); stop(); }
+
+// ---- the account that migrated loans are paid out of and repaid into, so the real bank is not touched
+if (command === 'clearing') {
+  const money = list((await call('GET', '/api/trade-options')).body?.moneyAccounts);
+  const found = money.find(a => /migration clearing/i.test(a.name));
+  if (found) console.log(`  already there: ${found.name}`);
+  else if (DRY) console.log('  would create the cash account "Migration clearing"');
+  else {
+    const base = (await call('GET', '/api/companies')).body?.items?.find(c => c.id === company)?.baseCurrency ?? opt('currency', 'USD');
+    const r = await call('POST', '/api/bank-accounts', { accountType: 'CASH', bankName: 'Migration clearing', accountName: 'Migration clearing', currencyCode: base, showOnInvoices: false, active: true });
+    console.log(r.status < 300 ? `  created the cash account "Migration clearing" in ${base}` : `  FAILED: ${detail(r)}`);
+  }
+}
+
+// ---- loans and their repayments, replayed from files in date order through the same steps as the screens
+if (command === 'loans') {
+  const today = new Date().toISOString().slice(0, 10);
+  const loanFile = positional[0], payFile = positional[1];
+  if (!loanFile) { console.error('Give loans.csv, and repayments.csv if there are repayments.'); stop(); }
+  const date = s => {
+    s = (s ?? '').trim(); const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s) ?? (x => x && [x[0], x[3], x[2], x[1]])(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s));
+    if (!m) return null;
+    const iso = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+    const d = new Date(iso + 'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
+  };
+  const number = s => { const n = Number(String(s ?? '').replace(/,/g, '').trim()); return s === '' || Number.isNaN(n) ? null : n; };
+  const norm = s => (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const RATEF = { PERANNUM: 'PER_ANNUM', ANNUM: 'PER_ANNUM', ANNUAL: 'PER_ANNUM', YEAR: 'PER_ANNUM', YEARLY: 'PER_ANNUM', PERMONTH: 'PER_MONTH', MONTH: 'PER_MONTH', MONTHLY: 'PER_MONTH', PERWEEK: 'PER_WEEK', WEEK: 'PER_WEEK', WEEKLY: 'PER_WEEK', PERDAY: 'PER_DAY', DAY: 'PER_DAY', DAILY: 'PER_DAY' };
+  const METHOD = { FLAT: 'FLAT', REDUCING: 'REDUCING', REDUCINGBALANCE: 'REDUCING', DECLINING: 'REDUCING' };
+  const FREQ = { DAILY: 'DAILY', WEEKLY: 'WEEKLY', FORTNIGHTLY: 'FORTNIGHTLY', BIWEEKLY: 'FORTNIGHTLY', MONTHLY: 'MONTHLY' };
+
+  // what already exists
+  const branches = await branchByCode();
+  const products = new Map(list((await call('GET', '/api/lending/products')).body).map(p => [p.name.toLowerCase(), p]));
+  const pages = async path => { const out = []; for (let p = 0; ; p++) { const r = (await call('GET', `${path}${path.includes('?') ? '&' : '?'}size=200&page=${p}`)).body; const items = list(r); out.push(...items); if (!items.length || out.length >= (r.total ?? out.length)) break; } return out; };
+  const clients = new Map((await pages('/api/lending/clients')).filter(c => c.nationalId).map(c => [norm(c.nationalId), c]));
+  const users = new Map((await pages('/api/users')).map(u => [u.email.toLowerCase(), u.id]));
+  const migrated = new Map();
+  for (const a of await pages('/api/lending/applications')) { const m = /^Migrated: (.+)$/.exec(a.notes ?? ''); if (m) migrated.set(m[1], a); }
+  const clearingText = opt('clearing', 'Migration clearing').toLowerCase();
+  const money = list((await call('GET', '/api/trade-options')).body?.moneyAccounts).find(a => a.name.toLowerCase().includes(clearingText));
+
+  // read and check the two files
+  const problems = [];
+  const bad = (line, kind, ref, msg) => problems.push({ line, kind, ref, msg });
+  const loans = new Map();
+  records(readFileSync(loanFile, 'utf8')).forEach((v, i) => {
+    const line = i + 2, ref = v('LoanRef');
+    if (!ref) return bad(line, 'loan', '', 'needs a LoanRef');
+    if (loans.has(ref)) return bad(line, 'loan', ref, 'LoanRef repeated');
+    const b = branches.get(v('Branch').toUpperCase()), c = clients.get(norm(v('NationalId'))), p = products.get(v('Product').toLowerCase());
+    const amount = number(v('Amount')), disbursed = date(v('DisbursedOn')), firstDue = date(v('FirstDueOn'));
+    const rate = v('InterestRate') === '' ? null : number(v('InterestRate')), inst = v('Instalments') === '' ? null : number(v('Instalments'));
+    const rateF = v('RateFrequency') ? RATEF[norm(v('RateFrequency'))] : null, method = v('Method') ? METHOD[norm(v('Method'))] : null, freq = v('Frequency') ? FREQ[norm(v('Frequency'))] : null;
+    const officer = v('OfficerEmail') ? users.get(v('OfficerEmail').toLowerCase()) : null;
+    const why = !b ? `unknown branch "${v('Branch')}"` : !c ? `no client with national ID "${v('NationalId')}"` : c.status !== 'APPROVED' ? `client ${c.fullName} is ${c.status.toLowerCase()}: approve first`
+      : c.branchId !== b.id ? `client ${c.fullName} belongs to another branch` : !p ? `unknown product "${v('Product')}"` : (v('Currency') || p.currencyCode) !== p.currencyCode ? `product is in ${p.currencyCode}, the loan says ${v('Currency')}`
+      : amount === null || amount <= 0 ? 'Amount is not a positive number' : !disbursed ? 'DisbursedOn is not a date (write 2025-03-14)' : disbursed > today ? 'DisbursedOn is in the future' : !firstDue ? 'FirstDueOn is not a date'
+      : firstDue <= disbursed ? 'FirstDueOn must be after DisbursedOn' : v('InterestRate') !== '' && rate === null ? 'InterestRate is not a number' : v('Instalments') !== '' && (inst === null || inst < 1 || !Number.isInteger(inst)) ? 'Instalments must be a whole number'
+      : v('RateFrequency') && !rateF ? `RateFrequency "${v('RateFrequency')}" not understood (per month, per annum, per week, per day)` : v('Method') && !method ? `Method "${v('Method')}" not understood (flat or reducing)`
+      : v('Frequency') && !freq ? `Frequency "${v('Frequency')}" not understood (daily, weekly, fortnightly, monthly)` : v('OfficerEmail') && !officer ? `no user with email ${v('OfficerEmail')}` : null;
+    if (why) return bad(line, 'loan', ref, why);
+    loans.set(ref, { ref, line, branch: b, client: c, product: p, amount, disbursed, firstDue, purpose: v('Purpose') || 'Migrated loan', officer,
+      terms: { feeType: p.feeType, feeValue: p.feeValue, interestRate: rate ?? p.interestRate, rateFrequency: rateF ?? p.rateFrequency, method: method ?? p.method, repaymentFrequency: freq ?? p.repaymentFrequency,
+        instalments: inst ?? p.instalments, penaltyType: p.penaltyType, penaltyRate: p.penaltyRate, penaltyBase: p.penaltyBase, penaltyFrequency: p.penaltyFrequency, graceDays: p.graceDays }, payments: [] });
+  });
+  if (payFile) records(readFileSync(payFile, 'utf8')).forEach((v, i) => {
+    const line = i + 2, ref = v('LoanRef'), l = loans.get(ref), paid = date(v('PaidOn')), amount = number(v('Amount'));
+    const why = !l ? 'LoanRef is not in the loans file (or that loan has a problem)' : !paid ? 'PaidOn is not a date (write 2025-03-14)' : paid > today ? 'PaidOn is in the future' : paid < l.disbursed ? 'PaidOn is before the loan was paid out'
+      : amount === null || amount <= 0 ? 'Amount is not a positive number' : null;
+    if (why) return bad(line, 'repayment', ref, why);
+    l.payments.push({ line, date: paid, amount, reference: v('Reference') || `MIG ${ref}` });
+  });
+  const clearingNote = money ? '' : ` (create it first with the "clearing" command, or name another with --clearing)`;
+  if (!money) bad(0, 'setup', '', `no cash or bank account called "${opt('clearing', 'Migration clearing')}"${clearingNote}`);
+  const reportFile = opt('report', 'loader-report.csv');
+  const writeReport = () => writeFileSync(reportFile, csvOf([['Line', 'Kind', 'LoanRef', 'Problem'], ...problems.map(p => [p.line, p.kind, p.ref, p.msg])]));
+  if (problems.length) {
+    console.log(`  ${problems.length} problems in the files:`); problems.slice(0, 40).forEach(p => console.log(`    ${p.kind} line ${p.line}${p.ref ? ' ' + p.ref : ''}: ${p.msg}`));
+    if (problems.length > 40) console.log(`    ... and ${problems.length - 40} more, all in ${reportFile}`);
+    writeReport();
+    if (!argv.includes('--skip-bad') || !money) { console.log(`  Fix them and run again. Nothing was loaded. (--skip-bad loads the rest and leaves these out.)`); stop(); }
+    console.log('  --skip-bad: loading everything else');
+  }
+  const totalPay = [...loans.values()].reduce((s, l) => s + l.payments.length, 0);
+  console.log(`  ${loans.size} loans and ${totalPay} repayments to load${[...loans.keys()].filter(r => migrated.has(r)).length ? `; ${[...loans.keys()].filter(r => migrated.has(r)).length} loans are already in and will be continued, not repeated` : ''}`);
+  if (DRY) { console.log('  The files are clean. Nothing was loaded (dry run).'); }
+  else {
+    // the order the work is done in: by date, so interest, penalties and arrears come out as they did
+    const events = []; let seq = 0;
+    const add = (d, order, type, data) => events.push({ date: d, order, type, seq: seq++, ...data });
+    for (const l of loans.values()) { add(l.disbursed, 1, 'disburse', { l }); l.payments.forEach(p => add(p.date, 2, 'pay', { l, p })); }
+    if (argv.includes('--accrue')) {
+      const first = [...loans.values()].reduce((m, l) => l.disbursed < m ? l.disbursed : m, today);
+      for (let [y, m] = first.split('-').map(Number); ; ) { const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); if (`${y}-${String(m).padStart(2, '0')}-01` > today) break; add(end > today ? today : end, 9, 'accrue', {}); if (++m > 12) { m = 1; y++; } }
+    }
+    events.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.order - b.order || a.seq - b.seq);
+    const stats = { created: 0, continued: 0, repaid: 0, skippedRepayments: 0, refusedRepayments: 0, failedLoans: 0, accruals: 0, disbursed: 0, collected: 0 };
+    const failedRefs = new Set(); let n = 0;
+    for (const e of events) {
+      if (++n % 250 === 0) console.log(`  ${n} of ${events.length} (${e.date})`);
+      if (e.type === 'accrue') { const r = await call('POST', '/api/lending/interest-accrual', { date: e.date }); if (r.status < 300) stats.accruals++; continue; }
+      const l = e.l;
+      if (e.type === 'disburse') {
+        const bId = l.branch.id; let app = migrated.get(l.ref), id = app?.id, status = app?.status;
+        if (!id) {
+          const r = await call('POST', '/api/lending/applications', { clientId: l.client.id, productId: l.product.id, amount: l.amount, currencyCode: l.product.currencyCode, purpose: l.purpose, notes: `Migrated: ${l.ref}`, firstDueDate: l.firstDue, terms: l.terms }, bId);
+          if (r.status >= 300) { bad(l.line, 'loan', l.ref, `not created: ${detail(r)}`); failedRefs.add(l.ref); stats.failedLoans++; continue; }
+          id = r.body.id; status = 'PENDING'; stats.created++;
+        } else stats.continued++;
+        l.id = id;
+        if (['PENDING', 'SUBMITTED', 'REFERRED', 'APPROVED'].includes(status)) {
+          if (status !== 'APPROVED') {
+            let a = await call('POST', `/api/lending/applications/${id}/approve`, {}, bId);
+            if (a.status >= 300 && /Refer it to head office/.test(JSON.stringify(a.body))) { await call('POST', `/api/lending/applications/${id}/refer`, { note: 'Above the branch limit: moved from the old system' }, bId); a = await call('POST', `/api/lending/applications/${id}/head-office/approve`, { note: 'Moved from the old system' }); }
+            if (a.status >= 300 && !/already/i.test(JSON.stringify(a.body))) { bad(l.line, 'loan', l.ref, `not approved: ${detail(a)}`); failedRefs.add(l.ref); stats.failedLoans++; continue; }
+          }
+          const d = await call('POST', `/api/lending/applications/${id}/disburse`, { accountId: money.id, date: l.disbursed }, bId);
+          if (d.status >= 300) { bad(l.line, 'loan', l.ref, `not paid out: ${detail(d)}`); failedRefs.add(l.ref); stats.failedLoans++; continue; }
+          if (l.officer) await call('PUT', `/api/lending/applications/${id}/officer`, { officerId: l.officer }, bId);
+        }
+        stats.disbursed += l.amount; continue;
+      }
+      if (failedRefs.has(l.ref) || !l.id) { stats.refusedRepayments++; continue; }
+      if (!l.done) { // what is already recorded on a loan that was started on an earlier run, so nothing is entered twice
+        l.done = new Map();
+        if (migrated.has(l.ref)) for (const r of list((await call('GET', `/api/lending/applications/${l.id}`, null, l.branch.id)).body?.repayments).filter(r => r.status === 'POSTED')) { const k = `${r.date}|${Number(r.amount).toFixed(2)}`; l.done.set(k, (l.done.get(k) ?? 0) + 1); }
+      }
+      const key = `${e.p.date}|${e.p.amount.toFixed(2)}`;
+      if ((l.done.get(key) ?? 0) > 0) { l.done.set(key, l.done.get(key) - 1); stats.skippedRepayments++; continue; }
+      const r = await call('POST', `/api/lending/applications/${l.id}/repayments`, { accountId: money.id, date: e.p.date, amount: e.p.amount, reference: e.p.reference }, l.branch.id);
+      if (r.status < 300) { stats.repaid++; stats.collected += e.p.amount; } else { bad(e.p.line, 'repayment', l.ref, `${e.p.date} ${e.p.amount}: ${detail(r)}`); stats.refusedRepayments++; }
+    }
+    console.log(`\n  Loans: ${stats.created} created, ${stats.continued} continued from an earlier run, ${stats.failedLoans} failed. Total paid out ${stats.disbursed.toFixed(2)}.`);
+    console.log(`  Repayments: ${stats.repaid} recorded (${stats.collected.toFixed(2)}), ${stats.skippedRepayments} were already there, ${stats.refusedRepayments} refused.${argv.includes('--accrue') ? ` Interest accrual runs: ${stats.accruals}.` : ''}`);
+    if (problems.length) { writeReport(); console.log(`  The problems are listed in ${reportFile}. Fix the files and run the same command again: what is already loaded is not repeated.`); }
+    console.log('  Next: compare Portfolio and Arrears, and Portfolio Risk, with the old register branch by branch. The "Migration clearing" account now holds the net cash effect of these loans; clear it with the opening journal.');
+  }
+}
+
+if (!['roles', 'branches', 'users', 'clients', 'approve-clients', 'clearing', 'loans'].includes(command)) { console.error(`Unknown command "${command}". Run with no arguments to see the list.`); stop(); }
 
 } catch (e) { if (!(e instanceof Stop)) { console.error(e.message ?? e); process.exitCode = 1; } }

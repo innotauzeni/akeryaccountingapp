@@ -143,6 +143,9 @@ export const routes: Routes = [
         data: { permission: 'PLT.RESELL.VIEW' },
         loadComponent: () => import('./features/email/email-credits').then(m => m.EmailCredits),
       },
+      { path: 'platform/sms', canActivate: [permitted], data: { permission: 'PLT.SMS.VIEW' }, loadComponent: () => import('./features/sms/sms-providers').then(m => m.SmsProviders) },
+      { path: 'platform/sms-credits', canActivate: [permitted], data: { permission: 'PLT.SMSRESELL.VIEW' }, loadComponent: () => import('./features/sms/sms-credits').then(m => m.SmsCredits) },
+      { path: 'sms', canActivate: [permitted], data: { permission: 'COM.SMS.VIEW' }, loadComponent: () => import('./features/sms/sms').then(m => m.Sms) },
       {
         path: 'bulk-email',
         canActivate: [permitted],

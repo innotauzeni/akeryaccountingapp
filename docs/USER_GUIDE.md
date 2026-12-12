@@ -1059,3 +1059,15 @@ The list has New Year's Day, Robert Gabriel Mugabe National Youth Day (21 Feb), 
 ## 99. Company codes
 
 A company's code is made for it: three letters from its name and its own number, such as **YAM-2371** for Yambukai Microfinance. It happens when an organisation signs up and when a company is added with the code left empty. A code typed in by hand is kept, and editing a company with the code left blank leaves its code alone. Companies that carried the old code C01 were given new ones.
+
+## 100. SMS: reminders, receipts and messages to clients, and reselling credits
+
+**For the platform owner.** Platform Control, **SMS Gateways**: connect the services that carry the messages. Choose Nhume, eSolutions, Twilio, Africa's Talking, or Custom API for any other gateway that takes a web request. Enter its keys (they are stored encrypted and never shown again), the sender name or number, and what one message costs you. **Send a test** sends a real message and shows the gateway's own refusal if it fails; Nhume, Twilio and Africa's Talking also report what is left on your account there. One gateway is the default.
+
+**Selling credits.** Platform Control, **SMS Reselling**: choose an organisation, switch SMS on, pick its gateway (or leave the default), set the sender name it uses, and add credits, noting what it paid. Tick **Raise an invoice** to add a matching invoice. The page shows credits sold, what you received, message parts sent and what the gateways charged you. One credit is one part of a message: 160 characters, or 153 each when a message is longer, and 70 (67) if it has accents or symbols outside the standard alphabet. A message the gateway refuses gives its credit back. Adding credits or changing the gateway never changes the sender name or price unless you type a new one.
+
+**For an organisation.** **SMS** (under Customer): credits left, a box to send (to numbers you type, to every client behind on payments, or to every client with a running loan), a cost check before sending, and a list of every message with its status: sent, delivered or failed with the reason. **Check delivery** asks the gateway what became of recent messages (this also happens by itself every few minutes).
+
+**Automatic messages**, set under Settings, SMS: a receipt when a repayment is recorded; a notice when a loan is paid out; reminders a set number of days before an instalment is due (for example 3 and 1) and after it is missed (for example 1, 7 and 14). Each message has wording you can change, with words in braces filled in for each client. Reminders go out every morning at 7, and **Send today's reminders now** runs them on demand; nobody is reminded twice for the same instalment. Numbers starting 0 are given the country code in the settings (263 for Zimbabwe).
+
+Not covered: WhatsApp, two-way replies, scheduled campaigns for later, and delivery reports from Africa's Talking and custom gateways (they stay as sent). Each gateway was built from its published interface and tested against a stand-in server, not against a live account.

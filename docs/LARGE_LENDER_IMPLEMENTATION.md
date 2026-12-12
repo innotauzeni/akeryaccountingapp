@@ -191,9 +191,9 @@ This is the slowest part and the part that decides whether the lender trusts the
 | Roles and users | `bulk.mjs roles` and `users` | Section 4.5 |
 | Customers (loan clients) | `bulk.mjs clients`, one file for each branch | Up to any size: it sends them in batches |
 | Client approval | `bulk.mjs approve-clients` | After the checks in 5.3 |
-| Guarantors, collateral, scanned documents | By hand for each client, as loans are renewed | No import. Load them for running loans first |
+| Guarantors, collateral, scanned documents | By hand for each client | No import. Load them for the running loans first |
 | Opening balances (bank, equity, payables, fixed assets) | One opening journal at the cut-over date | From the old trial balance, excluding the loan accounts if the loans are loaded one by one |
-| Running loans and their repayments | See 5.5 | The biggest decision |
+| Running loans and their repayments | `bulk.mjs loans`, see 5.5 | The biggest decision. Clients must be loaded and approved first |
 | Staff for payroll | By hand or a script | Only if the system will run payroll |
 
 ### 5.2 Customers
@@ -243,7 +243,7 @@ Imported clients start as **pending**. A client must be approved before a loan c
 
 ### 5.5 The running loans: the biggest decision
 
-There is no import screen for loans. There are two ways to bring the running loans over. Decide with the finance manager and the auditors, because they give different books.
+There is no import screen for loans, but the loader tool (below) loads them from files. There are two ways to bring the running loans over. Decide with the finance manager and the auditors, because they give different books.
 
 | | **A. Cut over at a date** | **B. Replay the history** |
 |---|---|---|
@@ -256,15 +256,18 @@ There is no import screen for loans. There are two ways to bring the running loa
 
 **Recommendation for a lender of this size: B for every loan that is running at the cut-over date, with no history for loans that were already closed.** The old system, or a read-only copy of it, keeps the closed history.
 
-How B is done. The system's own interface is used, so every rule and every ledger entry applies. The demonstration company was built this way from code: `tools/demo/microfinance-seed.mjs` creates clients, applications, approvals, disbursements and repayments in date order, reads each loan's schedule, and enters each instalment on its date. The same method loads a real file of loans and repayments. Timing, measured: about 13 calls a second, so 5,000 running loans with an average of 6 repayments each is about two to three hours of loading. Run it overnight, branch by branch.
+How B is done, with the loader. The loader reads two files and replays them through the same steps as the screens (create the application, approve it, pay it out, record each repayment), so every rule and every ledger entry applies and every action is in the audit trail. It works in date order across all loans, so interest, penalties and days late come out as they would have.
 
-> NOTE: **A loans-and-repayments loader that reads files is not built yet.** It is a small piece of work (one to two weeks, including testing) once the file layouts in Annex B are agreed. Ask the lender for the loans and repayments files now, in those layouts, so the loader can be tested on their own data in the pilot.
+1. **Create the clearing account once:** `node tools/onboarding/bulk.mjs clearing ...`. It makes a cash account called Migration clearing. Loans are paid out of it and repayments are paid into it, so the real bank accounts are not touched.
+2. **Create a migration product** in Loan, Products: no fee, no insurance, a smallest amount of 1 and a very large largest amount, so that old loans outside today's product limits are not refused. The file chooses the rate, method, instalments and frequency for each loan, and blanks take the product's values.
+3. **Check the files without loading anything:** `node tools/onboarding/bulk.mjs loans loans.csv repayments.csv --dry-run ...`. It checks every row and lists every problem with its line number and reason: an unknown branch or national ID, a client who is not approved yet or belongs to another branch, an unknown product, a date that is not a date or is in the future, a repayment dated before its loan, a repayment for a loan that is not in the file. It writes the list to `loader-report.csv` and loads nothing until the files are clean.
+4. **Load:** the same command without `--dry-run`. Add `--accrue` if the lender counts interest as it is earned: it runs the month-end interest accrual as the history is replayed. Loans above a branch's limit are sent to head office and approved there with a note, and the loan is given the officer named in the file.
+5. **If it stops or some rows are refused, run the same command again.** A loan is recognised by the old reference kept in its notes, and a repayment by its date and amount, so nothing is entered twice. A refused repayment (for example, more than the system thinks is owed because the old system charged a penalty or interest differently) is listed in the report and is **never forced**. Each one has to be understood and the difference agreed with the lender.
+6. **Do the branches one at a time**, reconcile each (5.6), and only then load the next.
 
-Whichever way is chosen:
+Timing, measured on a laptop that was also running the database: 150 loans with 450 repayments loaded in 36 seconds, about 17 records a second. At that speed 5,000 running loans with an average of 6 repayments each (35,000 records) take about 35 minutes. Allow double for a busy server, and more with `--accrue`. Run it outside working hours. The financial years must already exist back to the earliest loan, because history is posted on its true dates.
 
-- ☐ The disbursement of a migrated loan should not move real bank money. Create a **migration clearing** account (a bank-type account) and use it as the account the money "left", so the bank is unaffected. Its balance, after all loans are in, equals the opening loan book and is cleared against the opening journal.
-- ☐ Use a **migration product** with no fee and no insurance for migrated loans, so no income is booked twice.
-- ☐ Load one branch, reconcile it (5.6), then the next.
+**After the replay**, the Migration clearing account holds the net cash effect of the loans. It is cleared by the opening journal (5.4): post it from the old trial balance for every account **except** the ones the loader rebuilt (loans to clients, loan interest, fee and penalty income, interest receivable, loan allowance), take the retained earnings **less the loan income that was replayed** (or it is counted twice), and add one line that sets Migration clearing back to zero. If the journal does not balance by exactly that line, the replayed loans differ from the old books, and the reconciliation in 5.6 will show where. Agree this journal with the lender's accountant on one branch first.
 
 ### 5.6 Reconciliation: the proof that the data is right
 
@@ -455,11 +458,11 @@ Teach this to finance and the credit manager early, and use it in the pilot.
 Tell the lender these on the first day. A client who learns them at go-live loses trust.
 
 - It does **not produce the returns required by the regulator.** The reports give the figures and the return is completed from them.
-- It does **not send SMS or WhatsApp reminders.**
+- It sends **SMS** (reminders, receipts, payout notices and messages to clients) through a gateway the platform owner connects, and each organisation buys credits. It does **not send WhatsApp messages**.
 - It does **not collect money from mobile wallets or banks automatically.** Repayments are recorded by staff, one at a time or from a collection sheet. Bank statement lines can be matched to receipts.
 - It does **not check credit bureaus.**
 - It does **not give customers a login** to see their own loans.
-- It does **not import loans, guarantors, collateral or documents** from files. See 5.5.
+- It does **not import guarantors, collateral or scanned documents** from files. Loans and repayments are loaded by the loader tool (5.5).
 - It does **not collect a late group member's debt from the rest of the group.** The group rule only stops new lending.
 - It does **not undo a whole month-end interest run.** A wrong run is corrected with a journal.
 - Single sign-in with the company's own accounts has been tested only against a test provider, not Microsoft, Google or Okta.
@@ -504,8 +507,8 @@ Keep this open for the whole project. Tick as you finish.
 - ☐ Cut-over date chosen (first of a month)
 - ☐ Opening journal posted; banks reconciled
 - ☐ Loan path chosen (A or B); loan and repayment files received and checked
-- ☐ Migration clearing account and migration product created
-- ☐ Loans for the pilot branches loaded; reconciliation signed
+- ☐ Migration clearing account (`clearing` command) and migration product created
+- ☐ Loan and repayment files pass `loans --dry-run`; loaded branch by branch; refused repayments explained; reconciliation signed
 - ☐ **Gate 3**
 
 ### Training (weeks 5 to 14, by wave)
@@ -553,7 +556,7 @@ Keep this open for the whole project. Tick as you finish.
 | 12 to 22 | Waves of 8 to 10 branches, a fortnight apart |
 | 22 onward | Hypercare, handover, closure |
 
-Allow two to three weeks more if the loan and repayment loader has to be built. A national lender with 40 or more branches should expect five to six months from the start of discovery to the last branch live.
+A national lender with 40 or more branches should expect five to six months from the start of discovery to the last branch live.
 
 ## Annex B. File layouts
 
@@ -580,15 +583,19 @@ Save every file as CSV with commas. The first line holds the headings. Quote any
 |---|---|---|---|---|---|---|---|---|---|---|
 | Tendai Moyo | 63-123456 A 42 | 1985-04-27 | 0771234567 | | 12 Main Street | Harare | Zimbabwe | Self-employed | 450 | Rudo Moyo (spouse) |
 
-**loans.csv** (for the loan loader, to be agreed with the lender)
+**loans.csv** (one line for each running loan; the terms may be left blank to take the migration product's values)
 
-| LoanRef | Branch | NationalId | Product | Amount | Currency | DisbursedOn | FirstDueOn | InterestRate | RateFrequency | Method | Instalments | Frequency | OfficerEmail |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| LoanRef | Branch | NationalId | Product | Amount | Currency | DisbursedOn | FirstDueOn | InterestRate | RateFrequency | Method | Instalments | Frequency | OfficerEmail | Purpose |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| OLD-0001 | BYO | 63-123456 A 42 | Migration loan | 1000 | USD | 2026-01-10 | 2026-02-10 | 5 | per month | reducing | 4 | monthly | lo.byo@lender.co.zw | Stock |
 
-**repayments.csv** (every payment of every running loan, in date order)
+Dates are written year-month-day. RateFrequency is per month, per annum, per week or per day. Method is flat or reducing. Frequency is daily, weekly, fortnightly or monthly. LoanRef is the old system's own number and is kept in the loan's notes.
+
+**repayments.csv** (every payment of every running loan; the loader puts them in date order)
 
 | LoanRef | PaidOn | Amount | Reference |
 |---|---|---|---|
+| OLD-0001 | 2026-02-10 | 300 | RCPT 5512 |
 
 **Opening journal** (one line for each account): account code, debit, credit, as at the cut-over date.
 
@@ -603,6 +610,8 @@ All commands are run from the project folder with Node. Every command takes `--a
 | `users users.csv --out credentials.csv` | Creates the users with random passwords, gives them their role at their branches, and writes the passwords to a file |
 | `clients clients.csv --branch HO [--chunk 500]` | Loads a branch's customers in batches. It stops before loading if any national ID is repeated or any row is bad |
 | `approve-clients [--branch HO] [--note "..."]` | Approves the pending clients that have a national ID |
+| `clearing` | Creates the cash account Migration clearing that moved loans are paid out of and repaid into |
+| `loans loans.csv [repayments.csv] [--accrue] [--skip-bad] [--clearing "name"] [--report file.csv]` | Checks, then replays loans and repayments in date order. Run again to continue: nothing is entered twice |
 
 Because the tool calls the same programme interface as the screens, every rule applies, every action is in the audit trail, and a user who may not do something on the screen may not do it with the tool.
 
@@ -645,7 +654,7 @@ Go-back criteria: written before the first wave. Record the exact time each step
 |---|---|---|
 | The old data is worse than expected | High | Start cleaning in week 2. Use the dry run. Never load a file that fails it |
 | Customer files with no national ID | High | Load them, but do not approve. Collect the numbers branch by branch |
-| The loan and repayment files arrive late | High | Ask in week 1. Agree the layout in Annex B. Build and test the loader on a pilot sample |
+| The loan and repayment files arrive late | High | Ask in week 1. Agree the layout in Annex B. Test the loader on a pilot sample as soon as the first file arrives |
 | Branches with poor connections | Medium | Check each link before its wave. Put those branches last |
 | Staff do not use the system | Medium | Switch the old system to read-only on the day. Champions on the floor. Management reads the new reports |
 | Month-end figures do not match the old | Medium | Reconcile before go-live, not after. Document every accepted difference |
