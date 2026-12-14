@@ -30,7 +30,7 @@ class CrmController {
 
     record Opportunity(@NotBlank @Size(max = 150) String title, Long leadId, Long partyId, @NotBlank String stage,
                        @NotNull @PositiveOrZero @Digits(integer = 14, fraction = 4) BigDecimal amount, @Min(0) @Max(100) int probability,
-                       LocalDate expectedClose) {
+                       LocalDate expectedClose, @Size(max = 200) String lostReason, @Size(max = 200) String nextStep) {
     }
 
     record Activity(@NotBlank @Pattern(regexp = "CALL|MEETING|EMAIL|VISIT|TASK") String kind, @NotBlank @Size(max = 200) String subject,
@@ -43,8 +43,12 @@ class CrmController {
     private final JdbcClient jdbc;
     private final PartyRepository parties;
     private final LogService logs;
+    private final LeadScoring scoring;
+    private final CrmScope scope;
 
-    CrmController(JdbcClient jdbc, PartyRepository parties, LogService logs) {
+    CrmController(JdbcClient jdbc, PartyRepository parties, LogService logs, LeadScoring scoring, CrmScope scope) {
+        this.scope = scope;
+        this.scoring = scoring;
         this.jdbc = jdbc;
         this.parties = parties;
         this.logs = logs;
@@ -53,9 +57,16 @@ class CrmController {
     @GetMapping("/leads")
     @PreAuthorize("hasAnyAuthority('CRM.LEAD.VIEW', 'CRM.PIPELINE.VIEW', 'CRM.ACTIVITY.VIEW')")
     List<Map<String, Object>> leads() {
-        return rows("""
-                select id, name, contact, phone, email, source, status, owner, notes, party_id partyId, cast(created_at as date) createdOn
-                from crm_lead where company_id = ? and tenant_id = ? order by id desc limit 2000""");
+        return scoring.scored();
+    }
+
+    /** One page of leads, searched, filtered and ordered in the database, so a company with tens of thousands of leads is as quick as one with a hundred. */
+    @GetMapping("/leads/page")
+    @PreAuthorize("hasAnyAuthority('CRM.LEAD.VIEW', 'CRM.PIPELINE.VIEW', 'CRM.ACTIVITY.VIEW')")
+    LeadScoring.Page leadPage(@RequestParam(required = false) String q, @RequestParam(required = false) String status, @RequestParam(required = false) String grade,
+                              @RequestParam(required = false) String owner, @RequestParam(defaultValue = "score") String sort,
+                              @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return scoring.page(q, status, grade, owner, sort, page, size);
     }
 
     @PostMapping("/leads")
@@ -76,6 +87,7 @@ class CrmController {
         jdbc.sql("update crm_lead set name = ?, contact = ?, phone = ?, email = ?, source = ?, notes = ?, "
                         + "status = if(status = 'CONVERTED', status, coalesce(?, status)) where id = ?")
                 .params(Arrays.asList(r.name().trim(), r.contact(), r.phone(), r.email(), r.source(), r.notes(), status, id)).update();
+        scoring.changed(id);
     }
 
     /** The lead becomes a customer, and its opportunities and follow-ups go with it. */
@@ -98,6 +110,7 @@ class CrmController {
         party.setEmail(lead.email());
         parties.saveAndFlush(party);
         jdbc.sql("update crm_lead set party_id = ?, status = 'CONVERTED' where id = ?").params(party.getId(), id).update();
+        scoring.changed(id);
         jdbc.sql("update crm_opportunity set party_id = ? where lead_id = ?").params(party.getId(), id).update();
         jdbc.sql("update crm_activity set party_id = ? where lead_id = ?").params(party.getId(), id).update();
         logs.audit("CONVERT", "Lead", id, null, Map.of("customer", party.getId()));
@@ -109,9 +122,16 @@ class CrmController {
     Map<String, Object> opportunities() {
         return Map.of("opportunities", rows("""
                         select o.id, o.title, o.lead_id leadId, o.party_id partyId, coalesce(p.name, l.name) who, o.stage, o.amount, o.probability,
-                          cast(o.expected_close as char) expectedClose, o.owner
+                          cast(o.expected_close as char) expectedClose, o.owner, o.lost_reason lostReason, o.next_step nextStep, o.quotation_id quotationId,
+                          o.discount_percent discountPercent, o.approval_status approvalStatus, (select count(*) from crm_opportunity_line z where z.opportunity_id = o.id) lineCount,
+                          (select q.order_number from sales_order q where q.id = o.quotation_id) quotationNumber,
+                          datediff(utc_date(), cast(o.created_at as date)) ageDays,
+                          datediff(utc_date(), cast(greatest(o.created_at,
+                            coalesce((select max(h.changed_at) from crm_stage_history h where h.opportunity_id = o.id), o.created_at),
+                            coalesce((select max(a.done_at) from crm_activity a where a.opportunity_id = o.id), o.created_at),
+                            coalesce((select max(n.created_at) from crm_note n where n.opportunity_id = o.id), o.created_at)) as date)) idleDays
                         from crm_opportunity o left join party p on p.id = o.party_id left join crm_lead l on l.id = o.lead_id
-                        where o.company_id = ? and o.tenant_id = ? order by o.expected_close is null, o.expected_close, o.id desc limit 2000"""),
+                        where o.company_id = ? and o.tenant_id = ? and (o.closed_at is null or o.closed_at >= utc_timestamp(6) - interval 90 day) /*scope*/ order by o.expected_close is null, o.expected_close, o.id desc limit 3000""".replace("/*scope*/", scope.and("o.owner"))),
                 "customers", rows("select id, name from party where company_id = ? and tenant_id = ? and kind = 'CUSTOMER' and active and not is_deleted order by name"),
                 "stages", STAGES);
     }
@@ -121,9 +141,14 @@ class CrmController {
     void addOpportunity(@Valid @RequestBody Opportunity r) {
         check(r);
         RequestContext c = RequestContext.get();
-        jdbc.sql("insert into crm_opportunity (tenant_id, company_id, title, lead_id, party_id, stage, amount, probability, expected_close, owner, created_at) "
-                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
-                .params(Arrays.asList(c.tenantId(), c.companyId(), r.title().trim(), r.leadId(), r.partyId(), r.stage(), r.amount(), r.probability(), r.expectedClose(), c.actor())).update();
+        jdbc.sql("insert into crm_opportunity (tenant_id, company_id, title, lead_id, party_id, stage, amount, probability, expected_close, owner, next_step, created_at) "
+                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), r.title().trim(), r.leadId(), r.partyId(), r.stage(), r.amount(), r.probability(), r.expectedClose(), c.actor(), blank(r.nextStep()))).update();
+        long id = jdbc.sql("select last_insert_id()").query(Long.class).single();
+        history(id, null, r.stage());
+        if (r.leadId() != null) {
+            scoring.changed(r.leadId());
+        }
         logs.audit("CREATE", "Opportunity", r.title(), null, r);
     }
 
@@ -133,9 +158,19 @@ class CrmController {
         own("crm_opportunity", id);
         check(r);
         int probability = r.stage().equals("WON") ? 100 : r.stage().equals("LOST") ? 0 : r.probability();
-        jdbc.sql("update crm_opportunity set title = ?, lead_id = ?, party_id = ?, stage = ?, amount = ?, probability = ?, expected_close = ?, "
-                        + "closed_at = if(? in ('WON', 'LOST'), coalesce(closed_at, utc_timestamp(6)), null) where id = ?")
-                .params(Arrays.asList(r.title().trim(), r.leadId(), r.partyId(), r.stage(), r.amount(), probability, r.expectedClose(), r.stage(), id)).update();
+        String before = jdbc.sql("select stage from crm_opportunity where id = ?").param(id).query(String.class).single();
+        String approval = jdbc.sql("select approval_status from crm_opportunity where id = ?").param(id).query(String.class).optional().orElse(null);
+        if (r.stage().equals("WON") && approval != null && !approval.equals("APPROVED")) {
+            throw ApiException.bad(approval.equals("PENDING") ? "The discount on this deal is waiting for a manager's approval" : "The discount on this deal was refused. Change the items or ask again");
+        }
+        jdbc.sql("update crm_opportunity set title = ?, lead_id = ?, party_id = ?, stage = ?, amount = if((select count(*) from crm_opportunity_line z where z.opportunity_id = ?) > 0, amount, ?), probability = ?, expected_close = ?, "
+                        + "lost_reason = if(? = 'LOST', ?, null), next_step = ?, closed_at = if(? in ('WON', 'LOST'), coalesce(closed_at, utc_timestamp(6)), null) where id = ?")
+                .params(Arrays.asList(r.title().trim(), r.leadId(), r.partyId(), r.stage(), id, r.amount(), probability, r.expectedClose(),
+                        r.stage(), blank(r.lostReason()), blank(r.nextStep()), r.stage(), id)).update();
+        scoring.changedByDeal(id);
+        if (!before.equals(r.stage())) {
+            history(id, before, r.stage());
+        }
     }
 
     private void check(Opportunity r) {
@@ -158,7 +193,7 @@ class CrmController {
                   coalesce(o.title, p.name, l.name) about
                 from crm_activity a left join crm_lead l on l.id = a.lead_id left join crm_opportunity o on o.id = a.opportunity_id
                   left join party p on p.id = a.party_id
-                where a.company_id = ? and a.tenant_id = ? order by a.done_at is not null, a.due_date, a.id limit 1000""");
+                where a.company_id = ? and a.tenant_id = ? /*scope*/ order by a.done_at is not null, a.due_date, a.id limit 1000""".replace("/*scope*/", scope.activities("a")));
     }
 
     @PostMapping("/activities")
@@ -177,6 +212,12 @@ class CrmController {
         jdbc.sql("insert into crm_activity (tenant_id, company_id, kind, subject, due_date, owner, lead_id, opportunity_id, party_id, created_at) "
                         + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), r.kind(), r.subject().trim(), r.dueDate(), c.actor(), r.leadId(), r.opportunityId(), r.partyId())).update();
+        if (r.leadId() != null) {
+            scoring.changed(r.leadId());
+        }
+        if (r.opportunityId() != null) {
+            scoring.changedByDeal(r.opportunityId());
+        }
     }
 
     @PostMapping("/activities/{id}/done")
@@ -184,6 +225,17 @@ class CrmController {
     void done(@PathVariable long id, @Valid @RequestBody Done r) {
         own("crm_activity", id);
         jdbc.sql("update crm_activity set done_at = utc_timestamp(6), outcome = ? where id = ?").params(Arrays.asList(r.outcome(), id)).update();
+        scoring.changedByActivity(id);
+    }
+
+    private void history(long opportunityId, String from, String to) {
+        RequestContext c = RequestContext.get();
+        jdbc.sql("insert into crm_stage_history (tenant_id, company_id, opportunity_id, from_stage, to_stage, changed_by, changed_at) values (?, ?, ?, ?, ?, ?, utc_timestamp(6))")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), opportunityId, from, to, c.actor())).update();
+    }
+
+    private static String blank(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private List<Map<String, Object>> rows(String sql) {
@@ -193,7 +245,7 @@ class CrmController {
 
     private void own(String table, long id) {
         RequestContext c = RequestContext.get();
-        if (jdbc.sql("select count(*) from " + table + " where id = ? and company_id = ? and tenant_id = ?")
+        if (jdbc.sql("select count(*) from " + table + " where id = ? and company_id = ? and tenant_id = ?" + scope.extra(table))
                 .params(id, c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
             throw ApiException.notFound();
         }

@@ -19,6 +19,22 @@ The core reports are fast because balances are kept per account per day as docum
 
 Run it again at any time (it takes a few minutes and fills a throwaway company): `node tests/volume-test.mjs [invoices] [cashEntries] [journals]`.
 
+## The CRM with 30,000 leads (measured)
+
+A throwaway company with 30,000 leads (several statuses and sources) on this development computer, through the API:
+
+| What | Time |
+|---|---|
+| Scoring all 30,000 leads, once (the first "best first" page, or in the background shortly after the update is installed) | 17 to 20 s |
+| A page of 50 leads, "best first", afterwards | about 0.4 s |
+| Page 400 of the list, newest first | about 0.3 s |
+| Searching the 30,000 by name | about 0.4 s |
+| Filtering them to "hot" | about 0.4 s |
+| The sales overview (counts, forecast, sources, people, risks) | about 0.7 s |
+| The pipeline board | under 0.1 s |
+
+Scores are kept on each lead, refreshed whenever a lead, a deal or a follow-up on it changes, and again every night (and unscored leads are picked up in the background within an hour). The test is `tests/crm-scale-smoke.mjs`. **Not measured:** more than 30,000 leads, hundreds of thousands of follow-ups, and many people using the lists at the same moment; and the pick lists on the Pipeline, Follow-ups and AI Assistant screens show only the 200 newest leads.
+
 ## Found and fixed by that test
 
 - **First use of a document type by several people at once failed** (customers, invoices, cash entries in a new company). Numbering is now created with the company, and for existing companies by a one-off migration.

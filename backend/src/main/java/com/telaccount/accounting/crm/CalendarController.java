@@ -53,6 +53,7 @@ class CalendarController {
         jdbc.sql("insert into crm_activity (tenant_id, company_id, kind, subject, due_date, done_at, outcome, owner, lead_id, created_at) "
                         + "values (?, ?, 'EMAIL', ?, ?, utc_timestamp(6), 'Sent', ?, ?, utc_timestamp(6))")
                 .params(c.tenantId(), c.companyId(), message.subject(), LocalDate.now(), c.actor(), id).update();
+        jdbc.sql("update crm_lead set scored_at = null where id = ?").param(id).update();
         logs.audit("EMAIL", "Lead", id, null, Map.of("subject", message.subject()));
     }
 

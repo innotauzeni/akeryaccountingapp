@@ -116,7 +116,7 @@ class DesignAiController {
             throw ApiException.bad("Describe the design you want, or attach an invoice to copy");
         }
         long tenant = RequestContext.get().tenantId();
-        if (jdbc.sql("select count(*) from ai_usage where tenant_id = ? and created_at > utc_timestamp(6) - interval 1 hour")
+        if (jdbc.sql("select count(*) from ai_usage where tenant_id = ? and kind = 'DESIGN' and created_at > utc_timestamp(6) - interval 1 hour")
                 .param(tenant).query(Long.class).single() >= PER_HOUR) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Your organisation has used the AI designer a lot this hour. Try again later");
         }

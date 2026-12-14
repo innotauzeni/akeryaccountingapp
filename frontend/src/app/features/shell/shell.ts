@@ -61,7 +61,7 @@ function listOf(url: string): string {
                               @if (item.route.startsWith('https://')) {
                                 <a [href]="item.route" target="_blank" rel="noopener" class="nav-sub">{{ item.name }} ↗</a>
                               } @else {
-                                <a [routerLink]="item.route" routerLinkActive="nav-active" class="nav-sub">{{ item.name }}</a>
+                                <a [routerLink]="item.route" routerLinkActive="nav-active" [routerLinkActiveOptions]="{ exact: isParent(item, module) }" class="nav-sub">{{ item.name }}</a>
                               }
                             }
                           </div>
@@ -179,6 +179,12 @@ function listOf(url: string): string {
 })
 export class Shell {
   readonly session = inject(Session);
+
+  /** An item whose address starts a sibling's (CRM "/crm" and "/crm/leads") is lit only on its own page, not on its siblings' pages. */
+  isParent(item: { code: string; route: string }, module: { items: { code: string; route: string }[] }): boolean {
+    return module.items.some(i => i.code !== item.code && i.route.startsWith(item.route + '/'));
+  }
+
   readonly tracker = inject(Tracker);
   readonly menuOpen = signal(window.innerWidth >= 1024);
   readonly panel = signal('');

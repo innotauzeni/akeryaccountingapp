@@ -3,7 +3,7 @@
 
 /** Parts of the API a connector should not offer: sign-in, platform owner screens, keys and security administration. */
 const LEFT_OUT = ['/api/auth', '/api/public', '/api/platform', '/api/api-keys', '/api/webhooks', '/api/connections', '/api/connectors', '/api/inbound', '/api/users', '/api/roles', '/api/access',
-  '/api/uat', '/api/wallet', '/api/sms', '/api/bulk-email', '/api/email', '/api/report-jobs', '/api/files', '/api/backups', '/api/sign-in', '/api/settings', '/api/menu', '/api/search', '/api/notifications'];
+  '/api/uat', '/api/wallet', '/api/sms', '/api/bulk-email', '/api/email', '/api/report-jobs', '/api/files', '/api/backups', '/api/sign-in', '/api/settings', '/api/menu', '/api/search', '/api/notifications', '/api/crm/ai', '/api/crm/leads/import', '/api/crm/teams', '/api/crm/digest', '/api/crm/settings', '/api/crm/targets', '/api/crm/captures', '/api/crm/inbound'];
 /** Places where one address creates several kinds of record, told apart by a word in the address. */
 const SLUGS = {
   '/api/trade/{slug}': [['invoices', 'Sales invoices'], ['bills', 'Supplier bills'], ['credit-notes', 'Customer credit notes'], ['debit-notes', 'Supplier debit notes'], ['customer-debit-notes', 'Customer debit notes']],

@@ -54,6 +54,20 @@ class NotificationController {
         add(notices, "SET.WEBHOOK.VIEW", "Webhook messages that failed in the last week", "/integrations/webhooks", "red",
                 "select count(*) from webhook_delivery d join webhook w on w.id = d.webhook_id where d.status = 'FAILED' "
                         + "and d.created_at > utc_timestamp() - interval 7 day and w.tenant_id = :tenant and w.company_id = :company %s", null);
+        RequestContext c = RequestContext.get();
+        if (c.permissions().contains("CRM.ACTIVITY.VIEW") && c.email() != null) {
+            long mine = jdbc.sql("select count(*) from crm_activity where tenant_id = ? and company_id = ? and done_at is null and due_date < curdate() and lower(owner) = lower(?)")
+                    .params(c.tenantId(), c.companyId(), c.email()).query(Long.class).single();
+            if (mine > 0) {
+                notices.add(new Notice("Your sales follow-ups that are overdue", mine, "/crm/activities", "red"));
+            }
+        }
+        if (c.permissions().contains("CRM.PIPELINE.APPROVE")) {
+            long waiting = jdbc.sql("select count(*) from crm_opportunity where tenant_id = ? and company_id = ? and approval_status = 'PENDING'").params(c.tenantId(), c.companyId()).query(Long.class).single();
+            if (waiting > 0) {
+                notices.add(new Notice("Sales discounts waiting for your approval", waiting, "/crm", "amber"));
+            }
+        }
         return notices;
     }
 

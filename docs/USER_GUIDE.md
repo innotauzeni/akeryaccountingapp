@@ -596,11 +596,130 @@ Leave the two tax account boxes empty unless your accountant wants this code kep
 
 ## 45. CRM
 
-- **Leads:** people who might buy. **Follow up** adds a call to the list; **Make customer** adds them to your customers.
-- **Pipeline:** opportunities by stage with value and chance of winning. Drag a card, or pick its stage.
-- **Follow-ups:** calls, meetings, visits and tasks, with overdue ones in red.
-- **Email** a lead from the leads list (needs **Settings → Email Configuration**); it is noted on the follow-ups.
-- **Calendar:** download your follow-ups as a file, or get a private address to subscribe to from Google Calendar, Outlook or a phone. It only works if that program can reach this server. It is one way: changes made in the calendar do not come back.
+CRM keeps track of the people who might buy, the deals you are working on, and the follow-ups that keep them moving. It works in the company you have selected, and nothing in it posts to the books. Open **CRM** in the menu: **Overview**, **Pipeline**, **Leads**, **Follow-ups** and **AI Assistant**.
+
+### Leads
+
+A lead is someone who might become a customer: add one with **+ New lead**, load many with **Import from file**, or paste a message and let the AI pick out the details (see *AI assistant* below).
+
+- **Score.** Every lead gets a score out of 100 and a label: **Hot** (70 or more), **Warm** (40 to 69) or **Cold**. It is worked out from plain rules, not guessed: a known email, phone and contact person; where it came from (a referral counts most); how far it has got (contacted, qualified); whether someone has spoken to it lately; an open deal (worth more if it is 1,000 or above); and a minus for a follow-up that is overdue or a lead nobody has followed up. **Hold the mouse over the score** to see each reason. The list is sorted with the best leads first. Use the search box and the filter (Hot, Warm, Cold, Now customers, Lost) to narrow it.
+- **Duplicates.** When you type a name, phone or email in the new-lead form, a yellow box warns you if you already have that person as a lead or a customer. Phones match even when written differently (`0771234567` and `+263 77 123 4567`).
+- **Import from file.** Choose a CSV with the headings `name, contact, phone, email, source, notes` (**Download a template** gives you one). Only the name is needed. People you already have, rows with no name, and bad email addresses are skipped, and the page tells you which and why. Up to 1,000 rows at a time.
+- **Big lists.** The list shows 50 leads a page; use **Previous** and **Next**, the search box, the filter and the order (**Best first**, **Newest first**, **By name**). The search, the filter and the order are done by the server, so a company with tens of thousands of leads is as quick as one with a hundred. Scores are kept on each lead and refreshed whenever something changes about it and every night.
+- **Owner.** Each lead belongs to the person who added it. Someone allowed to edit leads can give it to a colleague from the **Owner** box.
+- **Make customer** adds them to your customers and moves their deals and follow-ups with them. Their name then opens a customer view showing what they have been invoiced, what they owe you, and their open deals.
+- **Open a lead** by clicking its name. **History** shows everything that has happened (notes, follow-ups, deal changes) newest first, with a box to **add a note**: what was said, what was agreed. The **AI assistant** tab is described below.
+- **Email** a lead from the list (needs **Settings → Email Configuration**); it is noted on the follow-ups.
+
+### Pipeline
+
+Each deal is a card in a column: **Prospect, Proposal, Negotiation, Won, Lost**. Drag a card, or pick its stage in the box on the card.
+
+- **Lost** asks **why**. The reasons appear on the Overview, so you can see what to fix (price, timing, a competitor).
+- **Next step** is one line on the card: the next thing that must happen. Set it when you add the deal and keep it current.
+- **Late** (red) means the expected close date has passed. **Quiet** (amber) means nobody has added a note, finished a follow-up or moved the deal for 14 days or more. Both appear on the Overview too.
+- **Make quotation** (for a deal whose customer is known; make the lead a customer first) creates a quotation from the deal's value and links it to the card. Open **Quotations** to add the items and send it.
+- Click a deal's name to open its history and add notes. The **Owner** box gives the deal to a colleague.
+- A closed deal (Won or Lost) keeps its history; moving a Lost deal back reopens it and clears the reason.
+- The board shows every open deal and the deals closed in the last 90 days, so it stays usable as deals build up. Older closed deals still count in the Overview.
+
+### Follow-ups
+
+Calls, meetings, visits, emails and tasks, with overdue ones in red. Tick **Done** and write how it went. **Calendar:** download your follow-ups as a file, or get a private address to subscribe to from Google Calendar, Outlook or a phone. It only works if that program can reach this server. It is one way: changes made in the calendar do not come back.
+
+### Overview
+
+One page that answers "how are sales going?":
+
+- **In the pipeline** (open deals and their value) and **Likely to close** (each deal's value times its chance).
+- **Won in the last 90 days**, the **win rate** (won out of all decided), the **average deal** and how many days a win usually takes.
+- **Follow-ups:** overdue, due today and due this week.
+- **This month's target** against what has been won, for the company and each person (see *Targets*). If you can see only your own or your team's work, a line at the top says so and every figure covers only that.
+- **Pipeline by stage**, and **what should close by month**, including deals already late and deals with no date.
+- **Deals that need a push:** open deals that are late or have gone quiet, the biggest first, each with the reason. Click one to open it.
+- **Leads:** how many are hot, warm and cold, how they are spread, the percentage that became customers, and the five to **call first**.
+- **Where leads come from:** each source with its number of leads and the share that became customers.
+- **Why deals are lost**, and **People:** each salesperson's open deals, wins this year, follow-ups finished in 30 days and overdue ones.
+
+### Items, discounts and approval
+
+Open a deal and choose **Items and discount**. Find a product by name or code to add it (its price comes with it) or add a free line, then set the quantity, price and discount for each line. **The deal's value becomes the total of its lines.** **Make quotation** then puts those lines on the quotation, with their discounts.
+
+A company can set a **largest discount a salesperson may give** (**Teams and Targets → Company rules**). A deal with a line discounted above it is marked **Discount waiting for approval**, and cannot be quoted or won until a manager approves it:
+
+- Managers are people whose role has **Approve** under CRM → Pipeline (administrators have it). They see **Discounts waiting for your approval** at the top of the Pipeline and in the bell. **Approve**, or **Refuse** with a reason the salesperson will read.
+- **Nobody approves their own deal**, so the discount is always seen by a second person. Every decision is noted on the deal and in the audit log.
+- Changing the items asks again if the discount is still above the limit, because the approval was for what was there before.
+- With no limit set, nothing needs approval.
+
+### Leads that arrive by themselves: lead forms
+
+**Teams and Targets → Lead forms → Make the form.** Give it a name (for you), the **source** to put on the leads it makes, and who gets them: you, one person, or **a team in turn** (each new lead goes to the next person, then the next, round and round). You are shown a secret address and the **HTML for a form** to paste into your website. The secret is shown once; **New secret** replaces it (the old one stops working, so paste the new code into your site).
+
+When a visitor sends the form, a lead appears with its source and their message, and a follow-up to call them is due today for whoever got it. If they are already a lead (by phone or email) or a customer, no second record is made; their message is noted on the existing one. A hidden field in the form code stops most spam robots; and each computer, and each form, is limited in how fast it can send. **Switch off** stops a form without deleting it. A **thank-you page** (optional) is where the visitor is sent after sending. Anything that can post to the address works: a website, a landing page, a form builder, a script.
+
+### Replies from customers
+
+**Teams and Targets → Replies from customers → Make the address.** This gives one secret address for the whole company that a mail service can pass incoming mail to (Postmark, Mailgun or SendGrid inbound routing, or an automation such as Zapier, Make or n8n watching your inbox). Each message from a lead or a customer is filed on them: a note with the new words (the quoted history underneath is left out), and a finished "email" follow-up, so the lead counts as recently spoken to. Mail from anyone who is not a lead or a customer is ignored, and the same message is never filed twice. Akery does not read your mailbox itself; the mail has to be sent on by a service you set up. The page shows how many messages arrived and how many were filed.
+
+### Teams, and who sees what
+
+With a bigger sales team you do not want everyone reading everyone's leads. Three levels decide it, set per role under **Roles → CRM → Pipeline**:
+
+| The role has | The person sees |
+|---|---|
+| **See everyone's** | Every lead, deal and follow-up in the company (the administrator, and anyone you choose, such as a sales manager). |
+| **See my team's** | Their own, and those of the people in the teams they lead. |
+| neither | Only their own: the leads and deals they added or were given, and the follow-ups on them. |
+
+An item belongs to its **owner**, shown on every lead and deal, and a manager can give it to someone else. The rule is applied everywhere: the lists, the **Overview** (its figures, people and targets), the history, the AI assistant and the calendar. Someone who may not see a lead gets "not found" if they try to open it.
+
+- **Existing roles keep seeing everyone's.** The update gives *See everyone's* to every role that could already see the CRM, so nothing changes until you take it away from a role.
+- **A duplicate warning still protects everyone.** If a salesperson adds a lead that a colleague already has, they are told it is *owned by a colleague* (and only the name is shown) so they can talk to that person first.
+- **Customers** belong to the company. A salesperson sees a customer in the CRM when they have a lead or deal for that customer, or the right to see everyone's.
+
+**CRM → Teams and Targets** (permission *Teams and Targets*): **Add team**, then **Choose people** and tick who is in it and who is its **leader**. Someone can be in several teams. A leader sees the work of everyone in their team if their role has *See my team's*.
+
+### Targets
+
+On **Teams and Targets → Monthly targets**, pick a month and type each person's target (the value of deals they should win), and optionally a target for the whole company. Tick **Use the same targets for the next 12 months too** to set a year at once. Each row shows what the person has won that month (deals moved to Won), as a bar. The same bars appear on the **Overview**, so a salesperson sees their own target, a team leader their team's, and an administrator everyone's. A team leader can set targets for people in their teams; only someone who can see everyone's can set the company target.
+
+### The morning email
+
+Each morning (6 o'clock server time) every salesperson with something to do gets one email: follow-ups that are overdue or due today, and their own deals that are going cold. Nobody is emailed when there is nothing to say, and nobody gets two on one day. It is sent from the company's email, so set that up first (**Settings → Email Configuration**).
+
+It is **off** until someone with *Teams and Targets: Edit* ticks **Send the morning email to my salespeople** on the Teams and Targets page. **Show me what mine would say today** previews your own, and **Send it now…** sends today's to everyone who has something due (use it to test). The bell at the top also counts your overdue follow-ups.
+
+### AI assistant
+
+Turn on by the system owner (see below). The AI **suggests**; it never changes anything by itself, and everything it writes comes to you to check, edit and choose.
+
+- **Brief me** (on any lead, deal or customer, in the **AI assistant** tab): a short summary of where things stand, any risks, and next steps. **Add to follow-ups** turns a suggested step into a real follow-up.
+- **Write a message:** pick email, text message or WhatsApp, and a purpose (follow up, send a proposal, remind, thank, win back, payment reminder). You can add what it should mention. Edit the text, then **Copy** it, **Send email** (a lead with an email address) or **Open in WhatsApp** (opens WhatsApp with the message filled in; you press send).
+- **CRM → AI Assistant** page: **Add a lead from pasted text** (a WhatsApp message, email or typed business card becomes a lead for you to check; it warns if you already have them), and **Meeting notes to follow-ups** (write what was said; you get a summary saved as a note, the follow-ups it implies, and sometimes a next step or a new stage for the deal. Tick what you want and **Save these**).
+- **Overview → Ask AI to read this:** a weekly read of the whole pipeline: a headline, what is going well or slipping, and what to do this week.
+
+**What is sent.** Only the text of the record you ask about: the name, contact details, notes, deal, its recent history (the last 25 entries), and for a customer the amount invoiced and owed. Never your books, other customers, passwords or other organisations. It goes to Anthropic (the company that makes Claude) to be answered. If your customers' details must not leave the country or your control, do not give people the **AI Assistant** permission.
+
+**Who can use it.** Under **Roles**, the **AI Assistant** permission under CRM. It is given to everyone who can see the pipeline when the update is installed; take it away from anyone who should not have it. A company can also **switch the AI off for everyone**, or lower how many requests it may make an hour, under **Teams and Targets → Company rules**. Without a limit set, each company can make 60 AI requests an hour.
+
+**Accuracy.** The AI can be wrong. It is told to use only what is in the record, and its answers are checked and trimmed, but read them before you act, and never send a message to a customer without reading it.
+
+*System owner:* the AI is the same Claude API key as the print designer. Set it at the bottom of the **Document Designer** page (**Settings**). It is stored encrypted, usage is billed to that key, and the system owner can turn it off there.
+
+### Permissions
+
+| Permission | What it allows |
+|---|---|
+| CRM → Overview (view) | The overview page |
+| CRM → Pipeline (view, create, edit) | See, add and move deals; give deals to colleagues; make quotations |
+| CRM → Leads (view, create, edit) | See, add, import and edit leads; give leads to colleagues; make customers |
+| CRM → Follow-ups (view, create, edit) | See, add and finish follow-ups |
+| CRM → AI Assistant (view) | Use the AI features on the CRM screens |
+| CRM → Pipeline (See everyone's) | See all leads, deals and follow-ups in the company, not just your own |
+| CRM → Pipeline (See my team's) | See your own and your teams' (people in teams you lead) |
+| CRM → Teams and Targets (view, edit) | See teams and targets; make teams, choose people, set targets, switch the morning email on, set the company rules (AI, largest discount), make lead forms, make the address for email replies |
+| CRM → Pipeline (Approve) | Approve or refuse a discount that is above the company's limit (not on one's own deals) |
 
 ## 46. Projects
 
