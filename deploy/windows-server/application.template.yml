@@ -1,0 +1,29 @@
+# Akery Accounting: settings for the production server. This file holds secrets: it is readable only by Administrators and the system,
+# and must never be committed, e-mailed or pasted into a chat. A copy of the two keys belongs in a safe place away from this server.
+server:
+  address: 127.0.0.1                 # only IIS, on this machine, may reach the application
+  port: 8095
+  forward-headers-strategy: native   # so sign-in limits and the login history see the visitor's address, not IIS's
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/{{DB_NAME}}?createDatabaseIfNotExist=false
+    username: {{DB_USER}}
+    password: "{{DB_PASSWORD}}"
+
+app:
+  jwt-secret: "{{JWT_SECRET}}"
+  secret-key: "{{SECRET_KEY}}"       # encrypts saved gateway and fiscal tokens. Never change it once tokens are saved; keep a copy elsewhere.
+  public-url: https://{{DOMAIN}}
+  system-owner:                      # the platform owner's login, created at the first start. Never give it to a client.
+    email: "{{OWNER_EMAIL}}"
+    username: "{{OWNER_USERNAME}}"
+    full-name: System Owner
+    password: "{{OWNER_PASSWORD}}"
+  backup:
+    dir: C:\akery\backups
+    mysqldump: "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysqldump.exe"   # change if MySQL is installed elsewhere
+    cron: "0 30 23 * * *"            # every night at 23:30
+    keep-days: 30
+  storage:
+    local-path: C:\akery\storage     # uploaded documents; back this folder up with the database
