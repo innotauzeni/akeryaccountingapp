@@ -20,3 +20,9 @@ docs/images/onboarding/ch/
 
 # guides copied into the frontend for the public documentation page (tools/publish-guides.mjs); docs/ holds the originals
 frontend/public/guides/
+
+# demonstration material kept on the developer machine, not in the repository
+docs/images/demo/
+microfinance-demo-summary.json
+*.webm
+*.srt

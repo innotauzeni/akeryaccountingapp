@@ -6,6 +6,7 @@ import { TRADE } from './features/trade/kinds';
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./features/auth/login').then(m => m.Login) },
   { path: 'documentation', loadComponent: () => import('./features/public/documentation').then(m => m.Documentation) },
+  { path: 'track/:token', loadComponent: () => import('./features/logistics/track').then(m => m.Track) },
   { path: 'sso-done', loadComponent: () => import('./features/auth/sso-done').then(m => m.SsoDone) },
   {
     path: '',
@@ -362,10 +363,40 @@ export const routes: Routes = [
         loadComponent: () => import('./features/rentals/billing').then(m => m.RentBilling),
       },
       {
+        path: 'rentals/statements',
+        canActivate: [permitted],
+        data: { permission: 'REN.STATEMENT.VIEW' },
+        loadComponent: () => import('./features/rentals/statements').then(m => m.OwnerStatements),
+      },
+      {
+        path: 'rentals/reports',
+        canActivate: [permitted],
+        data: { permission: 'REN.REPORT.VIEW' },
+        loadComponent: () => import('./features/rentals/reports').then(m => m.RentalReports),
+      },
+      {
         path: 'rentals/rent-roll',
         canActivate: [permitted],
         data: { permission: 'REN.ROLL.VIEW' },
         loadComponent: () => import('./features/rentals/rent-roll').then(m => m.RentRoll),
+      },
+      {
+        path: 'fleet',
+        canActivate: [permitted],
+        data: { permission: 'FLT.OVERVIEW.VIEW' },
+        loadComponent: () => import('./features/fleet/overview').then(m => m.FleetOverview),
+      },
+      {
+        path: 'logistics',
+        canActivate: [permitted],
+        data: { permission: 'TRN.OVERVIEW.VIEW' },
+        loadComponent: () => import('./features/logistics/overview').then(m => m.LogisticsOverview),
+      },
+      {
+        path: 'logistics/jobs',
+        canActivate: [permitted],
+        data: { permission: 'TRN.JOB.VIEW' },
+        loadComponent: () => import('./features/logistics/jobs').then(m => m.Jobs),
       },
       {
         path: 'investments',

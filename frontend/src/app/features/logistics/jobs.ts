@@ -1,0 +1,326 @@
+import { DecimalPipe } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
+import { Component, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
+import { message, Session } from '../../core/session';
+import { FormHead } from '../../shared/form-page';
+import { Icon } from '../../shared/icon';
+import { Toast } from '../../shared/toast';
+import { Sheet, SheetData } from '../inventory/sheet';
+
+export interface Job {
+  id: number; number: string; trackingToken: string; partyId: number | null; customer: string | null; customerReference: string | null; origin: string; destination: string; cargo: string;
+  weightKg: number | null; packages: number | null; pickupDate: string | null; deliveryDue: string | null; vehicleId: number | null; vehicle: string | null; driverId: number | null; driver: string | null;
+  status: string; price: number | null; currencyCode: string; distanceKm: number | null; dispatchedAt: string | null; deliveredAt: string | null; receivedBy: string | null; deliveryNote: string | null;
+  invoice: string | null; notes: string | null; late: boolean;
+}
+interface Detail { job: Job; events: { at: string; status: string; location: string | null; note: string | null; publicNote: boolean; createdBy: string | null }[]; company: string }
+interface Choice { id: number | string; name: string }
+interface Options { customers: Choice[]; vehicles: Choice[]; drivers: Choice[]; currencies: Choice[]; baseCurrency: string }
+type Action = '' | 'dispatch' | 'update' | 'deliver' | 'fail' | 'reschedule' | 'cancel';
+
+/** Transport jobs: book them, send them out on a vehicle, follow them, close them with proof of delivery and invoice the freight. */
+@Component({
+  imports: [FormsModule, FormHead, Icon, DecimalPipe, Sheet],
+  template: `
+    <div class="mx-auto max-w-6xl space-y-4">
+      <app-form-head icon="truck" title="Transport jobs" subtitle="Book, dispatch, follow and deliver, then invoice the freight" />
+      <section class="section">
+        <div class="mb-3 flex flex-wrap items-center gap-3">
+          <input class="input mr-auto max-w-sm" placeholder="Search job, customer, place, vehicle…" name="q" [(ngModel)]="q" (ngModelChange)="load()" aria-label="Search" />
+          <select class="input !w-auto" name="status" [(ngModel)]="status" (ngModelChange)="load()" aria-label="Status">
+            <option value="">All statuses</option>@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          @if (canCreate) { <button class="btn" (click)="start()"><app-icon name="plus" /> New job</button> }
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left">
+            <thead class="grid-head"><tr><th class="p-3">Job</th><th class="p-3">Customer</th><th class="p-3">Route</th><th class="p-3">Cargo</th><th class="p-3">Vehicle</th><th class="p-3">Due</th><th class="p-3">Status</th><th class="p-3 text-right">Price</th><th class="p-3"></th></tr></thead>
+            <tbody>
+              @for (j of rows(); track j.id) {
+                <tr class="border-b border-slate-100 dark:border-slate-800">
+                  <td class="p-3 font-medium">{{ j.number }}</td><td class="p-3">{{ j.customer }}</td><td class="p-3">{{ j.origin }} to {{ j.destination }}</td><td class="p-3">{{ j.cargo }}</td>
+                  <td class="p-3">{{ j.vehicle }}<div class="text-xs text-slate-500">{{ j.driver }}</div></td>
+                  <td class="p-3" [class.text-red-600]="j.late">{{ j.deliveryDue }}@if (j.late) { <span class="block text-xs">late</span> }</td>
+                  <td class="p-3"><span class="badge" [class.badge-green]="j.status === 'DELIVERED'" [class.badge-amber]="j.status === 'BOOKED' || j.status === 'DISPATCHED'" [class.badge-red]="j.status === 'FAILED' || j.status === 'CANCELLED'">{{ label(j.status) }}</span></td>
+                  <td class="p-3 text-right">{{ j.price === null ? '' : j.currencyCode + ' ' + (j.price | number: '1.2-2') }}</td>
+                  <td class="p-3 text-right"><button class="action" (click)="open(j.id)" aria-label="View"><app-icon name="eye" /></button></td>
+                </tr>
+              } @empty { <tr><td colspan="9" class="p-3 text-slate-500">No jobs yet.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    @if (view(); as v) {
+      <div class="modal-backdrop">
+        <div class="modal max-w-4xl" role="dialog" aria-modal="true">
+          <div class="modal-head">
+            <span class="modal-icon"><app-icon name="truck" /></span>
+            <div class="mr-auto"><h2 class="text-lg font-bold">{{ v.job.number }} · {{ label(v.job.status) }}</h2><p class="text-sm text-white/80">{{ v.job.customer }}: {{ v.job.origin }} to {{ v.job.destination }}</p></div>
+            <button class="modal-close" (click)="close()" aria-label="Close"><app-icon name="x" /></button>
+          </div>
+          <div class="overflow-auto p-6">
+            <dl class="grid gap-3 text-sm sm:grid-cols-3">
+              <div><dt class="text-slate-500">Cargo</dt><dd class="font-medium">{{ v.job.cargo }}@if (v.job.packages) { , {{ v.job.packages }} pkgs }@if (v.job.weightKg) { , {{ v.job.weightKg }} kg }</dd></div>
+              <div><dt class="text-slate-500">Vehicle and driver</dt><dd class="font-medium">{{ v.job.vehicle ?? 'not assigned' }} · {{ v.job.driver ?? '' }}</dd></div>
+              <div><dt class="text-slate-500">Due</dt><dd class="font-medium" [class.text-red-600]="v.job.late">{{ v.job.deliveryDue ?? 'no date' }}</dd></div>
+              <div><dt class="text-slate-500">Price</dt><dd class="font-medium">{{ v.job.price === null ? 'not set' : v.job.currencyCode + ' ' + (v.job.price | number: '1.2-2') }}</dd></div>
+              <div><dt class="text-slate-500">Invoice</dt><dd class="font-medium">{{ v.job.invoice ?? 'not invoiced' }}</dd></div>
+              @if (v.job.receivedBy) { <div><dt class="text-slate-500">Received by</dt><dd class="font-medium">{{ v.job.receivedBy }}</dd></div> }
+            </dl>
+            <p class="mt-3 text-sm"><span class="text-slate-500">Customer tracking link:</span> <button class="text-brand-600 underline" (click)="copy(v.job)">Copy link</button> <span class="text-xs text-slate-400">{{ link(v.job) }}</span></p>
+
+            @if (canEdit) {
+              <div class="mt-4 flex flex-wrap gap-2">
+                @if (v.job.status === 'BOOKED') { <button class="btn" (click)="begin('dispatch', v.job)">Dispatch</button> }
+                @if (v.job.status === 'DISPATCHED') {
+                  <button class="btn" (click)="begin('deliver', v.job)">Mark delivered</button>
+                  <button class="btn-light" (click)="begin('update', v.job)">Add an update</button>
+                  <button class="btn-light" (click)="begin('fail', v.job)">Not delivered</button>
+                }
+                @if (v.job.status === 'FAILED') { <button class="btn" (click)="begin('reschedule', v.job)">Reschedule</button> }
+                @if (v.job.status === 'DELIVERED' && !v.job.invoice && canInvoice) { <button class="btn" (click)="invoice(v.job)">Raise invoice</button> }
+                @if (v.job.status !== 'DELIVERED' && v.job.status !== 'CANCELLED') { <button class="btn-light" (click)="begin('cancel', v.job)">Cancel job</button> }
+                @if (canCreate && v.job.status !== 'CANCELLED') { <button class="btn-light" (click)="edit(v.job)">Edit</button> }
+                @if (canPrint) { <button class="btn-light ml-auto" (click)="waybill(v)">Print waybill</button> }
+              </div>
+            }
+
+            @if (action()) {
+              <form class="mt-4 grid items-end gap-3 rounded-xl bg-slate-100 p-3 sm:grid-cols-3 dark:bg-slate-800" (ngSubmit)="submit(v.job)">
+                @switch (action()) {
+                  @case ('dispatch') {
+                    <label><span class="label">Vehicle *</span><select class="input" name="vehicleId" [(ngModel)]="step.vehicleId" required>@for (c of options()?.vehicles; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+                    <label><span class="label">Driver *</span><select class="input" name="driverId" [(ngModel)]="step.driverId" required>@for (c of options()?.drivers; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+                    <label><span class="label">Note</span><input class="input" name="note" [(ngModel)]="step.note" maxlength="300" /></label>
+                  }
+                  @case ('update') {
+                    <label><span class="label">Where is it?</span><input class="input" name="location" [(ngModel)]="step.location" maxlength="150" /></label>
+                    <label><span class="label">Update *</span><input class="input" name="note" [(ngModel)]="step.note" required maxlength="300" /></label>
+                    <label class="flex items-center gap-2"><input type="checkbox" name="publicNote" [(ngModel)]="step.publicNote" /> Show it to the customer</label>
+                  }
+                  @case ('deliver') {
+                    <label><span class="label">Received by *</span><input class="input" name="receivedBy" [(ngModel)]="step.receivedBy" required maxlength="120" /></label>
+                    <label><span class="label">Kilometres driven</span><input type="number" min="0" step="any" class="input" name="distanceKm" [(ngModel)]="step.distanceKm" /></label>
+                    <label><span class="label">Odometer now</span><input type="number" min="0" step="any" class="input" name="endOdometer" [(ngModel)]="step.endOdometer" /></label>
+                    <label class="sm:col-span-3"><span class="label">Note (condition, signature…)</span><input class="input" name="note" [(ngModel)]="step.note" maxlength="500" /></label>
+                  }
+                  @case ('fail') { <label class="sm:col-span-3"><span class="label">What happened? *</span><input class="input" name="note" [(ngModel)]="step.note" required maxlength="300" /></label> }
+                  @case ('cancel') { <label class="sm:col-span-3"><span class="label">Why is it cancelled? *</span><input class="input" name="note" [(ngModel)]="step.note" required maxlength="300" /></label> }
+                  @case ('reschedule') {
+                    <label><span class="label">New delivery date *</span><input type="date" class="input" name="deliveryDue" [(ngModel)]="step.deliveryDue" required /></label>
+                    <label class="sm:col-span-2"><span class="label">Note</span><input class="input" name="note" [(ngModel)]="step.note" maxlength="300" /></label>
+                  }
+                }
+                <div class="flex gap-2 sm:col-span-3"><button class="btn">Save</button><button type="button" class="btn-light" (click)="action.set('')">Cancel</button></div>
+              </form>
+            }
+
+            <h3 class="mt-5 mb-2 font-bold">Timeline</h3>
+            <ol class="space-y-2 border-l-2 border-slate-200 pl-4 dark:border-slate-700">
+              @for (e of v.events; track $index) {
+                <li><span class="text-xs text-slate-500">{{ e.at }} UTC · {{ e.createdBy }}</span> <span class="badge">{{ label(e.status) }}</span>
+                  <div>{{ e.note }}@if (e.location) { <span class="text-slate-500"> · {{ e.location }}</span> }@if (!e.publicNote) { <span class="text-xs text-slate-400"> (internal)</span> }</div></li>
+              }
+            </ol>
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (editing() && options(); as o) {
+      <div class="modal-backdrop">
+        <form class="modal max-w-3xl" (ngSubmit)="save()" role="dialog" aria-modal="true">
+          <div class="modal-head">
+            <span class="modal-icon"><app-icon name="truck" /></span>
+            <div class="mr-auto"><h2 class="text-lg font-bold">{{ editId ? 'Edit job' : 'New job' }}</h2></div>
+            <button type="button" class="modal-close" (click)="editing.set(false)" aria-label="Close"><app-icon name="x" /></button>
+          </div>
+          <div class="grid gap-4 overflow-y-auto p-6 sm:grid-cols-3">
+            <label class="sm:col-span-2"><span class="label">Customer *</span><select class="input" name="partyId" [(ngModel)]="form.partyId" required>@for (c of o.customers; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+            <label><span class="label">Customer's reference</span><input class="input" name="customerReference" [(ngModel)]="form.customerReference" maxlength="80" /></label>
+            <label class="sm:col-span-3"><span class="label">What is being moved *</span><input class="input" name="cargo" [(ngModel)]="form.cargo" required maxlength="250" /></label>
+            <label><span class="label">Collect from *</span><input class="input" name="origin" [(ngModel)]="form.origin" required maxlength="200" /></label>
+            <label><span class="label">Deliver to *</span><input class="input" name="destination" [(ngModel)]="form.destination" required maxlength="200" /></label>
+            <label><span class="label">Weight (kg)</span><input type="number" min="0" step="any" class="input" name="weightKg" [(ngModel)]="form.weightKg" /></label>
+            <label><span class="label">Packages</span><input type="number" min="1" class="input" name="packages" [(ngModel)]="form.packages" /></label>
+            <label><span class="label">Pick up on</span><input type="date" class="input" name="pickupDate" [(ngModel)]="form.pickupDate" /></label>
+            <label><span class="label">Deliver by</span><input type="date" class="input" name="deliveryDue" [(ngModel)]="form.deliveryDue" /></label>
+            <label><span class="label">Vehicle</span><select class="input" name="vehicleId" [(ngModel)]="form.vehicleId"><option [ngValue]="null">Decide later</option>@for (c of o.vehicles; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+            <label><span class="label">Driver</span><select class="input" name="driverId" [(ngModel)]="form.driverId"><option [ngValue]="null">Decide later</option>@for (c of o.drivers; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+            <label><span class="label">Price</span><input type="number" min="0" step="any" class="input" name="price" [(ngModel)]="form.price" /></label>
+            <label><span class="label">Currency</span><select class="input" name="currencyCode" [(ngModel)]="form.currencyCode">@for (c of o.currencies; track c.id) { <option [value]="c.id">{{ c.name }}</option> }</select></label>
+            <label class="sm:col-span-2"><span class="label">Notes</span><input class="input" name="notes" [(ngModel)]="form.notes" maxlength="500" /></label>
+          </div>
+          <div class="modal-foot"><button type="button" class="btn-light" (click)="editing.set(false)">Cancel</button><button class="btn">{{ editId ? 'Save' : 'Book job' }}</button></div>
+        </form>
+      </div>
+    }
+    @if (sheet(); as s) { <app-sheet [data]="s" (closed)="sheet.set(null)" /> }
+  `,
+})
+export class Jobs implements OnInit {
+  private readonly http = inject(HttpClient);
+  private readonly toast = inject(Toast);
+  private readonly session = inject(Session);
+
+  readonly canCreate = this.session.can('TRN.JOB.CREATE');
+  readonly canEdit = this.session.can('TRN.JOB.EDIT');
+  readonly canPrint = this.session.can('TRN.JOB.PRINT');
+  readonly canInvoice = this.session.can('AR.INVOICE.CREATE');
+  readonly statuses = ['BOOKED', 'DISPATCHED', 'DELIVERED', 'FAILED', 'CANCELLED'];
+  readonly rows = signal<Job[]>([]);
+  readonly view = signal<Detail | null>(null);
+  readonly editing = signal(false);
+  readonly options = signal<Options | null>(null);
+  readonly action = signal<Action>('');
+  readonly sheet = signal<SheetData | null>(null);
+  q = '';
+  status = '';
+  editId = 0;
+  form = this.blank();
+  step = this.blankStep();
+
+  async ngOnInit(): Promise<void> {
+    await this.load();
+    try {
+      this.options.set(await firstValueFrom(this.http.get<Options>('/api/logistics/options')));
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  label(s: string): string {
+    return s === 'DISPATCHED' ? 'On the road' : s.charAt(0) + s.slice(1).toLowerCase();
+  }
+
+  link(j: Job): string {
+    return `${location.origin}/track/${j.trackingToken}`;
+  }
+
+  async copy(j: Job): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.link(j));
+      this.toast.success('Link copied: send it to the customer');
+    } catch {
+      this.toast.error('Copy the link from the screen');
+    }
+  }
+
+  start(): void {
+    this.editId = 0;
+    this.form = { ...this.blank(), currencyCode: this.options()?.baseCurrency ?? 'USD' };
+    this.editing.set(true);
+  }
+
+  edit(j: Job): void {
+    this.editId = j.id;
+    this.form = { partyId: j.partyId, customerReference: j.customerReference ?? '', origin: j.origin, destination: j.destination, cargo: j.cargo, weightKg: j.weightKg, packages: j.packages,
+      pickupDate: j.pickupDate, deliveryDue: j.deliveryDue, vehicleId: j.vehicleId, driverId: j.driverId, price: j.price, currencyCode: j.currencyCode, notes: j.notes ?? '' };
+    this.editing.set(true);
+  }
+
+  async open(id: number): Promise<void> {
+    try {
+      this.view.set(await firstValueFrom(this.http.get<Detail>(`/api/logistics/jobs/${id}`)));
+      this.action.set('');
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  close(): void {
+    this.view.set(null);
+    this.action.set('');
+  }
+
+  begin(kind: Action, j: Job): void {
+    this.step = { ...this.blankStep(), vehicleId: j.vehicleId, driverId: j.driverId };
+    this.action.set(kind);
+  }
+
+  async load(): Promise<void> {
+    try {
+      const params: Record<string, string> = {};
+      if (this.q) params['q'] = this.q;
+      if (this.status) params['status'] = this.status;
+      this.rows.set((await firstValueFrom(this.http.get<{ items: Job[] }>('/api/logistics/jobs', { params }))).items);
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  save(): Promise<void> {
+    return this.run(async () => {
+      const body = { ...this.form, pickupDate: this.form.pickupDate || null, deliveryDue: this.form.deliveryDue || null };
+      if (this.editId) {
+        await firstValueFrom(this.http.put(`/api/logistics/jobs/${this.editId}`, body));
+        this.toast.success('Saved');
+        this.editing.set(false);
+        await this.open(this.editId);
+      } else {
+        const made = await firstValueFrom(this.http.post<{ id: number; number: string }>('/api/logistics/jobs', body));
+        this.toast.success(`Booked ${made.number}`);
+        this.editing.set(false);
+        await this.open(made.id);
+      }
+    });
+  }
+
+  submit(j: Job): Promise<void> {
+    const s = this.step;
+    const calls: Record<string, [string, unknown]> = {
+      dispatch: ['dispatch', { vehicleId: s.vehicleId, driverId: s.driverId, note: s.note || null }],
+      update: ['updates', { location: s.location || null, note: s.note, publicNote: s.publicNote }],
+      deliver: ['deliver', { receivedBy: s.receivedBy, note: s.note || null, distanceKm: s.distanceKm, endOdometer: s.endOdometer }],
+      fail: ['fail', { note: s.note }],
+      cancel: ['cancel', { note: s.note }],
+      reschedule: ['reschedule', { deliveryDue: s.deliveryDue, note: s.note || null }],
+    };
+    const [path, body] = calls[this.action()];
+    return this.run(async () => {
+      await firstValueFrom(this.http.post(`/api/logistics/jobs/${j.id}/${path}`, body));
+      this.action.set('');
+      await this.open(j.id);
+    });
+  }
+
+  invoice(j: Job): Promise<void> {
+    return this.run(async () => {
+      await firstValueFrom(this.http.post(`/api/logistics/jobs/${j.id}/invoice`, {}));
+      this.toast.success('Draft invoice created: find it under Sales invoices, then review and post it');
+      await this.open(j.id);
+    });
+  }
+
+  waybill(v: Detail): void {
+    const j = v.job;
+    this.sheet.set({
+      title: 'Waybill', number: j.number, party: ['Customer', j.customer ?? ''],
+      facts: [['From', j.origin], ['To', j.destination], ['Vehicle', j.vehicle ?? ''], ['Driver', j.driver ?? ''], ['Due', j.deliveryDue ?? ''], ['Reference', j.customerReference ?? '']],
+      headings: ['Cargo', 'Packages', 'Weight (kg)'], rows: [[j.cargo, j.packages ?? '', j.weightKg ?? '']], totals: [],
+      notes: j.notes, signature: 'Received in good order by', noFooter: true,
+    });
+  }
+
+  private blank() {
+    return { partyId: null as number | null, customerReference: '', origin: '', destination: '', cargo: '', weightKg: null as number | null, packages: null as number | null, pickupDate: null as string | null,
+      deliveryDue: null as string | null, vehicleId: null as number | null, driverId: null as number | null, price: null as number | null, currencyCode: 'USD', notes: '' };
+  }
+
+  private blankStep() {
+    return { vehicleId: null as number | null, driverId: null as number | null, location: '', note: '', publicNote: true, receivedBy: '', distanceKm: null as number | null, endOdometer: null as number | null, deliveryDue: '' };
+  }
+
+  private async run(work: () => Promise<unknown>): Promise<void> {
+    try {
+      await work();
+      await this.load();
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+}

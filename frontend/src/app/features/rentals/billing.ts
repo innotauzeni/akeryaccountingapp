@@ -9,7 +9,7 @@ import { FormHead } from '../../shared/form-page';
 import { Toast } from '../../shared/toast';
 import { today } from '../inventory/stock-documents';
 
-interface Due { leaseId: number; number: string; unit: string; customer: string; periodStart: string; periodEnd: string; currencyCode: string; amount: number }
+interface Due { leaseId: number; number: string; unit: string; customer: string; periodStart: string; periodEnd: string; currencyCode: string; amount: number; extras: number }
 
 @Component({
   imports: [FormsModule, FormHead, DecimalPipe, RouterLink],
@@ -33,7 +33,7 @@ interface Due { leaseId: number; number: string; unit: string; customer: string;
                 <tr class="border-b border-slate-100 dark:border-slate-800">
                   <td class="p-2"><input type="checkbox" [checked]="chosen().has(key(d))" (change)="toggle(d)" [attr.aria-label]="'Select ' + d.number + ' ' + d.periodStart" /></td>
                   <td class="p-2 font-medium">{{ d.number }}</td><td class="p-2">{{ d.unit }}</td><td class="p-2">{{ d.customer }}</td><td class="p-2">{{ d.periodStart }} to {{ d.periodEnd }}</td>
-                  <td class="p-2 text-right">{{ d.currencyCode }} {{ d.amount | number: '1.2-2' }}</td>
+                  <td class="p-2 text-right">{{ d.currencyCode }} {{ d.amount + d.extras | number: '1.2-2' }} @if (d.extras) { <span class="text-xs text-slate-400">(rent {{ d.amount | number: '1.2-2' }} + charges {{ d.extras | number: '1.2-2' }})</span> }</td>
                 </tr>
               } @empty { <tr><td colspan="6" class="p-3 text-slate-500">Nothing to bill: everything due has an invoice.</td></tr> }
             </tbody>

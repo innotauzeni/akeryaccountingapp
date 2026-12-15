@@ -13,9 +13,9 @@ import { BADGE, LendingOptions } from './common';
 import { Compare, Effective, LoanWorkings, WorkRow, WorkStep } from './loan-workings';
 
 interface Row { id: number; no: number; due: string; principal: number; interest: number; principalPaid: number; interestPaid: number; interestWaived: number; penaltyCharged: number; penaltyPaid: number }
-interface Receipt { id: number; receipt: string; date: string; amount: number; principal: number; interest: number; penalty: number; reference: string | null; status: string }
+interface Receipt { id: number; receipt: string; date: string; amount: number; principal: number; interest: number; penalty: number; reference: string | null; status: string; paymentMethod: string | null }
 interface View {
-  application: any; schedule: Row[]; repayments: Receipt[]; needsApproval: boolean; reschedules: number; groupId: number | null; referral: string | null;
+  application: any; payout: { paymentMethod: string | null; reference: string | null; paidTo: string | null }; schedule: Row[]; repayments: Receipt[]; needsApproval: boolean; reschedules: number; groupId: number | null; referral: string | null;
   position: { principal: number; interest: number; penalty: number; arrears: number; daysInArrears: number; settlement: number; nextDue: string | null } | null;
 }
 
@@ -28,6 +28,7 @@ interface View {
         <app-form-head icon="cash" [title]="v.application.number" [subtitle]="v.application.client + ' · ' + v.application.product" back="/lending/applications" backLabel="Back to applications" />
         <section class="section flex flex-wrap items-center gap-3">
           <span class="badge" [class]="badge[v.application.status]">{{ v.application.status }}</span>
+          @if (v.payout?.paymentMethod) { <span class="text-sm text-slate-500">Paid out by {{ v.payout.paymentMethod }}{{ v.payout.reference ? ', reference ' + v.payout.reference : '' }}{{ v.payout.paidTo ? ', to ' + v.payout.paidTo : '' }}</span> }
           <span class="mr-auto font-semibold">{{ v.application.currencyCode }} {{ v.application.amount | number: '1.2-2' }} · fee {{ v.application.feeAmount | number: '1.2-2' }} ·
             {{ v.application.interestRate }}% {{ words(v.application.rateFrequency) }}, {{ words(v.application.method) }}</span>
           <button class="btn-light" (click)="paper(v)">Print schedule</button>
@@ -134,10 +135,18 @@ interface View {
             <h2>{{ a === 'disburse' ? 'Pay out the loan' : a === 'repay' ? 'Record a repayment' : a === 'recover' ? 'Record money recovered' : 'Settle early' }}</h2>
             <div class="grid gap-4 md:grid-cols-4">
               <label><span class="label">Date</span><input type="date" class="input" name="date" [(ngModel)]="move.date" /></label>
+              @if (a !== 'recover' && options()?.paymentMethods?.length) {
+                <label><span class="label">Payment method</span>
+                  <select class="input" name="paymentMethodId" [ngModel]="move.paymentMethodId" (ngModelChange)="chooseMethod($event)"><option [ngValue]="null">Choose…</option>@for (m of options()?.paymentMethods; track m.id) { <option [ngValue]="m.id">{{ m.name }}</option> }</select></label>
+              }
               <label class="md:col-span-2"><span class="label">Bank or cash account *</span>
                 <select class="input" name="accountId" [(ngModel)]="move.accountId">@for (x of options()?.accounts; track x.id) { <option [ngValue]="x.id">{{ x.name }}</option> }</select></label>
               @if (v.application.currencyCode !== options()?.baseCurrency) {
                 <label><span class="label">Exchange rate</span><input type="number" step="any" class="input" name="exchangeRate" [(ngModel)]="move.exchangeRate" placeholder="From rates" /></label>
+              }
+              @if (a === 'disburse') {
+                <label><span class="label">Reference</span><input class="input" name="reference" [(ngModel)]="move.reference" maxlength="60" placeholder="EcoCash or transfer reference" /></label>
+                <label><span class="label">Paid to</span><input class="input" name="paidTo" [(ngModel)]="move.paidTo" maxlength="100" placeholder="EcoCash number or account" /></label>
               }
               @if (a !== 'disburse') {
                 <label><span class="label">Amount received</span><input type="number" step="any" min="0" class="input" name="amount" [(ngModel)]="move.amount" [disabled]="a === 'settle'" /></label>
@@ -186,11 +195,11 @@ interface View {
           <section class="section overflow-x-auto">
             <h2>Repayments</h2>
             <table class="w-full text-left">
-              <thead class="grid-head"><tr><th class="p-2">Receipt</th><th class="p-2">Date</th><th class="p-2 text-right">Amount</th><th class="p-2 text-right">Principal</th><th class="p-2 text-right">Interest</th><th class="p-2 text-right">Penalty</th><th class="p-2">Status</th><th class="p-2"></th></tr></thead>
+              <thead class="grid-head"><tr><th class="p-2">Receipt</th><th class="p-2">Date</th><th class="p-2">Method</th><th class="p-2 text-right">Amount</th><th class="p-2 text-right">Principal</th><th class="p-2 text-right">Interest</th><th class="p-2 text-right">Penalty</th><th class="p-2">Status</th><th class="p-2"></th></tr></thead>
               <tbody>
                 @for (r of v.repayments; track r.id) {
                   <tr class="border-b border-slate-100 dark:border-slate-800">
-                    <td class="p-2 font-medium">{{ r.receipt }}</td><td class="p-2">{{ r.date }}</td><td class="p-2 text-right">{{ r.amount | number: '1.2-2' }}</td>
+                    <td class="p-2 font-medium">{{ r.receipt }}</td><td class="p-2">{{ r.date }}</td><td class="p-2">{{ r.paymentMethod }}</td><td class="p-2 text-right">{{ r.amount | number: '1.2-2' }}</td>
                     <td class="p-2 text-right">{{ r.principal | number: '1.2-2' }}</td><td class="p-2 text-right">{{ r.interest | number: '1.2-2' }}</td><td class="p-2 text-right">{{ r.penalty | number: '1.2-2' }}</td>
                     <td class="p-2"><span class="badge" [class]="badge[r.status]">{{ r.status }}</span></td>
                     <td class="p-2 text-right"><button class="btn-light" (click)="receiptSheet(v, r)">Receipt</button></td>
@@ -229,7 +238,7 @@ export class ApplicationView implements OnInit {
   readonly look = signal<{ method: string; principal: number; carriedInterest: number; penalty: number; waivedPenalty: number; carriedPenalty: number; rate: number; instalments: number; newInterest: number; firstInstalmentWithCarried: number; schedule: WorkRow[]; workings: WorkStep[]; rules: WorkStep[]; comparison: Compare[]; effective: Effective } | null>(null);
   resched = { instalments: 6, firstDueDate: '', interestRate: null as number | null, repaymentFrequency: null as string | null, waivePenalties: false, reason: '' };
   move2 = { branchId: null as number | null, date: today(), note: '' };
-  move = { date: today(), accountId: null as number | null, exchangeRate: null as number | null, amount: null as number | null, reference: '' };
+  move = { date: today(), accountId: null as number | null, paymentMethodId: null as number | null, paidTo: '', exchangeRate: null as number | null, amount: null as number | null, reference: '' };
 
   async ngOnInit(): Promise<void> {
     await this.load();
@@ -338,10 +347,17 @@ export class ApplicationView implements OnInit {
 
   begin(action: 'disburse' | 'repay' | 'settle' | 'recover', v: View): void {
     const next = v.schedule.find(r => this.owing(r) > 0);
-    this.move = { date: today(), accountId: null, exchangeRate: null, reference: '',
+    this.move = { date: today(), accountId: null, paymentMethodId: null, paidTo: '', exchangeRate: null, reference: '',
       amount: action === 'settle' ? v.position!.settlement : action === 'repay' && next ? this.owing(next) : null };
     if (action === 'recover') this.move.amount = null;
     this.action.set(action);
+  }
+
+  /** Choosing a payment method fills in the account it usually goes through, which can still be changed. */
+  chooseMethod(id: number | null): void {
+    this.move.paymentMethodId = id;
+    const account = this.options()?.paymentMethods.find(m => m.id === id)?.accountId;
+    if (account) this.move.accountId = account;
   }
 
   confirmMove(): Promise<void> {
@@ -399,7 +415,7 @@ export class ApplicationView implements OnInit {
     const a = v.application;
     this.sheet.set({
       title: 'Repayment receipt', number: r.receipt, party: ['Received from', a.client],
-      facts: [['Date', r.date], ['Loan', a.number], ['Reference', r.reference ?? ''], ['Status', r.status === 'CANCELLED' ? 'CANCELLED' : '']],
+      facts: [['Date', r.date], ['Loan', a.number], ['Paid by', r.paymentMethod ?? ''], ['Reference', r.reference ?? ''], ['Status', r.status === 'CANCELLED' ? 'CANCELLED' : '']],
       headings: ['Applied to', 'Amount'], rows: [['Principal', money(r.principal)], ['Interest', money(r.interest)], ['Penalty', money(r.penalty)]],
       totals: [['Total received', `${a.currencyCode} ${money(r.amount)}`]], signature: 'Received by',
     });

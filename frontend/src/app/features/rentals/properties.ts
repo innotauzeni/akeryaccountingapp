@@ -8,7 +8,7 @@ import { message, Session } from '../../core/session';
 import { FormHead } from '../../shared/form-page';
 import { Toast } from '../../shared/toast';
 
-interface Property { id: number; code: string; name: string; address: string | null }
+interface Property { id: number; code: string; name: string; address: string | null; ownerId: number | null }
 interface Unit { id: number; propertyId: number; code: string; description: string | null; currencyCode: string; askingRent: number; leaseNumber: string | null; occupant: string | null }
 
 @Component({
@@ -26,6 +26,10 @@ interface Unit { id: number; propertyId: number; code: string; description: stri
       @for (p of properties(); track p.id) {
         <section class="section">
           <h2>{{ p.code }} · {{ p.name }} <span class="text-sm font-normal text-slate-400">{{ p.address }}</span></h2>
+          @if (owners().length) {
+            <label class="mb-2 flex items-center gap-2 text-sm"><span class="text-slate-500">Owner</span>
+              <select class="input !w-auto" [name]="'owner' + p.id" [attr.name]="'owner' + p.id" [ngModel]="p.ownerId" (ngModelChange)="setOwner(p, $event)" [disabled]="!canEdit"><option [ngValue]="null">Own property (no landlord)</option>@for (o of owners(); track o.id) { <option [ngValue]="o.id">{{ o.name }}</option> }</select></label>
+          }
           @for (u of unitsOf(p.id); track u.id) {
             <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 py-2 dark:border-slate-800">
               <b class="w-20">{{ u.code }}</b><span class="mr-auto text-slate-500">{{ u.description }}</span>
@@ -67,6 +71,8 @@ export class Properties implements OnInit {
   readonly session = inject(Session);
 
   readonly canCreate = this.session.can('REN.PROPERTY.CREATE');
+  readonly canEdit = this.session.can('REN.PROPERTY.EDIT');
+  readonly owners = signal<{ id: number; name: string }[]>([]);
   readonly canLet = this.session.can('REN.LEASE.CREATE');
   readonly properties = signal<Property[]>([]);
   readonly units = signal<Unit[]>([]);
@@ -78,6 +84,9 @@ export class Properties implements OnInit {
   async ngOnInit(): Promise<void> {
     await this.load();
     try {
+      this.owners.set((await firstValueFrom(this.http.get<{ items: { id: number; name: string }[] }>('/api/rentals/owners'))).items);
+    } catch { /* owners are optional */ }
+    try {
       const o = await firstValueFrom(this.http.get<{ currencies: { id: string; name: string }[]; baseCurrency: string }>('/api/rentals/options'));
       this.currencies.set(o.currencies);
       this.unit.currencyCode = o.baseCurrency;
@@ -88,6 +97,10 @@ export class Properties implements OnInit {
 
   unitsOf(id: number): Unit[] {
     return this.units().filter(u => u.propertyId === id);
+  }
+
+  setOwner(p: Property, ownerId: number | null): Promise<void> {
+    return this.run(() => firstValueFrom(this.http.put(`/api/rentals/properties/${p.id}/owner`, { ownerId })));
   }
 
   letCount(): number {

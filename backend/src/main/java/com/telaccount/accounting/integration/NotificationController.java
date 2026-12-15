@@ -51,6 +51,16 @@ class NotificationController {
         add(notices, "AP.ORDER.VIEW", "Purchase orders past their expected date", "/purchasing/orders", "amber",
                 "select count(*) from purchase_order where status in ('OPEN','PARTIAL') and not direct and expected_date < curdate() "
                         + "and tenant_id = :tenant and company_id = :company %s", "branch_id");
+        add(notices, "REN.LEASE.VIEW", "Leases ending within 60 days", "/rentals/leases", "amber",
+                "select count(*) from rental_lease where status = 'ACTIVE' and end_date is not null and end_date <= curdate() + interval 60 day "
+                        + "and tenant_id = :tenant and company_id = :company %s", "branch_id");
+        add(notices, "REN.MAINT.VIEW", "Urgent or high priority repairs still open", "/m/rental-maintenance", "red",
+                "select count(*) from rental_maintenance where status in ('OPEN','ASSIGNED','IN_PROGRESS') and priority in ('URGENT','HIGH') "
+                        + "and tenant_id = :tenant and company_id = :company %s", null);
+        add(notices, "FLT.DOCUMENT.VIEW", "Vehicle papers expired or expiring within 30 days", "/m/fleet-documents", "red",
+                "select count(*) from fleet_document d join fleet_vehicle v on v.id = d.vehicle_id where v.active and v.status <> 'SOLD' and d.expires_on <= curdate() + interval 30 day "
+                        + "and d.expires_on = (select max(x.expires_on) from fleet_document x where x.vehicle_id = d.vehicle_id and x.kind = d.kind) "
+                        + "and d.tenant_id = :tenant and d.company_id = :company %s", "v.branch_id");
         add(notices, "SET.WEBHOOK.VIEW", "Webhook messages that failed in the last week", "/integrations/webhooks", "red",
                 "select count(*) from webhook_delivery d join webhook w on w.id = d.webhook_id where d.status = 'FAILED' "
                         + "and d.created_at > utc_timestamp() - interval 7 day and w.tenant_id = :tenant and w.company_id = :company %s", null);

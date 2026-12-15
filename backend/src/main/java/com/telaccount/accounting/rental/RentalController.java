@@ -65,7 +65,7 @@ class RentalController {
     }
 
     record Due(long leaseId, String number, String unit, String customer, LocalDate periodStart, LocalDate periodEnd, String currencyCode,
-               BigDecimal amount) {
+               BigDecimal amount, BigDecimal extras) {
     }
 
     record Pick(@NotNull Long leaseId, @NotNull LocalDate periodStart) {
@@ -118,7 +118,7 @@ class RentalController {
         RequestContext c = RequestContext.get();
         return Map.of(
                 "properties", jdbc.sql("""
-                                select id, code, name, address from rental_property
+                                select id, code, name, address, owner_id ownerId from rental_property
                                 where company_id = :company and tenant_id = :tenant and (:branch is null or branch_id = :branch) order by code""")
                         .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).query().listOfRows(),
                 "units", jdbc.sql("""
@@ -174,6 +174,11 @@ class RentalController {
     @PreAuthorize("hasAuthority('REN.LEASE.VIEW')")
     public Map<String, Object> one(@PathVariable long id) {
         return Map.of("lease", find(id),
+                "extras", jdbc.sql("select id, description, amount from rental_lease_charge where lease_id = ? order by id").param(id).query().listOfRows(),
+                "readings", jdbc.sql("""
+                                select cast(r.read_on as char) readOn, m.name meter, r.quantity, m.measure, r.amount, coalesce(d.document_number, concat('Draft ', d.id)) invoice
+                                from rental_reading r join rental_meter m on m.id = r.meter_id left join trade_document d on d.id = r.document_id
+                                where r.lease_id = ? order by r.read_on desc, r.id desc limit 50""").param(id).query().listOfRows(),
                 "charges", jdbc.sql("""
                                 select cast(c.period_start as char) periodStart, cast(c.period_end as char) periodEnd, c.amount,
                                        coalesce(d.document_number, concat('Draft ', d.id)) invoice, if(d.is_deleted, 'DELETED', d.status) status,
@@ -297,6 +302,11 @@ class RentalController {
                 .query(rs -> {
                     billed.computeIfAbsent(rs.getLong(1), k -> new HashSet<>()).add(rs.getObject(2, LocalDate.class));
                 });
+        Map<Long, BigDecimal> extra = new HashMap<>();
+        jdbc.sql("select lease_id, sum(amount) from rental_lease_charge where tenant_id = ? and company_id = ? group by lease_id")
+                .params(RequestContext.get().tenantId(), RequestContext.get().companyId()).query(rs -> {
+                    extra.put(rs.getLong(1), rs.getBigDecimal(2));
+                });
         for (Lease l : leases(null)) {
             LocalDate start = LocalDate.parse(l.startDate()), end = l.endDate() == null ? null : LocalDate.parse(l.endDate());
             int months = switch (l.frequency()) {
@@ -314,7 +324,7 @@ class RentalController {
                     // Rent rises by the agreed percentage on each anniversary.
                     BigDecimal rent = l.rent().multiply(BigDecimal.ONE.add(l.escalationPercent().movePointLeft(2)).pow(i * months / 12))
                             .setScale(posting.decimals(l.currencyCode()), RoundingMode.HALF_UP);
-                    due.add(new Due(l.id(), l.number(), l.unit(), l.customer(), from, to, l.currencyCode(), rent));
+                    due.add(new Due(l.id(), l.number(), l.unit(), l.customer(), from, to, l.currencyCode(), rent, extra.getOrDefault(l.id(), ZERO)));
                 }
             }
         }
@@ -341,12 +351,15 @@ class RentalController {
             }
             Lease l = find(d.leaseId());
             String text = "Rent " + l.unit() + ", " + DAY.format(d.periodStart()) + " to " + DAY.format(d.periodEnd());
+            List<TradeService.Line> lines = new ArrayList<>(List.of(new TradeService.Line(null, income, text, BigDecimal.ONE, d.amount(), null, l.taxCodeId())));
+            for (Map<String, Object> e : jdbc.sql("select description, amount from rental_lease_charge where lease_id = ? order by id").param(d.leaseId()).query().listOfRows()) {
+                lines.add(new TradeService.Line(null, income, e.get("description") + ", " + l.unit() + ", " + DAY.format(d.periodStart()) + " to " + DAY.format(d.periodEnd()), BigDecimal.ONE, (BigDecimal) e.get("amount"), null, l.taxCodeId()));
+            }
             var invoice = trade.create(Kind.INVOICE, new TradeService.Draft(l.customerId(), d.periodStart(), null, l.currencyCode(), null,
-                    false, l.number(), null, null,
-                    List.of(new TradeService.Line(null, income, text, BigDecimal.ONE, d.amount(), null, l.taxCodeId()))));
+                    false, l.number(), null, null, lines));
             entities.flush();
             jdbc.sql("replace into rental_charge (lease_id, period_start, period_end, amount, document_id) values (?, ?, ?, ?, ?)")
-                    .params(d.leaseId(), d.periodStart(), d.periodEnd(), d.amount(), invoice.getId()).update();
+                    .params(d.leaseId(), d.periodStart(), d.periodEnd(), d.amount().add(d.extras()), invoice.getId()).update();
             made++;
             if (post && trade.rule(invoice).isEmpty()) {
                 trade.post(Kind.INVOICE, invoice.getId());

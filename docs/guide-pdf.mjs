@@ -20,6 +20,13 @@ const flush = () => { if (para.length) { html += `<p>${inline(para.join(' '))}</
 const close = () => { if (list) { html += `</${list}>`; list = null; } };
 for (let i = 0; i < lines.length; i++) {
   const line = lines[i];
+  if (/^\s*```/.test(line)) {
+    flush(); close();
+    const code = [];
+    while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+    html += `<pre>${esc(code.join('\n'))}</pre>`;
+    continue;
+  }
   const img = line.match(/^!\[([^\]]*)\]\(([^)]+)\)\s*$/);
   if (img) { flush(); close(); html += `<figure><img src="data:image/png;base64,${readFileSync(resolve(dirname(resolve(source)), img[2])).toString('base64')}"><figcaption>${inline(img[1])}</figcaption></figure>`; continue; }
   if (/^> /.test(line)) { flush(); close(); html += `<div class="note">${inline(line.slice(2))}</div>`; continue; }
@@ -64,6 +71,7 @@ const page = `<!doctype html><meta charset="utf-8"><style>
  figure{margin:8px 0 10px;break-inside:avoid} figure img{width:100%;border:1px solid #cbd5e1;border-radius:4px} figcaption{font-size:8.5pt;color:#64748b;margin-top:2px}
  .note{background:#fff7e0;border-left:4px solid #e8a91a;padding:6px 10px;margin:8px 0;break-inside:avoid}
  code{background:#eef2f7;padding:0 4px;border-radius:3px;font-size:9pt}
+ pre{background:#0f172a;color:#e2e8f0;padding:8px 12px;border-radius:6px;font:8.6pt/1.45 Consolas,'Courier New',monospace;white-space:pre-wrap;word-break:break-all;margin:6px 0 10px;break-inside:avoid}
 </style><header><div><h1>${esc(title ?? 'Akery Accounting')}</h1><p>Akery Accounting</p></div><img src="${logo}"></header>${html}`;
 
 const browser = await chromium.launch({ channel: 'msedge' });

@@ -87,7 +87,7 @@ const ledger = code => (tradeOpts.accounts ?? opts.accounts).find(a => a.name.st
 // ---- staff and what they may do
 const menus = (await call('GET', '/api/menu-catalogue')).body.flatMap(x => x.modules.map(m => m.id));
 const officerPerms = ['LON.CLIENT.VIEW', 'LON.CLIENT.CREATE', 'LON.CLIENT.EDIT', 'LON.APPLICATION.VIEW', 'LON.APPLICATION.CREATE', 'LON.APPLICATION.EDIT', 'LON.APPLICATION.SUBMIT', 'LON.REPAYMENT.VIEW',
-  'LON.REPAYMENT.CREATE', 'LON.PORTFOLIO.VIEW', 'LON.RISK.VIEW', 'LON.RISK.CREATE', 'LON.GROUP.VIEW', 'LON.PRODUCT.VIEW', 'LON.CALENDAR.VIEW'];
+  'LON.REPAYMENT.CREATE', 'LON.PORTFOLIO.VIEW', 'LON.RISK.VIEW', 'LON.RISK.CREATE', 'LON.GROUP.VIEW', 'LON.PRODUCT.VIEW', 'LON.CALENDAR.VIEW', 'LON.CALC.VIEW'];
 const managerPerms = [...officerPerms, 'LON.APPLICATION.APPROVE', 'LON.APPLICATION.POST', 'LON.DISBURSE.POST', 'LON.DISBURSE.VIEW', 'LON.CLIENT.APPROVE', 'LON.REPAYMENT.REVERSE', 'LON.RISK.POST',
   'LON.RISK.EXPORT', 'LON.PORTFOLIO.EXPORT', 'LON.LIMIT.VIEW', 'LON.LIMIT.APPROVE', 'LON.GROUP.CREATE', 'LON.GROUP.EDIT', 'LON.CALENDAR.EDIT'];
 const officerRole = (await call('POST', '/api/roles', { name: 'Loan officer', menus, permissions: officerPerms })).body?.id;

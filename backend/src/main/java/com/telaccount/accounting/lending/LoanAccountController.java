@@ -79,11 +79,39 @@ public class LoanAccountController {
                     BigDecimal settlement, String nextDue) {
     }
 
-    record Disburse(@NotNull Long accountId, @NotNull LocalDate date, @Positive BigDecimal exchangeRate) {
+    /** The money goes out through a payment method (cash, EcoCash, transfer...), which brings its usual account unless one is chosen. */
+    record Disburse(Long accountId, Long paymentMethodId, @NotNull LocalDate date, @Positive BigDecimal exchangeRate, @Size(max = 60) String reference, @Size(max = 100) String paidTo) {
+        Disburse(Long accountId, LocalDate date, BigDecimal exchangeRate) {
+            this(accountId, null, date, exchangeRate, null, null);
+        }
     }
 
-    record Repay(@NotNull Long accountId, @NotNull LocalDate date, @NotNull @Positive BigDecimal amount,
+    record Repay(Long accountId, Long paymentMethodId, @NotNull LocalDate date, @NotNull @Positive BigDecimal amount,
                  @Positive BigDecimal exchangeRate, @Size(max = 60) String reference, Boolean settle) {
+        Repay(Long accountId, LocalDate date, BigDecimal amount, BigDecimal exchangeRate, String reference, Boolean settle) {
+            this(accountId, null, date, amount, exchangeRate, reference, settle);
+        }
+    }
+
+    private static String blank(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    private record Method(String name, Long accountId) {
+    }
+
+    /** The payment method chosen, if any, and the account the money goes through: the one chosen, or the method's usual one. */
+    private Method method(Long methodId, Long accountId) {
+        RequestContext c = RequestContext.get();
+        Method m = methodId == null ? null : jdbc.sql("select name, account_id from payment_method where id = ? and company_id = ? and tenant_id = ? and active")
+                .params(methodId, c.companyId(), c.tenantId()).query((rs, i) -> new Method(rs.getString(1), rs.getObject(2, Long.class))).optional()
+                .orElseThrow(() -> ApiException.bad("Choose one of your payment methods"));
+        Long account = accountId != null ? accountId : m == null ? null : m.accountId();
+        if (account == null) {
+            throw ApiException.bad(m == null ? "Choose the bank or cash account the money goes through"
+                    : "The payment method " + m.name() + " has no usual account. Choose the account, or set one under Settings, Payment Methods");
+        }
+        return new Method(m == null ? null : m.name(), account);
     }
 
     record Note(@Size(max = 250) String note) {
@@ -93,7 +121,7 @@ public class LoanAccountController {
     }
 
     record Receipt(long id, long applicationId, String receipt, String date, String number, String client, String currencyCode,
-                   BigDecimal amount, BigDecimal principal, BigDecimal interest, BigDecimal penalty, String reference, String status) {
+                   BigDecimal amount, BigDecimal principal, BigDecimal interest, BigDecimal penalty, String reference, String status, String paymentMethod) {
     }
 
     record PortfolioRow(long id, String number, String client, String product, String currencyCode, BigDecimal amount,
@@ -136,7 +164,9 @@ public class LoanAccountController {
     public Map<String, Object> options() {
         return Map.of("baseCurrency", lending.baseCurrency(),
                 "currencies", jdbc.sql("select code id, code name from currency where active order by code").query().listOfRows(),
-                "accounts", banks.moneyAccounts());
+                "accounts", banks.moneyAccounts(),
+                "paymentMethods", jdbc.sql("select id, name, account_id accountId from payment_method where company_id = ? and tenant_id = ? and active order by name")
+                        .params(RequestContext.get().companyId(), RequestContext.get().tenantId()).query().listOfRows());
     }
 
     // ---- applications
@@ -166,6 +196,7 @@ public class LoanAccountController {
         view.put("schedule", rows);
         view.put("position", a.status().equals("DISBURSED") ? position(a, rows, LocalDate.now(), lending.calendar()) : null);
         view.put("repayments", receipts(id));
+        view.put("payout", jdbc.sql("select payment_method paymentMethod, disbursement_reference reference, disbursed_to paidTo from loan_application where id = ?").param(id).query().singleRow());
         view.put("needsApproval", a.status().equals("PENDING") && rule(a).isPresent());
         view.put("reschedules", jdbc.sql("select count(*) from loan_reschedule where application_id = ? and not undone").param(id).query(Long.class).single());
         view.put("groupId", jdbc.sql("select group_id from loan_application where id = ?").param(id).query((rs, i) -> rs.getObject(1, Long.class)).list().getFirst());
@@ -271,7 +302,8 @@ public class LoanAccountController {
                 throw ApiException.bad(breach + ". Refer it to head office to lend it");
             }
         }
-        long bank = money(d.accountId());
+        Method way = method(d.paymentMethodId(), d.accountId());
+        long bank = money(way.accountId());
         if (d.date().isAfter(LocalDate.parse(a.firstDueDate()))) {
             throw ApiException.bad("The money cannot be paid out after the first repayment date. Move that date first");
         }
@@ -294,8 +326,8 @@ public class LoanAccountController {
         entities.flush();
         jdbc.sql("""
                         update loan_application set status = 'DISBURSED', disbursed_date = ?, account_id = ?, portfolio_account_id = ?,
-                          exchange_rate = ?, base_outstanding = ?, journal_id = ? where id = ?""")
-                .params(d.date(), bank, portfolio, rate, principal, journal, id).update();
+                          exchange_rate = ?, base_outstanding = ?, journal_id = ?, payment_method = ?, disbursement_reference = ?, disbursed_to = ? where id = ?""")
+                .params(Arrays.asList(d.date(), bank, portfolio, rate, principal, journal, way.name(), blank(d.reference()), blank(d.paidTo()), id)).update();
         logs.audit("DISBURSE", TYPE, id, null, d);
         sms.afterDisbursement(id, a.amount(), LocalDate.parse(a.firstDueDate()));
     }
@@ -313,7 +345,7 @@ public class LoanAccountController {
             throw ApiException.bad("The loan was rescheduled or moved to another branch, so its payout cannot be cancelled");
         }
         journals.reverseSystem(a.journalId(), body.date());
-        jdbc.sql("update loan_application set status = 'APPROVED', disbursed_date = null, base_outstanding = 0 where id = ?").param(id).update();
+        jdbc.sql("update loan_application set status = 'APPROVED', disbursed_date = null, base_outstanding = 0, payment_method = null, disbursement_reference = null, disbursed_to = null where id = ?").param(id).update();
         logs.audit("REVERSE", TYPE, id, null, null);
     }
 
@@ -324,7 +356,8 @@ public class LoanAccountController {
     public Map<String, String> repay(@PathVariable long id, @Valid @RequestBody Repay r) {
         Application a = lock(id);
         require(a, "DISBURSED");
-        long bank = money(r.accountId());
+        Method way = method(r.paymentMethodId(), r.accountId());
+        long bank = money(way.accountId());
         LocalDate last = jdbc.sql("select max(paid_date) from loan_repayment where application_id = ? and status = 'POSTED'")
                 .param(id).query((rs, i) -> rs.getObject(1, LocalDate.class)).list().stream().filter(Objects::nonNull).findFirst().orElse(null);
         // Penalties are worked out in date order, so repayments must be too.
@@ -407,10 +440,10 @@ public class LoanAccountController {
         jdbc.sql("""
                         insert into loan_repayment (tenant_id, application_id, receipt_number, paid_date, amount, principal, interest, penalty,
                           base_principal, account_id, reference, status, journal_id, before_state, created_by, created_at,
-                          accrual_cleared, accrual_cleared_base, accrual_written_back, accrual_written_back_base)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?, ?, utc_timestamp(6), ?, ?, ?, ?)""")
+                          accrual_cleared, accrual_cleared_base, accrual_written_back, accrual_written_back_base, payment_method)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?, ?, utc_timestamp(6), ?, ?, ?, ?, ?)""")
                 .params(Arrays.asList(c.tenantId(), id, number, r.date(), r.amount(), principal, interest, penalty, carried, bank,
-                        r.reference(), journal, json.writeValueAsString(before), c.actor(), clearing, clearingBase, writeBack, writeBackBase))
+                        r.reference(), journal, json.writeValueAsString(before), c.actor(), clearing, clearingBase, writeBack, writeBackBase, way.name()))
                 .update();
         jdbc.sql("""
                         update loan_application set base_outstanding = base_outstanding - ?, status = ?, interest_receivable = interest_receivable - ?,
@@ -677,7 +710,7 @@ public class LoanAccountController {
         RequestContext c = RequestContext.get();
         return jdbc.sql("""
                         select r.id, r.application_id, r.receipt_number receipt, cast(r.paid_date as char) date, a.number, k.full_name client,
-                               a.currency_code, r.amount, r.principal, r.interest, r.penalty, r.reference, r.status
+                               a.currency_code, r.amount, r.principal, r.interest, r.penalty, r.reference, r.status, r.payment_method paymentMethod
                         from loan_repayment r join loan_application a on a.id = r.application_id join loan_client k on k.id = a.client_id
                         where a.company_id = :company and a.tenant_id = :tenant and (:branch is null or a.branch_id = :branch)
                           and (:id is null or r.application_id = :id)

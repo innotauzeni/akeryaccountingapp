@@ -335,7 +335,7 @@ For lending to clients. Choose a branch first.
 ### Application to payout
 1. **Applications > New application**: choose the client and product, enter the amount, adjust terms if needed. The schedule appears as you type.
 2. **Approve** or **Reject**. If an approval matrix rule for *Loan application* covers the amount, **Submit for approval** instead.
-3. **Disburse**: choose the bank account and date. The processing fee is taken from the money paid out.
+3. **Disburse**: choose the **payment method** (cash, EcoCash, bank transfer or any method set up under *Payment Methods*), the date, an optional reference such as the transaction code, and who it was paid to. The method fills in its usual bank or cash account, which you can change. The processing fee is taken from the money paid out. The loan page shows *Paid out by* and the receipt shows how it was paid.
 
 ### Interest, due dates and penalties
 - *Flat*: interest on the original amount for the whole term, shared evenly. *Reducing balance*: equal payments with interest on what is still owed.
@@ -343,7 +343,7 @@ For lending to clients. Choose a branch first.
 - Penalties start on the first working day after the grace days, and are charged once, every working day, weekly or monthly, on the base you chose.
 
 ### Repayments
-**Record repayment** settles the oldest instalment first: penalty, then interest, then principal. Part payments and payments ahead are accepted, up to what is owed. Enter repayments in date order. Each gets a printable receipt.
+**Record repayment** settles the oldest instalment first: penalty, then interest, then principal. Part payments and payments ahead are accepted, up to what is owed. Enter repayments in date order. Each gets a printable receipt. Choose the **payment method** the client paid with, such as cash or EcoCash; it is shown in the repayment list and on the receipt.
 **Settle early** takes the principal, interest already due and penalties, and forgives interest not yet due.
 **Reverse latest repayment** restores the schedule exactly. A payout with no repayments can be cancelled.
 
@@ -391,6 +391,23 @@ Tenants are your **customers**: add them there first. Choose a branch.
 - A period is billed whole: there is no part-month charge when a lease starts or ends mid-period. Enter a one-off invoice if you need one.
 - Cancel or delete a rent invoice and its period can be billed again.
 - Billing is run by you; it does not happen automatically.
+
+### Running rentals for landlords and larger portfolios
+
+These come after the basics above and each has its own menu entry under **Rental Management**. Roles that already worked with rentals are given matching rights when the system is updated; others can be given them under **Roles**.
+
+**Charged with the rent.** Open a lease and, under *Charged with the rent*, add the service charge, refuse, security or any other regular amount. **Save charges**. Every rent invoice from then on carries each as its own line, and Rent Billing shows rent plus charges. **Extend lease** gives a new end date and, if you like, a new rent for the periods not yet billed. The bell warns of leases ending within 60 days.
+
+**Property owners and statements.** If you manage property for other people, add them under **Property Owners** with the *management fee %* you keep, then choose the owner on each property (the *Owner* box under the property name). **Owner Statements** (choose the owner and dates) shows, for each currency, the rent actually collected without VAT, your fee, repairs that are charged to the owner, and the amount to send the landlord, with each property's invoiced, collected and owing amounts. **Record payout** saves what you paid; a period that overlaps an earlier payout is refused, so nothing is paid twice. The statement can be printed. Only money received counts: unpaid rent is shown as *owing* and is not in the amount to send.
+
+**Maintenance requests.** Log a repair with the property, unit, priority (low to urgent) and who reported it. Move it through *Open, Assigned, In progress, Done*. Record the contractor, date, cost and **who pays**: the owner (shown on their statement), the tenant, or you. Tick *Raise a draft invoice to the tenant* to bill a tenant: it creates a draft sales invoice for the lease's tenant that you review and post. The bell warns of urgent and high priority repairs still open.
+
+**Meters and utilities.** Under **Meters**, add a water, electricity or gas meter to a unit with its *rate per unit* and opening reading. Under **Meter Readings**, enter each reading; it must not be lower than the last one. The amount is units used times the rate. **Bill unbilled readings** raises one draft invoice for each tenant and currency, with a line for each reading, posted to *Utilities recharged to tenants*. The latest reading can be deleted until it is billed. A reading on a unit with no lease on that date cannot be billed.
+
+**Tenant statement.** In a lease, **Print statement** lists what was invoiced and paid. The **Rental Reports** screen has three views: *Occupancy* (units let and vacant and the rent lost to vacancy), *Arrears* (who owes, how late, in 30, 60 and over 60 day bands) and *Property performance* (billed, collected, repairs and what is owing, for a period you choose).
+
+- A management fee is worked out on rent collected without VAT; VAT is shown separately and is never part of your fee or the landlord's money.
+- An owner payout is a record, not a bank payment: pay the landlord from **Payments** or the bank and enter the reference.
 
 ## 30. Investments
 
@@ -1391,3 +1408,48 @@ Numbers, dates and yes/no values are converted for you, so `"1,500.00"` becomes 
 **Not covered.** Adding something to an *existing* record by its number, such as the repayment of one loan, a guarantor of one client, or a task of one project, is not in the list; for loan repayments use *Lending / repayments / bulk*, which takes the loan number in each row. Anything the mapper cannot say, such as a second step, can still be written in the JSON below it.
 
 **When the API changes.** The list of places comes from `backend/src/main/resources/connector-catalog.json`, written from the API's own description. After adding or changing a place where records are created, run `node tools/build-catalog.mjs` against a development server and commit the file. The test `tests/catalog-smoke.mjs` fails when it has fallen behind.
+
+## 110. Fleet
+
+For businesses that run trucks, vans and cars: who drives what, what fuel and repairs cost, and which papers are about to run out. Find it under **Fleet** in the menu. Choose a branch before you enter fuel or repairs you want posted to the books.
+
+### Set up (once)
+1. **Drivers**: name, phone, licence number, class and **licence expiry**.
+2. **Vehicles**: a short fleet code (such as T01), registration number, make and model, type (truck, van, car, bus, bike, trailer), fuel, tank size, **load capacity in kg** and the **odometer now**. Add the usual driver. Every vehicle gets a cost centre of its own, named after it, so everything it earns and costs can be read together.
+3. **Insurance & Licences**: add each paper (insurance, vehicle licence, roadworthy, permit, road tax) with its expiry date. When you renew, add the new paper with its new date: the old one stops warning you.
+
+### Each day
+- **Fuel**: enter each fill-up with the vehicle, driver, litres, total paid and odometer. The screen works out the kilometres since the last fill-up and the **litres per 100 km**, so a thirsty vehicle shows up. The odometer cannot go backwards.
+- **Services & Repairs**: enter what was done, the cost, the odometer, and **when the next service is due** (at a number of kilometres, by a date, or both).
+- **Incidents**: accidents, breakdowns, fines and thefts, with the cost and whether it is settled.
+- To have a fill-up or a repair **posted to the books**, choose **Paid from** (a bank, cash or payable account). The system debits *Fuel* or *Vehicle repairs and servicing*, tagged with that vehicle's cost centre, and credits the account you chose. Leave it empty to only record it, for example when the cost arrives later as a supplier bill. Deleting a posted fill-up or repair reverses its posting.
+
+### Fleet Overview
+Shows vehicles on the road and in the workshop, open incidents and the cost of the last 30 days. **Needs attention** lists papers and driving licences that have expired or expire within 30 days, and services that are due: within 500 km or 14 days, or overdue. The bell on top shows papers about to expire. **Cost of each vehicle** (choose dates) gives fuel, litres, repairs, incidents, kilometres covered, **cost per km** and litres per 100 km, and can be printed.
+
+- Kilometres in the cost report come from the lowest and highest odometer readings in the period, so enter readings regularly for a true figure.
+- Litres per 100 km compares a full tank with the fill-up before it. Part fills are recorded but do not give a figure.
+- A vehicle's income and costs in the books are found under **Cost Centres**: logistics jobs invoiced on that vehicle land in the same cost centre as its fuel and repairs.
+- Roles that manage **Projects** are given the Fleet rights when the system is updated. Others can be given them under **Roles**.
+
+## 111. Logistics
+
+For transport and delivery businesses, and for any business that delivers its own goods: book jobs, send them out on a vehicle with a driver, follow them, prove delivery and invoice the freight. It uses the vehicles and drivers from section 110. Find it under **Logistics**.
+
+### A job from start to finish
+1. **Transport Jobs > New job**: the customer (add them under Customers first), what is being moved, where from and to, weight, packages, the date it is due, the price and currency. The vehicle and driver can be added now or when you dispatch. The job gets a number (JOB/…) and a **tracking code**.
+2. **Dispatch**: choose the vehicle and driver. The system refuses a vehicle that is off the road, already out on another job or **over its load capacity**, and a driver whose **licence has expired** or who is already out.
+3. While it is on the road, **Add an update** (for example "Passed Kadoma"). Tick *Show it to the customer* for updates the customer may see; leave it unticked for internal notes.
+4. **Mark delivered**: who received it, kilometres driven and the odometer now (this also updates the vehicle's reading). If the goods could not be delivered, choose **Not delivered** and say why; **Reschedule** puts the job back to booked with a new date.
+5. **Raise invoice**: makes a **draft sales invoice** for the freight, to the customer, on the *Freight and transport income* account and tagged with the vehicle's cost centre. Open it under Sales invoices to review and post. A job is invoiced once; a price change after invoicing is made on the invoice.
+6. **Print waybill** gives the driver a paper to be signed on delivery.
+
+### The customer's tracking link
+Open a job and choose **Copy link**. The customer can open it on any phone with no sign-in: they see the cargo, the route, the stage (booked, on the road, delivered), the expected date, who received it and the updates marked for them. They never see the price, your internal notes or other customers' jobs. The link holds a 14-character random code, and a computer that keeps trying codes that do not exist is slowed down.
+
+### Logistics Overview
+Counts of booked, on the road, **late** and delivered-but-not-invoiced jobs, the **on-time percentage** of the last 30 days, what was delivered in that time, and the open jobs by due date. **Performance** (choose dates) lists each vehicle's jobs, jobs on time, kilometres, income, the fuel and repairs it cost in the same period and what is left, and each driver's jobs and on-time deliveries.
+
+- On time means delivered on or before the due date. A job with no due date counts as on time.
+- Delivered jobs and unsent invoices show on the overview, so delivered work is not forgotten.
+- Users who raise sales invoices are given the Logistics rights when the system is updated. Others can be given them under **Roles**.

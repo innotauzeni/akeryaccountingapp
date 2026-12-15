@@ -19,6 +19,8 @@ interface View {
   lease: Lease;
   charges: { periodStart: string; periodEnd: string; amount: number; invoice: string; status: string; outstanding: number }[];
   deposits: { date: string; kind: string; amount: number; note: string | null; createdBy: string }[];
+  extras: { description: string; amount: number }[];
+  readings: { readOn: string; meter: string; quantity: number; measure: string | null; amount: number; invoice: string | null }[];
 }
 interface Options { accounts: { id: number; name: string }[]; tenants: { id: number; name: string }[]; taxes: { id: number; name: string }[] }
 interface Unit { id: number; code: string; currencyCode: string; askingRent: number; occupant: string | null; propertyId: number }
@@ -81,6 +83,26 @@ interface Unit { id: number; code: string; currencyCode: string; askingRent: num
               <div class="flex gap-3 border-b border-slate-100 py-1.5 text-xs dark:border-slate-800"><span>{{ d.date }}</span><span class="mr-auto">{{ d.kind === 'RECEIVE' ? 'Received' : d.kind === 'REFUND' ? 'Refunded' : 'Kept' }} {{ d.note }} · {{ d.createdBy }}</span><b>{{ d.amount | number: '1.2-2' }}</b></div>
             }
 
+            <h3 class="mt-5 mb-2 font-bold">Charged with the rent</h3>
+            @for (x of extra; track $index) {
+              <div class="mb-1 flex gap-2">
+                <input class="input" [name]="'xd' + $index" [attr.name]="'xd' + $index" [(ngModel)]="x.description" placeholder="Service charge, refuse, security…" maxlength="120" [disabled]="!canCreate" />
+                <input type="number" min="0" step="any" class="input !w-32" [name]="'xa' + $index" [attr.name]="'xa' + $index" [(ngModel)]="x.amount" [disabled]="!canCreate" />
+                @if (canCreate) { <button type="button" class="btn-light" (click)="extra.splice($index, 1)" aria-label="Remove">×</button> }
+              </div>
+            } @empty { <p class="text-xs text-slate-500">Nothing extra: only the rent is billed.</p> }
+            @if (canCreate) {
+              <div class="mt-1 flex gap-2"><button type="button" class="btn-light" (click)="extra.push({ description: '', amount: null })">Add a charge</button><button type="button" class="btn-light" (click)="saveExtras(v)">Save charges</button></div>
+            }
+
+            @if (v.readings.length) {
+              <h3 class="mt-5 mb-2 font-bold">Utilities</h3>
+              <table class="w-full text-left">
+                <thead class="grid-head"><tr><th class="p-2">Date</th><th class="p-2">Meter</th><th class="p-2 text-right">Used</th><th class="p-2 text-right">Amount</th><th class="p-2">Invoice</th></tr></thead>
+                <tbody>@for (r of v.readings; track $index) { <tr class="border-b border-slate-100 dark:border-slate-800"><td class="p-2">{{ r.readOn }}</td><td class="p-2">{{ r.meter }}</td><td class="p-2 text-right">{{ r.quantity | number: '1.0-3' }} {{ r.measure }}</td><td class="p-2 text-right">{{ r.amount | number: '1.2-2' }}</td><td class="p-2">{{ r.invoice ?? 'not billed' }}</td></tr> }</tbody>
+              </table>
+            }
+
             <h3 class="mt-5 mb-2 font-bold">Rent billed</h3>
             <table class="w-full text-left">
               <thead class="grid-head"><tr><th class="p-2">Period</th><th class="p-2">Invoice</th><th class="p-2 text-right">Amount</th><th class="p-2 text-right">Owing</th><th class="p-2">Status</th></tr></thead>
@@ -94,6 +116,7 @@ interface Unit { id: number; code: string; currencyCode: string; askingRent: num
             <div class="mt-4 flex flex-wrap justify-end gap-2">
               <button class="btn-light mr-auto" (click)="paper(v)">Print statement</button>
               <a class="btn-light" routerLink="/rentals/billing">Bill rent</a>
+              @if (canCreate && v.lease.status === 'ACTIVE') { <button class="btn-light" (click)="extend(v)">Extend lease</button> }
               @if (canEnd && v.lease.status === 'ACTIVE') { <button class="btn-light" (click)="end(v)">End lease</button> }
             </div>
           </div>
@@ -147,6 +170,7 @@ export class Leases implements OnInit {
   readonly vacant = signal<Unit[]>([]);
   readonly sheet = signal<SheetData | null>(null);
   q = '';
+  extra: { description: string; amount: number | null }[] = [];
   form = this.blank();
   move = { kind: 'RECEIVE', date: today(), amount: null as number | null, accountId: null as number | null, note: '' };
 
@@ -191,7 +215,9 @@ export class Leases implements OnInit {
 
   async open(id: number): Promise<void> {
     try {
-      this.view.set(await firstValueFrom(this.http.get<View>(`/api/rentals/leases/${id}`)));
+      const v = await firstValueFrom(this.http.get<View>(`/api/rentals/leases/${id}`));
+      this.extra = v.extras.map(x => ({ ...x }));
+      this.view.set(v);
     } catch (e) {
       this.toast.error(message(e));
     }
@@ -220,6 +246,25 @@ export class Leases implements OnInit {
     if (!date) return;
     return this.run(async () => {
       await firstValueFrom(this.http.post(`/api/rentals/leases/${v.lease.id}/end`, { date }));
+      await this.open(v.lease.id);
+    });
+  }
+
+  saveExtras(v: View): Promise<void> {
+    return this.run(async () => {
+      await firstValueFrom(this.http.put(`/api/rentals/leases/${v.lease.id}/extras`, { charges: this.extra.filter(x => x.description.trim() && x.amount) }));
+      this.toast.success('Charges saved: they are added to every rent invoice from now on');
+      await this.open(v.lease.id);
+    });
+  }
+
+  extend(v: View): Promise<void> | void {
+    const endDate = prompt('New end date (yyyy-mm-dd)', v.lease.endDate ?? '');
+    if (!endDate) return;
+    const rent = prompt('New rent per period (leave empty to keep ' + v.lease.rent + ')', '');
+    return this.run(async () => {
+      await firstValueFrom(this.http.post(`/api/rentals/leases/${v.lease.id}/extend`, { endDate, rent: rent ? Number(rent) : null }));
+      this.toast.success('Lease extended');
       await this.open(v.lease.id);
     });
   }

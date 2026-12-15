@@ -10,7 +10,7 @@ export interface Terms {
 
 export interface Product extends Terms { id: number; name: string; currencyCode: string; minAmount: number | null; maxAmount: number | null; active: boolean }
 
-export interface LendingOptions { baseCurrency: string; currencies: { id: string; name: string }[]; accounts: { id: number; name: string }[] }
+export interface LendingOptions { baseCurrency: string; currencies: { id: string; name: string }[]; accounts: { id: number; name: string }[]; paymentMethods: { id: number; name: string; accountId: number | null }[] }
 
 /** The words people read for the codes the server uses. */
 export const CHOICES = {
