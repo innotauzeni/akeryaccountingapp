@@ -71,10 +71,50 @@ public record Listing(List<String> search, Set<String> filters, Set<String> sort
     public static <T> PageResult<T> inMemory(List<T> rows, Map<String, String> params,
                                              java.util.function.Function<T, String> text) {
         String q = params.getOrDefault("q", "").trim().toLowerCase(Locale.ROOT);
-        List<T> found = rows.stream().filter(r -> text.apply(r).toLowerCase(Locale.ROOT).contains(q)).toList();
+        List<T> found = rows.stream().filter(r -> text.apply(r).toLowerCase(Locale.ROOT).contains(q)).filter(r -> matchesFilters(r, params)).toList();
         int size = Math.clamp(number(params.get("size"), 20), 1, 200);
         int start = (int) Math.min((long) Math.max(number(params.get("page"), 0), 0) * size, found.size());
         return new PageResult<>(found.subList(start, Math.min(start + size, found.size())), found.size());
+    }
+
+    /** The filter boxes of a screen arrive as f_<field>=<value>: a row passes if each named field reads that value (a field the row does not have is not a filter on it). */
+    private static boolean matchesFilters(Object row, Map<String, String> params) {
+        for (Map.Entry<String, String> e : params.entrySet()) {
+            if (!e.getKey().startsWith("f_") || e.getValue() == null || e.getValue().isBlank()) {
+                continue;
+            }
+            String field = e.getKey().substring(2);
+            Object value;
+            if (row instanceof Map<?, ?> m) {
+                if (!m.containsKey(field)) {
+                    continue;
+                }
+                value = m.get(field);
+            } else if (row.getClass().isRecord()) {
+                java.lang.reflect.RecordComponent found = null;
+                for (java.lang.reflect.RecordComponent c : row.getClass().getRecordComponents()) {
+                    if (c.getName().equals(field)) {
+                        found = c;
+                    }
+                }
+                if (found == null) {
+                    continue;
+                }
+                try {
+                    java.lang.reflect.Method accessor = found.getAccessor();
+                    accessor.setAccessible(true);
+                    value = accessor.invoke(row);
+                } catch (ReflectiveOperationException ex) {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            if (!String.valueOf(value).equals(e.getValue())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static List<String> split(String s) {

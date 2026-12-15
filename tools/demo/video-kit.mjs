@@ -47,7 +47,9 @@ export async function startKit({ app, out }) {
   });
 
   const page = await ctx.newPage();
-  page.on('dialog', d => d.accept());
+  /** What to type into the next question box the page asks (prompt); confirmations are simply accepted. */
+  const dialogAnswer = { text: undefined };
+  page.on('dialog', d => d.accept(dialogAnswer.text));
   const t0 = Date.now();
   const wait = ms => page.waitForTimeout(ms);
   const captions = [];
@@ -128,5 +130,5 @@ export async function startKit({ app, out }) {
     console.log(`Wrote ${target}, ${OUT}.srt and ${OUT}-narration.txt (${Math.round((Date.now() - t0) / 1000)} seconds)`);
   }
 
-  return { page, wait, say, quiet, card, point, click, type, date, pick, menu, scroll, signIn, signOut, chooseBranch, finish, app };
+  return { page, wait, say, quiet, card, point, click, type, date, pick, menu, scroll, signIn, signOut, chooseBranch, finish, app, dialogAnswer };
 }

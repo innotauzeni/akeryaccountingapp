@@ -32,12 +32,12 @@ interface Tracked {
             <div><dt class="text-slate-500">From</dt><dd class="font-medium">{{ j.origin }}</dd></div>
             <div><dt class="text-slate-500">To</dt><dd class="font-medium">{{ j.destination }}</dd></div>
             @if (j.deliveryDue) { <div><dt class="text-slate-500">Expected by</dt><dd class="font-medium">{{ j.deliveryDue }}</dd></div> }
-            @if (j.deliveredAt) { <div><dt class="text-slate-500">Delivered</dt><dd class="font-medium">{{ j.deliveredAt }} UTC@if (j.receivedBy) { , {{ j.receivedBy }} }</dd></div> }
+            @if (j.deliveredAt) { <div><dt class="text-slate-500">Delivered</dt><dd class="font-medium">{{ j.deliveredAt.slice(0, 16) }} UTC@if (j.receivedBy) { , {{ j.receivedBy }} }</dd></div> }
           </dl>
           <h2 class="mt-6 mb-2 font-semibold">Journey</h2>
           <ol class="space-y-3 border-l-2 border-slate-200 pl-4 dark:border-slate-700">
             @for (e of reversed(j); track $index) {
-              <li><div class="text-xs text-slate-500">{{ e.at }} UTC</div><div class="font-medium">{{ e.note }}</div>@if (e.location) { <div class="text-sm text-slate-500">{{ e.location }}</div> }</li>
+              <li><div class="text-xs text-slate-500">{{ e.at.slice(0, 16) }} UTC</div><div class="font-medium">{{ e.note }}</div>@if (e.location) { <div class="text-sm text-slate-500">{{ e.location }}</div> }</li>
             }
           </ol>
         </div>

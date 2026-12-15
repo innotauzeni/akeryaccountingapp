@@ -35,7 +35,7 @@ type Row = Record<string, string | number | null>;
             <div class="flex items-center gap-3 border-b border-slate-100 py-2 dark:border-slate-800">
               <span class="badge" [class.badge-red]="a.tone === 'red'" [class.badge-amber]="a.tone !== 'red'">{{ a.kind.toLowerCase() }}</span>
               <b>{{ a.subject }}</b><span class="mr-auto text-slate-500">{{ a.text }}</span>
-              @if (a.kind === 'PAPER') { <a class="btn-light" routerLink="/m/fleet-documents">Open</a> } @else if (a.kind === 'SERVICE') { <a class="btn-light" routerLink="/m/fleet-service">Open</a> }
+              @if (a.kind === 'PAPER') { <a class="btn-light" routerLink="/m/fleet-documents">Open</a> } @else if (a.kind === 'SERVICE') { <a class="btn-light" routerLink="/m/fleet-schedules">Plan</a> } @else if (a.kind === 'INSPECTION') { <a class="btn-light" routerLink="/fleet/inspections">Open</a> } @else if (a.kind === 'FUEL') { <a class="btn-light" routerLink="/m/fleet-fuel">Fuel</a> }
             </div>
           } @empty { <p class="text-slate-500">Nothing is due: every paper, licence and service is in order.</p> }
         </section>

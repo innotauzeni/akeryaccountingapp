@@ -9,6 +9,8 @@ This is for you, the person showing the system, not for the customer. It gives y
 | The business demonstration video | `Akery-Demo-Video.webm` on the Desktop (about 5 minutes) | A sale, the stock, the profit and the CRM. Captions burnt in. |
 | The loan demonstration video | `Akery-Loan-Video.webm` on the Desktop (about 6 minutes) | One loan, from the first visit to the first repayment, and the portfolio. For lenders. |
 | The rental demonstration video | `Akery-Rental-Video.webm` on the Desktop (about 7 minutes) | A block of flats: landlord, lease, deposit, rent invoices, the landlord's statement, a repair, a water meter and the reports. Its guide is `docs/RENTAL_DEMO.md`. |
+| The logistics demonstration video | `Akery-Logistics-Video.webm` on the Desktop (about 10 minutes) | Rate card, jobs, a cross-border job, a hired-in carrier, a trip, a failed delivery, trip settlement, the invoice, tracking and claims. Its guide is `docs/LOGISTICS_DEMO.md`. |
+| The school fees demonstration video | `Akery-School-Video.webm` on the Desktop (about 7 minutes) | Lists, a new term and fee, a new student with a sibling discount, billing the school for a term, arrears with SMS reminders and the reports. Its guide is `docs/SCHOOL_DEMO.md`. |
 | The captions as subtitles | `Akery-Demo-Video.srt` | For YouTube or any video editor. |
 | What to say, line by line | `Akery-Demo-Video-narration.txt` | Read it aloud over the video if you want a voice. |
 | A demonstration business | made by `tools/demo/shop-seed.mjs` | "Sunrise General Dealers": three months of real-looking trading, so every report has something to show. |

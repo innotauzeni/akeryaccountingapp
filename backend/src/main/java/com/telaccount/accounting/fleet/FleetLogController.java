@@ -8,6 +8,7 @@ import com.telaccount.accounting.platform.query.Listing;
 import com.telaccount.accounting.platform.web.ApiException;
 import com.telaccount.accounting.platform.web.PageResult;
 import com.telaccount.accounting.trade.application.PostingService;
+import com.telaccount.accounting.transport.TransportLists;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -39,28 +40,29 @@ class FleetLogController {
                        Boolean fullTank, @Size(max = 100) String station, @Size(max = 60) String reference, Long paidFromAccountId, @Positive @Digits(integer = 8, fraction = 8) BigDecimal exchangeRate) {
     }
 
-    record ServiceRow(long id, long vehicleId, String vehicle, String serviceDate, String kind, String description, String supplier, BigDecimal cost, String currencyCode, BigDecimal odometer,
-                      BigDecimal nextDueKm, String nextDueDate, boolean posted) {
+    record ServiceRow(long id, long vehicleId, String vehicle, String serviceDate, String kind, String kindName, String description, String supplier, BigDecimal labourCost, BigDecimal partsCost, BigDecimal cost,
+                      String currencyCode, BigDecimal odometer, BigDecimal nextDueKm, String nextDueDate, String workOrder, boolean posted) {
     }
 
-    record ServiceRequest(@NotNull Long vehicleId, @NotNull LocalDate serviceDate, @NotBlank @Pattern(regexp = "SERVICE|REPAIR|TYRES|INSPECTION|OTHER") String kind,
-                          @NotBlank @Size(max = 250) String description, @Size(max = 120) String supplier, @NotNull @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal cost,
+    record ServiceRequest(@NotNull Long vehicleId, @NotNull LocalDate serviceDate, @NotBlank @Size(max = 40) String kind,
+                          @NotBlank @Size(max = 250) String description, @Size(max = 120) String supplier, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal labourCost,
+                          @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal partsCost, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal cost, @Size(max = 40) String workOrder,
                           @NotBlank String currencyCode, @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 1) BigDecimal odometer, @Positive @Digits(integer = 10, fraction = 1) BigDecimal nextDueKm,
                           LocalDate nextDueDate, Long paidFromAccountId, @Positive @Digits(integer = 8, fraction = 8) BigDecimal exchangeRate) {
     }
 
-    record DocumentRow(long id, long vehicleId, String vehicle, String kind, String reference, String issuedOn, String expiresOn, BigDecimal cost, String notes, long daysLeft) {
+    record DocumentRow(long id, long vehicleId, String vehicle, String kind, String kindName, String reference, String issuedOn, String expiresOn, BigDecimal cost, String notes, long daysLeft) {
     }
 
-    record DocumentRequest(@NotNull Long vehicleId, @NotBlank @Pattern(regexp = "INSURANCE|LICENCE|ROADWORTHY|PERMIT|TAX|OTHER") String kind, @Size(max = 80) String reference,
+    record DocumentRequest(@NotNull Long vehicleId, @NotBlank @Size(max = 40) String kind, @Size(max = 80) String reference,
                            LocalDate issuedOn, @NotNull LocalDate expiresOn, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal cost, @Size(max = 300) String notes) {
     }
 
-    record IncidentRow(long id, long vehicleId, String vehicle, Long driverId, String driver, String incidentDate, String kind, String description, BigDecimal cost, String currencyCode,
+    record IncidentRow(long id, long vehicleId, String vehicle, Long driverId, String driver, String incidentDate, String kind, String kindName, String description, BigDecimal cost, String currencyCode,
                        String status, String resolution) {
     }
 
-    record IncidentRequest(@NotNull Long vehicleId, Long driverId, @NotNull LocalDate incidentDate, @NotBlank @Pattern(regexp = "ACCIDENT|BREAKDOWN|THEFT|FINE|DAMAGE|OTHER") String kind,
+    record IncidentRequest(@NotNull Long vehicleId, Long driverId, @NotNull LocalDate incidentDate, @NotBlank @Size(max = 40) String kind,
                            @NotBlank @Size(max = 500) String description, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal cost, String currencyCode,
                            @Pattern(regexp = "OPEN|CLOSED") String status, @Size(max = 500) String resolution) {
     }
@@ -73,8 +75,10 @@ class FleetLogController {
     private final JournalService journals;
     private final PostingService posting;
     private final EntityManager entities;
+    private final TransportLists lists;
 
-    FleetLogController(JdbcClient jdbc, LogService logs, JournalService journals, PostingService posting, EntityManager entities) {
+    FleetLogController(JdbcClient jdbc, LogService logs, JournalService journals, PostingService posting, EntityManager entities, TransportLists lists) {
+        this.lists = lists;
         this.jdbc = jdbc;
         this.logs = logs;
         this.journals = journals;
@@ -152,11 +156,13 @@ class FleetLogController {
     PageResult<ServiceRow> services(@RequestParam Map<String, String> params) {
         RequestContext c = RequestContext.get();
         List<ServiceRow> rows = jdbc.sql("""
-                select s.id, s.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, cast(s.service_date as char) serviceDate, s.kind, s.description, s.supplier, s.cost,
-                  s.currency_code currencyCode, s.odometer, s.next_due_km nextDueKm, cast(s.next_due_date as char) nextDueDate, s.journal_id is not null posted
-                from fleet_service s join fleet_vehicle v on v.id = s.vehicle_id where s.company_id = ? and s.tenant_id = ? order by s.service_date desc, s.id desc""")
+                select s.id, s.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, cast(s.service_date as char) serviceDate, s.kind, coalesce(k.name, s.kind) kindName, s.description, s.supplier,
+                  s.labour_cost labourCost, s.parts_cost partsCost, s.cost, s.currency_code currencyCode, s.odometer, s.next_due_km nextDueKm, cast(s.next_due_date as char) nextDueDate, s.work_order workOrder,
+                  s.journal_id is not null posted
+                from fleet_service s join fleet_vehicle v on v.id = s.vehicle_id left join transport_list k on k.company_id = s.company_id and k.list_key = 'SERVICE_KIND' and k.code = s.kind
+                where s.company_id = ? and s.tenant_id = ? order by s.service_date desc, s.id desc""")
                 .params(c.companyId(), c.tenantId()).query(ServiceRow.class).list();
-        return Listing.inMemory(rows, params, r -> r.vehicle() + " " + r.description() + " " + nz(r.supplier()) + " " + r.kind());
+        return Listing.inMemory(rows, params, r -> r.vehicle() + " " + r.description() + " " + nz(r.supplier()) + " " + r.kindName() + " " + nz(r.workOrder()));
     }
 
     @PostMapping("/services")
@@ -164,6 +170,7 @@ class FleetLogController {
     void addService(@Valid @RequestBody ServiceRequest r) {
         RequestContext c = RequestContext.get();
         Vehicle v = vehicle(r.vehicleId());
+        lists.require("SERVICE_KIND", r.kind());
         notFuture(r.serviceDate());
         odometer(v, r.odometer());
         if (r.nextDueKm() != null && r.nextDueKm().compareTo(r.odometer()) <= 0) {
@@ -172,12 +179,16 @@ class FleetLogController {
         if (r.nextDueDate() != null && !r.nextDueDate().isAfter(r.serviceDate())) {
             throw ApiException.bad("The next service date has to be after this one");
         }
-        Long journal = r.paidFromAccountId() == null || r.cost().signum() == 0 ? null : post("FLEET_REPAIRS", v, r.paidFromAccountId(), r.cost(), r.currencyCode(), r.exchangeRate(), r.serviceDate(),
-                r.kind().charAt(0) + r.kind().substring(1).toLowerCase(Locale.ROOT) + " " + v.code() + " " + v.regNumber() + ": " + r.description(), null);
+        BigDecimal total = r.labourCost() != null || r.partsCost() != null ? zero(r.labourCost()).add(zero(r.partsCost())) : zero(r.cost());
+        Long journal = r.paidFromAccountId() == null || total.signum() == 0 ? null : post("FLEET_REPAIRS", v, r.paidFromAccountId(), total, r.currencyCode(), r.exchangeRate(), r.serviceDate(),
+                lists.name("SERVICE_KIND", r.kind()) + " " + v.code() + " " + v.regNumber() + ": " + r.description(), null);
         jdbc.sql("""
-                insert into fleet_service (tenant_id, company_id, vehicle_id, service_date, kind, description, supplier, cost, currency_code, odometer, next_due_km, next_due_date, journal_id, created_by, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
-                .params(Arrays.asList(c.tenantId(), c.companyId(), v.id(), r.serviceDate(), r.kind(), r.description().trim(), r.supplier(), r.cost(), r.currencyCode(), r.odometer(), r.nextDueKm(), r.nextDueDate(), journal, c.actor())).update();
+                insert into fleet_service (tenant_id, company_id, vehicle_id, service_date, kind, description, supplier, labour_cost, parts_cost, cost, work_order, currency_code, odometer, next_due_km, next_due_date, journal_id, created_by, created_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), v.id(), r.serviceDate(), r.kind(), r.description().trim(), r.supplier(), r.labourCost(), r.partsCost(), total, r.workOrder(), r.currencyCode(), r.odometer(),
+                        r.nextDueKm(), r.nextDueDate(), journal, c.actor())).update();
+        // the plan for this kind of work starts again from today's reading
+        jdbc.sql("update fleet_schedule set last_km = ?, last_on = ? where vehicle_id = ? and kind = ? and (last_on is null or last_on <= ?)").params(r.odometer(), r.serviceDate(), v.id(), r.kind(), r.serviceDate()).update();
         raiseOdometer(v, r.odometer());
         logs.audit("CREATE", "FleetService", v.code(), null, r);
     }
@@ -200,11 +211,12 @@ class FleetLogController {
     PageResult<DocumentRow> documents(@RequestParam Map<String, String> params) {
         RequestContext c = RequestContext.get();
         List<DocumentRow> rows = jdbc.sql("""
-                select d.id, d.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, d.kind, d.reference, cast(d.issued_on as char) issuedOn, cast(d.expires_on as char) expiresOn, d.cost, d.notes,
+                select d.id, d.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, d.kind, coalesce(k.name, d.kind) kindName, d.reference, cast(d.issued_on as char) issuedOn, cast(d.expires_on as char) expiresOn, d.cost, d.notes,
                   datediff(d.expires_on, utc_date()) daysLeft
-                from fleet_document d join fleet_vehicle v on v.id = d.vehicle_id where d.company_id = ? and d.tenant_id = ? order by d.expires_on""")
+                from fleet_document d join fleet_vehicle v on v.id = d.vehicle_id left join transport_list k on k.company_id = d.company_id and k.list_key = 'DOCUMENT_KIND' and k.code = d.kind
+                where d.company_id = ? and d.tenant_id = ? order by d.expires_on""")
                 .params(c.companyId(), c.tenantId()).query(DocumentRow.class).list();
-        return Listing.inMemory(rows, params, r -> r.vehicle() + " " + r.kind() + " " + nz(r.reference()));
+        return Listing.inMemory(rows, params, r -> r.vehicle() + " " + r.kindName() + " " + nz(r.reference()));
     }
 
     @PostMapping("/documents")
@@ -212,6 +224,7 @@ class FleetLogController {
     void addDocument(@Valid @RequestBody DocumentRequest r) {
         RequestContext c = RequestContext.get();
         vehicle(r.vehicleId());
+        lists.require("DOCUMENT_KIND", r.kind());
         check(r);
         jdbc.sql("insert into fleet_document (tenant_id, company_id, vehicle_id, kind, reference, issued_on, expires_on, cost, notes, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), r.vehicleId(), r.kind(), r.reference(), r.issuedOn(), r.expiresOn(), r.cost(), r.notes())).update();
@@ -223,6 +236,7 @@ class FleetLogController {
     void updateDocument(@PathVariable long id, @Valid @RequestBody DocumentRequest r) {
         RequestContext c = RequestContext.get();
         vehicle(r.vehicleId());
+        lists.require("DOCUMENT_KIND", r.kind());
         check(r);
         int n = jdbc.sql("update fleet_document set vehicle_id = ?, kind = ?, reference = ?, issued_on = ?, expires_on = ?, cost = ?, notes = ? where id = ? and company_id = ? and tenant_id = ?")
                 .params(Arrays.asList(r.vehicleId(), r.kind(), r.reference(), r.issuedOn(), r.expiresOn(), r.cost(), r.notes(), id, c.companyId(), c.tenantId())).update();
@@ -249,11 +263,11 @@ class FleetLogController {
     PageResult<IncidentRow> incidents(@RequestParam Map<String, String> params) {
         RequestContext c = RequestContext.get();
         List<IncidentRow> rows = jdbc.sql("""
-                select i.id, i.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, i.driver_id driverId, d.name driver, cast(i.incident_date as char) incidentDate, i.kind, i.description,
+                select i.id, i.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, i.driver_id driverId, d.name driver, cast(i.incident_date as char) incidentDate, i.kind, coalesce(k.name, i.kind) kindName, i.description,
                   i.cost, i.currency_code currencyCode, i.status, i.resolution
-                from fleet_incident i join fleet_vehicle v on v.id = i.vehicle_id left join fleet_driver d on d.id = i.driver_id
+                from fleet_incident i join fleet_vehicle v on v.id = i.vehicle_id left join fleet_driver d on d.id = i.driver_id left join transport_list k on k.company_id = i.company_id and k.list_key = 'INCIDENT_KIND' and k.code = i.kind
                 where i.company_id = ? and i.tenant_id = ? order by i.incident_date desc, i.id desc""").params(c.companyId(), c.tenantId()).query(IncidentRow.class).list();
-        return Listing.inMemory(rows, params, r -> r.vehicle() + " " + nz(r.driver()) + " " + r.kind() + " " + r.description());
+        return Listing.inMemory(rows, params, r -> r.vehicle() + " " + nz(r.driver()) + " " + r.kindName() + " " + r.description());
     }
 
     @PostMapping("/incidents")
@@ -262,6 +276,7 @@ class FleetLogController {
         RequestContext c = RequestContext.get();
         vehicle(r.vehicleId());
         driver(r.driverId());
+        lists.require("INCIDENT_KIND", r.kind());
         notFuture(r.incidentDate());
         jdbc.sql("insert into fleet_incident (tenant_id, company_id, vehicle_id, driver_id, incident_date, kind, description, cost, currency_code, status, resolution, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), r.vehicleId(), r.driverId(), r.incidentDate(), r.kind(), r.description().trim(), r.cost(), r.currencyCode(), r.status() == null ? "OPEN" : r.status(), r.resolution())).update();
@@ -274,6 +289,7 @@ class FleetLogController {
         RequestContext c = RequestContext.get();
         vehicle(r.vehicleId());
         driver(r.driverId());
+        lists.require("INCIDENT_KIND", r.kind());
         int n = jdbc.sql("update fleet_incident set vehicle_id = ?, driver_id = ?, incident_date = ?, kind = ?, description = ?, cost = ?, currency_code = ?, status = coalesce(?, status), resolution = ? where id = ? and company_id = ? and tenant_id = ?")
                 .params(Arrays.asList(r.vehicleId(), r.driverId(), r.incidentDate(), r.kind(), r.description().trim(), r.cost(), r.currencyCode(), r.status(), r.resolution(), id, c.companyId(), c.tenantId())).update();
         if (n == 0) {
@@ -350,6 +366,10 @@ class FleetLogController {
         if (journal != null) {
             journals.reverseSystem(journal, LocalDate.now());
         }
+    }
+
+    private static BigDecimal zero(BigDecimal v) {
+        return v == null ? BigDecimal.ZERO : v;
     }
 
     private static Boolean flag(Object o) {

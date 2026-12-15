@@ -393,6 +393,36 @@ export const routes: Routes = [
         loadComponent: () => import('./features/logistics/overview').then(m => m.LogisticsOverview),
       },
       {
+        path: 'logistics/trips',
+        canActivate: [permitted],
+        data: { permission: 'TRN.TRIP.VIEW' },
+        loadComponent: () => import('./features/logistics/trips').then(m => m.Trips),
+      },
+      {
+        path: 'fleet/inspections',
+        canActivate: [permitted],
+        data: { permission: 'FLT.INSPECTION.VIEW' },
+        loadComponent: () => import('./features/fleet/inspections').then(m => m.Inspections),
+      },
+      {
+        path: 'school',
+        canActivate: [permitted],
+        data: { permission: 'SCH.OVERVIEW.VIEW' },
+        loadComponent: () => import('./features/school/overview').then(m => m.SchoolOverview),
+      },
+      {
+        path: 'school/billing',
+        canActivate: [permitted],
+        data: { permission: 'SCH.BILLING.VIEW' },
+        loadComponent: () => import('./features/school/billing').then(m => m.SchoolBilling),
+      },
+      {
+        path: 'school/reports',
+        canActivate: [permitted],
+        data: { permission: 'SCH.REPORT.VIEW' },
+        loadComponent: () => import('./features/school/reports').then(m => m.SchoolReports),
+      },
+      {
         path: 'logistics/jobs',
         canActivate: [permitted],
         data: { permission: 'TRN.JOB.VIEW' },

@@ -9,7 +9,7 @@ import { FormHead } from '../../shared/form-page';
 import { Toast } from '../../shared/toast';
 
 interface Property { id: number; code: string; name: string; address: string | null; ownerId: number | null }
-interface Unit { id: number; propertyId: number; code: string; description: string | null; currencyCode: string; askingRent: number; leaseNumber: string | null; occupant: string | null }
+interface Unit { id: number; propertyId: number; code: string; description: string | null; currencyCode: string; askingRent: number; leaseNumber: string | null; occupant: string | null; unitType?: string | null; unitTypeName?: string | null }
 
 @Component({
   imports: [FormsModule, FormHead, DecimalPipe, RouterLink],
@@ -32,7 +32,7 @@ interface Unit { id: number; propertyId: number; code: string; description: stri
           }
           @for (u of unitsOf(p.id); track u.id) {
             <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 py-2 dark:border-slate-800">
-              <b class="w-20">{{ u.code }}</b><span class="mr-auto text-slate-500">{{ u.description }}</span>
+              <b class="w-20">{{ u.code }}</b>@if (u.unitTypeName) { <span class="badge">{{ u.unitTypeName }}</span> }<span class="mr-auto text-slate-500">{{ u.description }}</span>
               <span>{{ u.currencyCode }} {{ u.askingRent | number: '1.2-2' }}</span>
               @if (u.occupant) { <span class="badge badge-green">{{ u.occupant }} · {{ u.leaseNumber }}</span> }
               @else { <span class="badge badge-amber">Vacant</span> @if (canLet) { <a class="btn-light" routerLink="/rentals/leases" [queryParams]="{ unit: u.id }">Let it</a> } }
@@ -40,8 +40,9 @@ interface Unit { id: number; propertyId: number; code: string; description: stri
           } @empty { <p class="text-slate-500">No units yet.</p> }
           @if (canCreate && session.me()?.branchId) {
             @if (adding === p.id) {
-              <form class="mt-3 grid items-end gap-2 md:grid-cols-5" (ngSubmit)="addUnit(p.id)">
+              <form class="mt-3 grid items-end gap-2 md:grid-cols-6" (ngSubmit)="addUnit(p.id)">
                 <label><span class="label">Unit code *</span><input class="input" name="unitCode" [(ngModel)]="unit.code" required maxlength="30" /></label>
+                <label><span class="label">Kind</span><select class="input" name="unitType" [(ngModel)]="unit.unitType"><option [ngValue]="''">Not said</option>@for (t of unitTypes(); track t.id) { <option [value]="t.id">{{ t.name }}</option> }</select></label>
                 <label><span class="label">Description</span><input class="input" name="description" [(ngModel)]="unit.description" maxlength="150" /></label>
                 <label><span class="label">Currency</span><select class="input" name="currencyCode" [(ngModel)]="unit.currencyCode">@for (c of currencies(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }</select></label>
                 <label><span class="label">Asking rent *</span><input type="number" min="0" step="any" class="input" name="askingRent" [(ngModel)]="unit.askingRent" required /></label>
@@ -77,9 +78,10 @@ export class Properties implements OnInit {
   readonly properties = signal<Property[]>([]);
   readonly units = signal<Unit[]>([]);
   readonly currencies = signal<{ id: string; name: string }[]>([]);
+  readonly unitTypes = signal<{ id: string; name: string }[]>([]);
   adding = 0;
   property = { code: '', name: '', address: '' };
-  unit = { code: '', description: '', currencyCode: 'USD', askingRent: null as number | null };
+  unit = { code: '', description: '', currencyCode: 'USD', askingRent: null as number | null, unitType: '' };
 
   async ngOnInit(): Promise<void> {
     await this.load();
@@ -87,8 +89,9 @@ export class Properties implements OnInit {
       this.owners.set((await firstValueFrom(this.http.get<{ items: { id: number; name: string }[] }>('/api/rentals/owners'))).items);
     } catch { /* owners are optional */ }
     try {
-      const o = await firstValueFrom(this.http.get<{ currencies: { id: string; name: string }[]; baseCurrency: string }>('/api/rentals/options'));
+      const o = await firstValueFrom(this.http.get<{ currencies: { id: string; name: string }[]; baseCurrency: string; unitTypes: { id: string; name: string }[] }>('/api/rentals/options'));
       this.currencies.set(o.currencies);
+      this.unitTypes.set(o.unitTypes);
       this.unit.currencyCode = o.baseCurrency;
     } catch (e) {
       this.toast.error(message(e));

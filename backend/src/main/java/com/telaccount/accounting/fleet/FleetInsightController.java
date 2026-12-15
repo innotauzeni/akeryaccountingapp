@@ -41,13 +41,13 @@ class FleetInsightController {
         List<Map<String, Object>> alerts = new ArrayList<>();
         // papers: only the newest of each kind for a vehicle counts, so a renewed insurance clears the warning
         for (Map<String, Object> d : jdbc.sql("""
-                select concat(v.code, ' ', v.reg_number) vehicle, d.kind, cast(d.expires_on as char) due, datediff(d.expires_on, utc_date()) days
-                from fleet_document d join fleet_vehicle v on v.id = d.vehicle_id
+                select concat(v.code, ' ', v.reg_number) vehicle, coalesce(k.name, d.kind) kind, cast(d.expires_on as char) due, datediff(d.expires_on, utc_date()) days
+                from fleet_document d join fleet_vehicle v on v.id = d.vehicle_id left join transport_list k on k.company_id = d.company_id and k.list_key = 'DOCUMENT_KIND' and k.code = d.kind
                 where d.company_id = ? and d.tenant_id = ? and v.active and v.status <> 'SOLD' and d.expires_on <= utc_date() + interval ? day
                   and d.expires_on = (select max(x.expires_on) from fleet_document x where x.vehicle_id = d.vehicle_id and x.kind = d.kind) order by d.expires_on""")
                 .params(c.companyId(), c.tenantId(), SOON_DAYS).query().listOfRows()) {
             long days = ((Number) d.get("days")).longValue();
-            alerts.add(alert(days < 0 ? "red" : "amber", "PAPER", (String) d.get("vehicle"), label((String) d.get("kind")) + (days < 0 ? " expired " + (-days) + " days ago" : days == 0 ? " expires today" : " expires in " + days + " days"), (String) d.get("due")));
+            alerts.add(alert(days < 0 ? "red" : "amber", "PAPER", (String) d.get("vehicle"), d.get("kind") + (days < 0 ? " expired " + (-days) + " days ago" : days == 0 ? " expires today" : " expires in " + days + " days"), (String) d.get("due")));
         }
         for (Map<String, Object> d : jdbc.sql("""
                 select name, cast(licence_expiry as char) due, datediff(licence_expiry, utc_date()) days from fleet_driver
@@ -61,6 +61,7 @@ class FleetInsightController {
                 select concat(v.code, ' ', v.reg_number) vehicle, v.odometer, s.next_due_km nextKm, cast(s.next_due_date as char) nextDate, datediff(s.next_due_date, utc_date()) days
                 from fleet_service s join fleet_vehicle v on v.id = s.vehicle_id
                 where s.company_id = ? and s.tenant_id = ? and v.active and v.status <> 'SOLD' and (s.next_due_km is not null or s.next_due_date is not null)
+                  and not exists (select 1 from fleet_schedule p where p.vehicle_id = s.vehicle_id and p.active)
                   and s.id = (select x.id from fleet_service x where x.vehicle_id = s.vehicle_id and (x.next_due_km is not null or x.next_due_date is not null) order by x.service_date desc, x.id desc limit 1)""")
                 .params(c.companyId(), c.tenantId()).query().listOfRows()) {
             BigDecimal odometer = (BigDecimal) s.get("odometer"), nextKm = (BigDecimal) s.get("nextKm");
@@ -72,6 +73,58 @@ class FleetInsightController {
                 String text = kmDue ? (over ? "Service overdue: " + odometer.stripTrailingZeros().toPlainString() + " km, due at " + nextKm.stripTrailingZeros().toPlainString()
                         : "Service due at " + nextKm.stripTrailingZeros().toPlainString() + " km (now " + odometer.stripTrailingZeros().toPlainString() + ")") : "Service due " + s.get("nextDate");
                 alerts.add(alert(over ? "red" : "amber", "SERVICE", (String) s.get("vehicle"), text, (String) s.get("nextDate")));
+            }
+        }
+        // the maintenance plan: every line that is due soon or overdue
+        for (Map<String, Object> p : jdbc.sql("""
+                select concat(v.code, ' ', v.reg_number) vehicle, coalesce(k.name, s.kind) kind, v.odometer, s.every_km, s.every_days, s.last_km, s.last_on
+                from fleet_schedule s join fleet_vehicle v on v.id = s.vehicle_id left join transport_list k on k.company_id = s.company_id and k.list_key = 'SERVICE_KIND' and k.code = s.kind
+                where s.company_id = ? and s.tenant_id = ? and s.active and v.active and v.status <> 'SOLD'""").params(c.companyId(), c.tenantId()).query().listOfRows()) {
+            BigDecimal every = (BigDecimal) p.get("every_km"), last = (BigDecimal) p.get("last_km"), odometer = (BigDecimal) p.get("odometer");
+            BigDecimal kmLeft = every != null && last != null ? last.add(every).subtract(odometer) : null;
+            Long daysLeft = p.get("every_days") != null && p.get("last_on") != null
+                    ? java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), ((java.sql.Date) p.get("last_on")).toLocalDate().plusDays(((Number) p.get("every_days")).longValue())) : null;
+            String state = FleetCareController.state(kmLeft, daysLeft);
+            if (state.equals("OVERDUE") || state.equals("DUE_SOON")) {
+                String how = (kmLeft != null && (daysLeft == null || kmLeft.signum() < 0 || kmLeft.compareTo(BigDecimal.valueOf(FleetCareController.SOON_KM)) <= 0))
+                        ? (kmLeft.signum() < 0 ? "overdue by " + kmLeft.negate().stripTrailingZeros().toPlainString() + " km" : "due in " + kmLeft.stripTrailingZeros().toPlainString() + " km")
+                        : (daysLeft < 0 ? "overdue by " + (-daysLeft) + " days" : "due in " + daysLeft + " days");
+                alerts.add(alert(state.equals("OVERDUE") ? "red" : "amber", "SERVICE", (String) p.get("vehicle"), p.get("kind") + " " + how, null));
+            }
+        }
+        // a vehicle whose latest check before a trip failed
+        for (Map<String, Object> i : jdbc.sql("""
+                select concat(v.code, ' ', v.reg_number) vehicle, cast(i.inspected_on as char) day,
+                  (select group_concat(x.item_name separator ', ') from fleet_inspection_item x where x.inspection_id = i.id and not x.ok) items
+                from fleet_inspection i join fleet_vehicle v on v.id = i.vehicle_id
+                where i.company_id = ? and i.tenant_id = ? and i.result = 'FAIL' and v.active and v.status <> 'SOLD'
+                  and i.id = (select y.id from fleet_inspection y where y.vehicle_id = i.vehicle_id order by y.inspected_on desc, y.id desc limit 1)""").params(c.companyId(), c.tenantId()).query().listOfRows()) {
+            alerts.add(alert("red", "INSPECTION", (String) i.get("vehicle"), "Failed its check on " + i.get("day") + ": " + i.get("items"), (String) i.get("day")));
+        }
+        // fuel use well above what the vehicle usually burns
+        Map<Object, List<BigDecimal[]>> byVehicle = new LinkedHashMap<>();
+        Map<Object, String> names = new HashMap<>();
+        for (Map<String, Object> f : jdbc.sql("""
+                select f.vehicle_id id, concat(v.code, ' ', v.reg_number) vehicle, f.odometer, f.litres, f.full_tank full from fleet_fuel f join fleet_vehicle v on v.id = f.vehicle_id
+                where f.company_id = ? and f.tenant_id = ? and f.fill_date >= utc_date() - interval 180 day order by f.vehicle_id, f.fill_date, f.id""").params(c.companyId(), c.tenantId()).query().listOfRows()) {
+            names.put(f.get("id"), (String) f.get("vehicle"));
+            byVehicle.computeIfAbsent(f.get("id"), k -> new ArrayList<>()).add(new BigDecimal[]{(BigDecimal) f.get("odometer"), (BigDecimal) f.get("litres"),
+                    Boolean.TRUE.equals(f.get("full")) || (f.get("full") instanceof Number n && n.intValue() != 0) ? BigDecimal.ONE : BigDecimal.ZERO});
+        }
+        for (var e : byVehicle.entrySet()) {
+            List<BigDecimal> use = new ArrayList<>();
+            List<BigDecimal[]> fills = e.getValue();
+            for (int k = 1; k < fills.size(); k++) {
+                BigDecimal km = fills.get(k)[0].subtract(fills.get(k - 1)[0]);
+                if (km.signum() > 0 && fills.get(k)[2].signum() > 0) {
+                    use.add(fills.get(k)[1].multiply(BigDecimal.valueOf(100)).divide(km, 1, RoundingMode.HALF_UP));
+                }
+            }
+            if (use.size() >= 4) {
+                BigDecimal latest = use.getLast(), usual = use.subList(0, use.size() - 1).stream().reduce(BigDecimal.ZERO, BigDecimal::add).divide(BigDecimal.valueOf(use.size() - 1), 1, RoundingMode.HALF_UP);
+                if (latest.compareTo(usual.multiply(new BigDecimal("1.25"))) > 0) {
+                    alerts.add(alert("amber", "FUEL", names.get(e.getKey()), "Fuel use jumped to " + latest + " L/100 km (usually " + usual + "): check for leaks, a different route or fuel theft", null));
+                }
             }
         }
         alerts.sort(Comparator.comparing((Map<String, Object> a) -> "red".equals(a.get("tone")) ? 0 : 1));

@@ -402,7 +402,7 @@ These come after the basics above and each has its own menu entry under **Rental
 
 **Maintenance requests.** Log a repair with the property, unit, priority (low to urgent) and who reported it. Move it through *Open, Assigned, In progress, Done*. Record the contractor, date, cost and **who pays**: the owner (shown on their statement), the tenant, or you. Tick *Raise a draft invoice to the tenant* to bill a tenant: it creates a draft sales invoice for the lease's tenant that you review and post. The bell warns of urgent and high priority repairs still open.
 
-**Meters and utilities.** Under **Meters**, add a water, electricity or gas meter to a unit with its *rate per unit* and opening reading. Under **Meter Readings**, enter each reading; it must not be lower than the last one. The amount is units used times the rate. **Bill unbilled readings** raises one draft invoice for each tenant and currency, with a line for each reading, posted to *Utilities recharged to tenants*. The latest reading can be deleted until it is billed. A reading on a unit with no lease on that date cannot be billed.
+**Meters and utilities.** Under **Meters**, add a meter (the kinds come from **Rental Lists**: water, electricity, gas, or your own) to a unit with its *rate per unit* and opening reading. Under **Meter Readings**, enter each reading; it must not be lower than the last one. The amount is units used times the rate. **Bill unbilled readings** raises one draft invoice for each tenant and currency, with a line for each reading, posted to *Utilities recharged to tenants*. The latest reading can be deleted until it is billed. A reading on a unit with no lease on that date cannot be billed.
 
 **Tenant statement.** In a lease, **Print statement** lists what was invoiced and paid. The **Rental Reports** screen has three views: *Occupancy* (units let and vacant and the rent lost to vacancy), *Arrears* (who owes, how late, in 30, 60 and over 60 day bands) and *Property performance* (billed, collected, repairs and what is owing, for a period you choose).
 
@@ -1411,45 +1411,128 @@ Numbers, dates and yes/no values are converted for you, so `"1,500.00"` becomes 
 
 ## 110. Fleet
 
-For businesses that run trucks, vans and cars: who drives what, what fuel and repairs cost, and which papers are about to run out. Find it under **Fleet** in the menu. Choose a branch before you enter fuel or repairs you want posted to the books.
+For businesses that run trucks, vans and cars: who drives what, what is due to be done to each vehicle, what fuel and repairs cost, and which papers are about to run out. Find it under **Fleet** in the menu. Choose a branch before you enter fuel or repairs you want posted to the books.
 
 ### Set up (once)
-1. **Drivers**: name, phone, licence number, class and **licence expiry**.
-2. **Vehicles**: a short fleet code (such as T01), registration number, make and model, type (truck, van, car, bus, bike, trailer), fuel, tank size, **load capacity in kg** and the **odometer now**. Add the usual driver. Every vehicle gets a cost centre of its own, named after it, so everything it earns and costs can be read together.
-3. **Insurance & Licences**: add each paper (insurance, vehicle licence, roadworthy, permit, road tax) with its expiry date. When you renew, add the new paper with its new date: the old one stops warning you.
+1. **Fleet Lists**: check the choices in the drop-down boxes (vehicle types, fuels, kinds of work, kinds of paper, licence classes, tyre positions and the checks of a pre-trip inspection) and **add your own**: a "Crane truck", a "Cross-border permit", "Check the tracker". See section 112.
+2. **Drivers**: name, phone, licence number, class and **licence expiry**.
+3. **Vehicles**: a short fleet code (such as T01), registration number, make and model, type, fuel, ownership (owned, leased, hired in, owner-operator), tank size, **load capacity in kg**, tyre count, GPS tracker id and the **odometer now**. Add the usual driver. Every vehicle gets a cost centre of its own, so everything it earns and costs can be read together.
+4. **Maintenance Plan**: for each vehicle, what must be done and how often: *Routine service every 10,000 km or every 6 months*, *Brakes every 40,000 km*, *Tyres rotated every 20,000 km*. Give the reading and date it was last done. **Copy** a plan to another vehicle so you do not retype it.
+5. **Insurance & Licences**: add each paper with its expiry date. When you renew, add the new paper: the old one stops warning you.
 
 ### Each day
-- **Fuel**: enter each fill-up with the vehicle, driver, litres, total paid and odometer. The screen works out the kilometres since the last fill-up and the **litres per 100 km**, so a thirsty vehicle shows up. The odometer cannot go backwards.
-- **Services & Repairs**: enter what was done, the cost, the odometer, and **when the next service is due** (at a number of kilometres, by a date, or both).
+- **Inspections**: the driver's check before leaving. The list of checks is yours. Untick anything not right and say what is wrong. One failed item fails the inspection, and the vehicle shows in red on the overview until a later check passes.
+- **Fuel**: each fill-up with the vehicle, driver, litres, total paid and odometer. The screen works out the kilometres since the last fill-up and the **litres per 100 km**. The odometer cannot go backwards.
+- **Services & Repairs**: what was done, who did it, the **labour** and **parts** (the total is added up), a work order number and the odometer. A service of a kind in the vehicle's plan **restarts that plan line** from today's reading, so you never update the plan by hand.
+- **Tyres**: each tyre by serial number, brand and size, where it is fitted and the odometer when it went on. The system shows the **kilometres it has run**. One tyre per wheel position at a time: take it off (worn, burst, rotated) before fitting another.
 - **Incidents**: accidents, breakdowns, fines and thefts, with the cost and whether it is settled.
 - To have a fill-up or a repair **posted to the books**, choose **Paid from** (a bank, cash or payable account). The system debits *Fuel* or *Vehicle repairs and servicing*, tagged with that vehicle's cost centre, and credits the account you chose. Leave it empty to only record it, for example when the cost arrives later as a supplier bill. Deleting a posted fill-up or repair reverses its posting.
 
 ### Fleet Overview
-Shows vehicles on the road and in the workshop, open incidents and the cost of the last 30 days. **Needs attention** lists papers and driving licences that have expired or expire within 30 days, and services that are due: within 500 km or 14 days, or overdue. The bell on top shows papers about to expire. **Cost of each vehicle** (choose dates) gives fuel, litres, repairs, incidents, kilometres covered, **cost per km** and litres per 100 km, and can be printed.
+Vehicles on the road and in the workshop, open incidents and the cost of the last 30 days. **Needs attention** lists: papers and driving licences that have expired or expire within 30 days; **plan lines that are overdue or due within 500 km or 14 days**; vehicles whose last inspection failed; and **fuel use jumping more than a quarter above what that vehicle usually burns** (a leak, a different route, or fuel theft). The bell on top shows papers about to expire.
+**Cost of each vehicle** (choose dates) gives fuel, litres, repairs, incidents, kilometres covered, **cost per km** and litres per 100 km, and can be printed.
 
+- Plan states: *OK*, *Due soon*, *Overdue*, and *No history* until a last date or reading is given.
 - Kilometres in the cost report come from the lowest and highest odometer readings in the period, so enter readings regularly for a true figure.
 - Litres per 100 km compares a full tank with the fill-up before it. Part fills are recorded but do not give a figure.
-- A vehicle's income and costs in the books are found under **Cost Centres**: logistics jobs invoiced on that vehicle land in the same cost centre as its fuel and repairs.
+- A vehicle's income and costs in the books are found under **Cost Centres**: jobs invoiced on that vehicle land in the same cost centre as its fuel, repairs and trip expenses.
 - Roles that manage **Projects** are given the Fleet rights when the system is updated. Others can be given them under **Roles**.
 
 ## 111. Logistics
 
-For transport and delivery businesses, and for any business that delivers its own goods: book jobs, send them out on a vehicle with a driver, follow them, prove delivery and invoice the freight. It uses the vehicles and drivers from section 110. Find it under **Logistics**.
+For transport and delivery businesses, and for any business that delivers its own goods: quote, book, plan, dispatch, follow, deliver, invoice and claim. It uses the vehicles and drivers from section 110. Find it under **Logistics**.
+
+### Set up (once)
+1. **Logistics Lists**: cargo types, service levels, package types, extra charges, trip expenses, reasons a delivery fails, kinds of claim and **border posts**. Add yours (section 112).
+2. **Customers** and, for work you give to other hauliers, **Suppliers**.
+3. **Rate Cards**: what you charge for a route or a kind of load: a price per trip, per kilometre, per tonne or per kilogram, with a minimum charge. *Harare to Bulawayo, 300 a trip, minimum 250.*
 
 ### A job from start to finish
-1. **Transport Jobs > New job**: the customer (add them under Customers first), what is being moved, where from and to, weight, packages, the date it is due, the price and currency. The vehicle and driver can be added now or when you dispatch. The job gets a number (JOB/…) and a **tracking code**.
-2. **Dispatch**: choose the vehicle and driver. The system refuses a vehicle that is off the road, already out on another job or **over its load capacity**, and a driver whose **licence has expired** or who is already out.
-3. While it is on the road, **Add an update** (for example "Passed Kadoma"). Tick *Show it to the customer* for updates the customer may see; leave it unticked for internal notes.
-4. **Mark delivered**: who received it, kilometres driven and the odometer now (this also updates the vehicle's reading). If the goods could not be delivered, choose **Not delivered** and say why; **Reschedule** puts the job back to booked with a new date.
-5. **Raise invoice**: makes a **draft sales invoice** for the freight, to the customer, on the *Freight and transport income* account and tagged with the vehicle's cost centre. Open it under Sales invoices to review and post. A job is invoiced once; a price change after invoicing is made on the invoice.
-6. **Print waybill** gives the driver a paper to be signed on delivery.
+1. **Transport Jobs > New job**: the customer, what is being moved (and its cargo type, packing, weight, volume, declared value), where from and to, who receives it, the service level and due date. Tick **Crosses a border** to choose the border post and enter the customs reference. Choose a **rate card** and press **Price it from the rate card**, or type the price. The job gets a number (JOB/…) and a **tracking code**.
+2. **Add a stop** for a job that collects or drops in several places. Stops are completed one by one on the road; a job cannot be marked delivered while a stop is still to do (complete or skip it).
+3. **Add a charge** as extras arise: *waiting time, fuel surcharge, border fees, loading*. Charges can be added until the job is invoiced.
+4. **Send it out**, one of three ways:
+   - **Dispatch** on a vehicle and driver. The system refuses a vehicle that is off the road, already out, or **over its load capacity**, and a driver whose **licence has expired** or who is already out.
+   - Plan it on a **trip** with other jobs (below).
+   - **Give to another carrier**: choose the hired-in haulier (a supplier), their vehicle and driver, and what they charge you. The job is followed like any other, and the **margin** (what you charge less what they charge) shows on the job and the overview.
+5. While it is on the road, **Add an update**. Tick *Show it to the customer* for updates they may see.
+6. **Mark delivered**: who received it and their ID number, kilometres driven and the odometer (this updates the vehicle's reading). If it could not be delivered, choose **Not delivered**, pick the **reason from your list** (customer not there, wrong address, refused, breakdown, road closed…) and say what happened. **Reschedule** puts the job back to booked.
+7. **Raise invoice**: makes a **draft sales invoice** for the customer: a line for the freight and **a line for each extra charge**, on *Freight and transport income* and tagged with the vehicle's cost centre. Open it under Sales invoices to review and post it. A job is invoiced once.
+8. **Print waybill** gives the driver a paper to be signed on delivery.
+
+### Trips
+A trip is one run of a vehicle and driver that carries **several jobs**: a groupage load, a delivery round, a long haul with drops on the way.
+1. **Trips > New trip**: the vehicle, the driver, when it leaves, the **advance** given to the driver (and its currency) and the booked jobs to carry. Jobs can be added or taken off while the trip is only planned.
+2. **Start the trip**: the vehicle, driver and the **total weight of all the jobs** are checked once, and every job goes on the road.
+3. Each job is delivered or marked not delivered as usual. Record the road costs as they happen under **Add expense** (tolls, border fees, driver allowance, parking, repairs on the road).
+4. **Complete the trip** when every job has been delivered or has failed. Enter the odometer at the end.
+5. The **settlement** shows the advance less what was spent: *the driver returns 58* or *the driver is owed 12*. The trip also shows the income of its jobs and its expenses.
+
+### Trip Expenses
+Every cost of the road, of a trip, a job or a vehicle, with its date and kind from your list. Choose **Paid from** to post it to the books (*Trip costs*), against the vehicle's cost centre; leave it empty to only record it. Deleting a posted expense reverses its posting.
+
+### Claims
+Goods damaged, short or late: the job, the kind, the amount, what happened, and later how it was settled. Open claims show on the overview.
 
 ### The customer's tracking link
-Open a job and choose **Copy link**. The customer can open it on any phone with no sign-in: they see the cargo, the route, the stage (booked, on the road, delivered), the expected date, who received it and the updates marked for them. They never see the price, your internal notes or other customers' jobs. The link holds a 14-character random code, and a computer that keeps trying codes that do not exist is slowed down.
+Open a job and choose **Copy link**. The customer can open it on any phone with no sign-in: they see the cargo, the route, the stage (booked, on the road, delivered), the expected date, who received it and the updates marked for them. They never see the price, extra charges, your internal notes or other customers' jobs. The link holds a 14-character random code, and a computer that keeps trying codes that do not exist is slowed down.
 
 ### Logistics Overview
-Counts of booked, on the road, **late** and delivered-but-not-invoiced jobs, the **on-time percentage** of the last 30 days, what was delivered in that time, and the open jobs by due date. **Performance** (choose dates) lists each vehicle's jobs, jobs on time, kilometres, income, the fuel and repairs it cost in the same period and what is left, and each driver's jobs and on-time deliveries.
+- **Counts**: booked, on the road, **late**, delivered but not invoiced, open claims, and the **on-time percentage** of the last 30 days, with what was delivered.
+- **Planning board**: each vehicle as *free*, *on the road* (with the driver, where it is going, its jobs and load against capacity) or *off the road*, and the booked jobs still **waiting for a vehicle**, soonest due first.
+- **Performance** (choose dates): each vehicle's jobs, jobs on time, kilometres, income (freight and charges), the fuel, repairs and trip expenses it cost, and what is left; **hired-in carriers** with your margin; your **best customers**; and each driver's jobs and on-time deliveries.
 
 - On time means delivered on or before the due date. A job with no due date counts as on time.
-- Delivered jobs and unsent invoices show on the overview, so delivered work is not forgotten.
 - Users who raise sales invoices are given the Logistics rights when the system is updated. Others can be given them under **Roles**.
+
+## 112. Lists: the choices in the drop-down boxes
+
+The choices in the drop-down boxes of Fleet, Logistics and Rentals are **not fixed**: each company keeps its own lists and adds to them. Find them under **Fleet Lists**, **Logistics Lists** and **Rental Lists**.
+
+1. Open the lists screen. Each row is one choice. Use **List** (the filter at the top) to see just one list, such as *Cargo types*.
+2. **Add**: choose the list, type the name (*Mining equipment*), and optionally the order it appears in. The choice is offered at once everywhere that list is used.
+3. **Edit** a choice to rename it, change its order or switch it off. Renaming changes how it reads on every record that already uses it. A choice is **never deleted**, because records already use it: switch it off and it is no longer offered.
+4. The first time a company uses a list, the usual choices are put in for it, so a new company starts with sensible lists and can change them.
+
+**Fleet:** vehicle types, fuel types, ownership, kinds of service and repair, kinds of paper, kinds of incident, driving licence classes, tyre positions, pre-trip inspection checks.
+**Logistics:** cargo types, service levels, package types, extra charges, trip expenses, reasons a delivery fails, kinds of claim, border posts.
+**Rentals:** kinds of unit (flat, house, shop, office, warehouse, stand…) and kinds of meter.
+
+- Choices that drive the system's own rules, such as the stages of a job (booked, on the road, delivered) or a vehicle's state (active, in the workshop, off the road), are not lists, because the program behaves differently for each.
+- The same lists screens need the right to **view**, **add** and **edit** under Roles.
+
+## 113. School fees
+
+For schools, colleges and nurseries: enrol students, set the fees of each grade, bill every term to the parents with one invoice for each family, take the money like any other receipt, and chase the families who are behind. It is under **School Fees** in the menu. Choose a branch before you add students or bill.
+
+### Set up (once)
+1. **School Lists**: the choices in the drop-down boxes: grades and forms (ECD A to Form 6), kinds of fee, day or boarding, kinds of discount, reasons for leaving. Add your own (a "Form 5 Sciences", a "Computer lab" fee). See section 112.
+2. **Customers**: every parent or guardian who pays is a **customer**. Add them with their phone number (it is used for reminders). One customer can have several children at the school.
+3. **Terms**: each term with its start, end and the **date the fees are due**.
+4. **Classes**: the class name (Form 1 Blue), its grade and the class teacher.
+5. **Fee Structure**: what is charged each term. A fee can be for **one grade** or all, for **boarders only** or everyone, for **one term** or every term. *Tuition Form 1: 500. Boarding (boarders): 300. Development levy (everyone): 50.* A fee in a different currency is billed on its own invoice.
+
+### Enrol students
+**Students > Add**: name, gender, date of birth, class, **parent or guardian** (a customer) and day, boarder or flexi. The student gets an admission number (STU/…). Edit a student to change class, mark them *suspended*, or when they leave say **why** (transferred, fees, completed school). A student who has left is no longer billed.
+**Discounts & Bursaries**: a percentage off all of a student's fees, for every term or one term: *sibling discount 10%, staff child 25%, bursary 50%, scholarship 100%*. Several discounts add up, up to 100%.
+
+### Bill a term
+1. **Bill a Term**: choose the term (and a class, or the whole school). The screen shows **exactly who will be billed and how much**: each student's fees, the discount and what is to pay, the number of families and the total.
+2. Students for whom **no fee applies** are listed in amber, so a missing fee for a grade is not discovered later.
+3. **Bill N students** raises **one sales invoice for each family**, with a line for every fee of every child (*Tuition: Rudo Moyo (Form 1 Blue)*), the discount on the lines, due on the term's due date. Tick *Post the invoices now* to post them; otherwise they stay drafts to review.
+4. A student is billed **once for a term**. If you add a student later, bill the term again: only the new ones are billed. A closed term cannot be billed.
+5. The fees are income on **School fees income**, and the invoices are ordinary sales invoices: they can be fiscalised, emailed and appear on the customer's statement.
+
+### Taking the money
+Take fees with **Receipts** like any other customer payment: choose the parent, the account the money went into, and the invoice. A part payment is fine. The student list shows what is **owing** for each student, and the parent's statement under Customers shows every invoice and payment.
+
+### School Overview and reports
+- **School Overview**: students enrolled, how many are **not yet billed** this term, how much has been billed, collected and is owing, and how many families are past the due date. **Move a class up** at the end of the year: everyone in *Grade 3A* moves to *Grade 4A* in one step, or the last year is marked as having completed school.
+- **School Reports > Arrears**: every family that owes, with their children, phone number, how much, since when and how many days late. Tick *Only those past the due date* for the families who are behind.
+- **Remind the parents by SMS**: *Preview the messages* shows exactly what each parent will get (*Dear Mrs Moyo, school fees of USD 575.00 for Rudo Moyo are outstanding at Hillside Academy…*). *Send the reminders* sends them using the organisation's SMS credits. A family never gets the same reminder twice in a day, and families without a phone number are counted so you can phone them. SMS must be switched on for your organisation.
+- **Collected by class**: for a term, what each class was billed, has paid and still owes, with the percentage collected.
+- **Enrolment**: active students counted by grade and by day or boarding, boys and girls.
+
+- A discount is a percentage of the fees; a fixed-amount bursary is entered as the percentage it works out to.
+- The roles that raise sales invoices are given the School Fees rights when the system is updated. Others can be given them under **Roles**.
+- Fees are billed for the whole term. Part-term fees (a student who joins in week 6) are adjusted with a discount for that student and term, or with a one-off invoice.

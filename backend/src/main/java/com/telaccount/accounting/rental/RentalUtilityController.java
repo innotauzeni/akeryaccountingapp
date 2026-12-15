@@ -8,6 +8,7 @@ import com.telaccount.accounting.platform.web.PageResult;
 import com.telaccount.accounting.trade.application.Kind;
 import com.telaccount.accounting.trade.application.PostingService;
 import com.telaccount.accounting.trade.application.TradeService;
+import com.telaccount.accounting.transport.TransportLists;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -31,12 +32,11 @@ import java.util.*;
 @RequestMapping("/api/rentals")
 @Transactional
 class RentalUtilityController {
-    static final List<String> KINDS = List.of("WATER", "ELECTRICITY", "GAS", "OTHER");
 
-    record MeterRow(long id, long unitId, String unit, String kind, String name, String measure, BigDecimal rate, String currencyCode, BigDecimal lastReading, boolean active) {
+    record MeterRow(long id, long unitId, String unit, String kind, String kindName, String name, String measure, BigDecimal rate, String currencyCode, BigDecimal lastReading, boolean active) {
     }
 
-    record MeterRequest(@NotNull Long unitId, @NotBlank @Pattern(regexp = "WATER|ELECTRICITY|GAS|OTHER") String kind, @NotBlank @Size(max = 60) String name,
+    record MeterRequest(@NotNull Long unitId, @NotBlank @Size(max = 40) String kind, @NotBlank @Size(max = 60) String name,
                         @Size(max = 12) String measure, @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 4) BigDecimal rate, String currencyCode,
                         @PositiveOrZero @Digits(integer = 11, fraction = 3) BigDecimal openingReading, Boolean active) {
     }
@@ -53,8 +53,10 @@ class RentalUtilityController {
     private final TradeService trade;
     private final PostingService posting;
     private final EntityManager entities;
+    private final TransportLists lists;
 
-    RentalUtilityController(JdbcClient jdbc, LogService logs, TradeService trade, PostingService posting, EntityManager entities) {
+    RentalUtilityController(JdbcClient jdbc, LogService logs, TradeService trade, PostingService posting, EntityManager entities, TransportLists lists) {
+        this.lists = lists;
         this.jdbc = jdbc;
         this.logs = logs;
         this.trade = trade;
@@ -69,6 +71,7 @@ class RentalUtilityController {
     Map<String, Object> options() {
         RequestContext c = RequestContext.get();
         return Map.of(
+                "kinds", lists.options("METER_KIND"),
                 "units", jdbc.sql("select u.id, concat(p.code, ' ', u.code) name from rental_unit u join rental_property p on p.id = u.property_id where p.company_id = ? and p.tenant_id = ? order by p.code, u.code")
                         .params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "meters", jdbc.sql("select m.id, concat(p.code, ' ', u.code, ': ', m.name, ' (last ', m.last_reading, ')') name from rental_meter m join rental_unit u on u.id = m.unit_id join rental_property p on p.id = u.property_id "
@@ -81,16 +84,18 @@ class RentalUtilityController {
     PageResult<MeterRow> meters(@RequestParam Map<String, String> params) {
         RequestContext c = RequestContext.get();
         List<MeterRow> rows = jdbc.sql("""
-                select m.id, m.unit_id unitId, concat(p.code, ' ', u.code) unit, m.kind, m.name, m.measure, m.rate, m.currency_code currencyCode, m.last_reading lastReading, m.active
+                select m.id, m.unit_id unitId, concat(p.code, ' ', u.code) unit, m.kind, coalesce(kl.name, m.kind) kindName, m.name, m.measure, m.rate, m.currency_code currencyCode, m.last_reading lastReading, m.active
                 from rental_meter m join rental_unit u on u.id = m.unit_id join rental_property p on p.id = u.property_id
+                left join transport_list kl on kl.company_id = m.company_id and kl.list_key = 'METER_KIND' and kl.code = m.kind
                 where m.company_id = ? and m.tenant_id = ? order by p.code, u.code, m.name""").params(c.companyId(), c.tenantId()).query(MeterRow.class).list();
-        return Listing.inMemory(rows, params, r -> r.unit() + " " + r.name() + " " + r.kind());
+        return Listing.inMemory(rows, params, r -> r.unit() + " " + r.name() + " " + r.kindName());
     }
 
     @PostMapping("/meters")
     @PreAuthorize("hasAuthority('REN.METER.CREATE')")
     void addMeter(@Valid @RequestBody MeterRequest r) {
         RequestContext c = RequestContext.get();
+        lists.require("METER_KIND", r.kind());
         unit(r.unitId());
         try {
             jdbc.sql("insert into rental_meter (tenant_id, company_id, unit_id, kind, name, measure, rate, currency_code, last_reading, active, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
@@ -106,6 +111,7 @@ class RentalUtilityController {
     @PreAuthorize("hasAuthority('REN.METER.EDIT')")
     void editMeter(@PathVariable long id, @Valid @RequestBody MeterRequest r) {
         RequestContext c = RequestContext.get();
+        lists.require("METER_KIND", r.kind());
         unit(r.unitId());
         try {
             if (jdbc.sql("update rental_meter set unit_id = ?, kind = ?, name = ?, measure = ?, rate = ?, currency_code = ?, active = ? where id = ? and company_id = ? and tenant_id = ?")

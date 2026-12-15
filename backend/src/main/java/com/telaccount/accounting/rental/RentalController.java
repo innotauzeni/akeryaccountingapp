@@ -10,6 +10,7 @@ import com.telaccount.accounting.platform.web.ApiException;
 import com.telaccount.accounting.trade.application.Kind;
 import com.telaccount.accounting.trade.application.PostingService;
 import com.telaccount.accounting.trade.application.TradeService;
+import com.telaccount.accounting.transport.TransportLists;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -41,7 +42,7 @@ class RentalController {
     }
 
     record UnitRequest(@NotBlank @Size(max = 30) String code, @Size(max = 150) String description, @NotBlank String currencyCode,
-                       @NotNull @PositiveOrZero BigDecimal askingRent) {
+                       @NotNull @PositiveOrZero BigDecimal askingRent, @Size(max = 40) String unitType) {
     }
 
     record LeaseRequest(@NotNull Long unitId, @NotNull Long customerId, @NotNull LocalDate startDate, LocalDate endDate,
@@ -82,9 +83,11 @@ class RentalController {
     private final BankAccounts banks;
     private final LogService logs;
     private final EntityManager entities;
+    private final TransportLists lists;
 
     RentalController(JdbcClient jdbc, JournalService journals, PostingService posting, NumberingService numbering, TradeService trade,
-                     BankAccounts banks, LogService logs, EntityManager entities) {
+                     BankAccounts banks, LogService logs, EntityManager entities, TransportLists lists) {
+        this.lists = lists;
         this.jdbc = jdbc;
         this.journals = journals;
         this.posting = posting;
@@ -100,6 +103,7 @@ class RentalController {
     public Map<String, Object> options() {
         RequestContext c = RequestContext.get();
         return Map.of(
+                "unitTypes", lists.options("UNIT_TYPE"),
                 "currencies", jdbc.sql("select code id, code name from currency where active order by code").query().listOfRows(),
                 "baseCurrency", baseCurrency(),
                 "accounts", banks.moneyAccounts(),
@@ -122,9 +126,10 @@ class RentalController {
                                 where company_id = :company and tenant_id = :tenant and (:branch is null or branch_id = :branch) order by code""")
                         .param("company", c.companyId()).param("tenant", c.tenantId()).param("branch", c.branchId()).query().listOfRows(),
                 "units", jdbc.sql("""
-                                select u.id, u.property_id propertyId, u.code, u.description, u.currency_code currencyCode, u.asking_rent askingRent,
+                                select u.id, u.property_id propertyId, u.code, u.description, u.currency_code currencyCode, u.asking_rent askingRent, u.unit_type unitType, ut.name unitTypeName,
                                        l.number leaseNumber, k.name occupant
                                 from rental_unit u join rental_property p on p.id = u.property_id
+                                left join transport_list ut on ut.company_id = p.company_id and ut.list_key = 'UNIT_TYPE' and ut.code = u.unit_type
                                 left join rental_lease l on l.unit_id = u.id and l.status = 'ACTIVE'
                                 left join party k on k.id = l.customer_id
                                 where p.company_id = :company and p.tenant_id = :tenant and (:branch is null or p.branch_id = :branch)
@@ -153,9 +158,10 @@ class RentalController {
                 .params(id, c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
             throw ApiException.notFound();
         }
+        lists.require("UNIT_TYPE", r.unitType());
         try {
-            jdbc.sql("insert into rental_unit (property_id, code, description, currency_code, asking_rent) values (?, ?, ?, ?, ?)")
-                    .params(Arrays.asList(id, r.code().trim(), r.description(), r.currencyCode(), r.askingRent())).update();
+            jdbc.sql("insert into rental_unit (property_id, code, description, currency_code, asking_rent, unit_type) values (?, ?, ?, ?, ?, ?)")
+                    .params(Arrays.asList(id, r.code().trim(), r.description(), r.currencyCode(), r.askingRent(), r.unitType() == null || r.unitType().isBlank() ? null : r.unitType())).update();
         } catch (DuplicateKeyException e) {
             throw ApiException.bad("That unit code is already used in this property");
         }
