@@ -88,13 +88,13 @@ check('a product without an HS code is stopped before payment', refused.status =
 await call('PUT', `/api/products/${bread.id}`, { code: 'BRD', name: 'Bread', productType: 'SERVICE', salesPrice: 1.15, purchasePrice: 0, barcode: '600100', hsCode: '19059010', taxCodeId: (await call('GET', '/api/trade-options')).body.taxes[0].id, trackStock: false, active: true });
 check('sale fiscalised', (await call('POST', `/api/pos/sales/${split.id}/fiscalise`)).status === 200);
 check('ZIMRA is told how it was paid', JSON.stringify(sent.at(-1).payments.map(p => p.moneyType).sort()) === '["Cash","MobileWallet"]', sent.at(-1).payments);
-check('a fiscalised sale cannot be voided', (await call('POST', `/api/pos/sales/${split.id}/void`)).status === 400);
+check('a fiscalised sale cannot be voided', (await call('POST', `/api/pos/sales/${split.id}/void?reason=test`)).status === 400);
 
 let summary = (await call('GET', `/api/pos/tills/${id}/summary`)).body;
 check('drawer should hold float plus cash', summary.expected === 35.4, summary);
 await setDevice({ useOnPos: false });
 r = await sell(`f-${run}`, 1, [{ method: 'Cash', amount: 1.15 }]);
-check('void an unfiscalised sale', (await call('POST', `/api/pos/sales/${r.body.id}/void`)).status === 200);
+check('void an unfiscalised sale', (await call('POST', `/api/pos/sales/${r.body.id}/void?reason=wrong+item`)).status === 200);
 summary = (await call('GET', `/api/pos/tills/${id}/summary`)).body;
 check('and the drawer figure goes back', summary.expected === 35.4, summary.expected);
 

@@ -599,6 +599,24 @@ Each sale is a posted invoice with its receipt, so stock, VAT and the books upda
 
 **Other currencies (USD and ZWG).** On the till, choose a cash account for each further currency it takes, and keep an exchange rate under **Exchange rates**. Buttons then appear on the selling screen: prices are converted at the latest rate, and the whole sale, its payments and its change are in that currency. Each currency has its own float and is counted on its own at cash-up. One sale cannot be paid partly in each. A payment method is offered only in the currencies its account takes.
 
+**Parked sales.** A customer goes to fetch something: press **Park** (F8), name the sale, and serve the next person. **Parked** lists them; **Recall** puts one back on the screen. Parked sales stay on the server, so another cashier on the same till can recall them.
+
+**Returns and refunds.** **Returns** finds the sale by its slip number (or lists the latest sales, from any shift). Choose how many of each item are coming back, say **why**, and choose how to pay the customer: cash from the drawer, or a payment method such as EcoCash. The system:
+- posts a **credit note** for exactly those goods, so tax is reversed and stock goes back on the shelf;
+- pays the customer back, and takes cash refunds off what the drawer should hold, so the cash-up still balances;
+- refuses more than was sold, or the same goods twice.
+A sale that has a return cannot be voided. If the sale was fiscalised, the message reminds you to raise a fiscal credit note with ZIMRA too. Returning needs the right **Reverse** on Point of Sale.
+
+**Void.** Voiding asks for a **reason**, which is kept and shown on the shift report.
+
+**Cash in and out.** **Cash in/out** records money that is not a sale: **paid out** of the drawer for an expense (you choose the account, for example fuel), **moved to the safe or bank**, or **added** to the drawer (a change float). Each needs a reason, posts to the books at once, and changes what the drawer should hold. You cannot take out more than the drawer holds.
+
+**X and Z reports.** In **Sales & cash-up**, **Print X report** prints the shift so far: sales by currency, tax, discounts, what was taken by each method, voids and returns with their reasons, cash paid out, and each drawer's expected cash. Once the till is cashed up, the same report is the **Z report** and also shows what was counted and the difference.
+
+**When the connection drops.** The till keeps selling. The product list from the last load is used, each sale is saved on the computer with its own reference, and a yellow bar shows how many are waiting. They are sent by themselves when the connection returns (or press **Send now**). Sending twice cannot sell twice. If the server refuses a waiting sale (for example the price was changed), it stays in the bar with the reason and you can **Discard** it. Do not close the till or clear the browser's data while sales are waiting.
+
+**Keyboard.** F2 goes to the search box, F8 parks the sale, F9 completes it.
+
 To change the slip's look, design a **Till receipt (point of sale)** document in the Document Designer.
 
 ## 43. Changing a tax rate

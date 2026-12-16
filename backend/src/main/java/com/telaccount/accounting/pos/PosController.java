@@ -461,8 +461,14 @@ class PosController {
     @PostMapping("/sales/{id}/void")
     @PreAuthorize("hasAuthority('POS.SALE.REVERSE')")
     @Transactional
-    void voidSale(@PathVariable long id) {
+    void voidSale(@PathVariable long id, @RequestParam(required = false) String reason) {
         long invoice = invoiceOf(id);
+        if (reason == null || reason.isBlank()) {
+            throw ApiException.bad("Give a reason for the void");
+        }
+        if (jdbc.sql("select count(*) from pos_return where sale_id = ?").param(id).query(Long.class).single() > 0) {
+            throw ApiException.bad("This sale has returns against it, so it cannot be voided");
+        }
         if (jdbc.sql("select count(*) from pos_sale s join pos_shift h on h.id = s.shift_id where s.id = ? and not s.voided and h.status = 'OPEN'")
                 .param(id).query(Long.class).single() == 0) {
             throw ApiException.bad("Only a sale of the open till can be voided");
@@ -472,8 +478,8 @@ class PosController {
         }
         entities.flush();
         trade.cancel(Kind.INVOICE, invoice, LocalDate.now());
-        jdbc.sql("update pos_sale set voided = true where id = ?").param(id).update();
-        logs.audit("VOID", "PosSale", id, null, null);
+        jdbc.sql("update pos_sale set voided = true, void_reason = ? where id = ?").params(reason.trim(), id).update();
+        logs.audit("VOID", "PosSale", id, null, Map.of("reason", reason.trim()));
     }
 
     // ---- helpers
@@ -495,7 +501,10 @@ class PosController {
         return drawer.opening().add(jdbc.sql("""
                         select coalesce(sum(p.amount), 0) from pos_sale_payment p join pos_sale s on s.id = p.sale_id
                         where s.shift_id = ? and s.currency_code = ? and p.cash and not s.voided""")
-                .params(till.shiftId(), drawer.currencyCode()).query(BigDecimal.class).single());
+                .params(till.shiftId(), drawer.currencyCode()).query(BigDecimal.class).single())
+                // Refunds, paid-outs, drops and top-ups move cash too.
+                .add(jdbc.sql("select coalesce(sum(amount), 0) from pos_cash_movement where shift_id = ? and currency_code = ?")
+                        .params(till.shiftId(), drawer.currencyCode()).query(BigDecimal.class).single());
     }
 
     private long account(Till till, String currency) {

@@ -1,6 +1,6 @@
 import { DecimalPipe } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
-import { Component, computed, ElementRef, inject, OnInit, signal, viewChild } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, ElementRef, HostListener, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -13,6 +13,11 @@ import { receipt, Till } from './receipt';
 interface Product { id: number; code: string; name: string; barcode: string | null; price: number; trackStock: boolean; taxRate: number; quantity: number | null; category: string | null; hsCode: string | null }
 interface Line { product: Product; quantity: number; unitPrice: number; discount: number }
 interface Summary { cash: { currency: string; opening: number; expected: number }[]; methods: { method: string; currency: string; amount: number }[]; sales: { id: number; number: string; currency: string; total: number; voided: boolean; createdAt: string; fiscalised: number | boolean }[] }
+
+interface Queued { ref: string; tillId: number; label: string; at: string; body: any; error?: string }
+interface Held { id: number; label: string; cart: string; createdBy: string }
+interface FoundSale { id: number; number: string; currency: string; total: number; voided: boolean; createdAt: string; returned: number }
+interface Returnable { sale: { id: number; number: string; currency: string; total: number }; lines: { productId: number; description: string; sold: number; returned: number; remaining: number }[]; methods: string[] }
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -46,8 +51,25 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
         <button class="btn-light" (click)="till.set(null)">← Tills</button>
         <strong class="text-lg">{{ till()!.name }}</strong>
         <span class="badge mr-auto" [class]="fiscalDevice() ? 'badge-green' : ''">{{ fiscalDevice() ? 'Fiscalising with ZIMRA' : 'Not fiscalising' }}</span>
+        <button class="btn-light" (click)="park()" [disabled]="!cart().length" title="Keep this sale aside (F8)">Park</button>
+        <button class="btn-light" (click)="openHolds()">Parked ({{ holds().length }})</button>
+        @if (session.can('POS.SALE.REVERSE')) { <button class="btn-light" (click)="openReturns()">Returns</button> }
+        <button class="btn-light" (click)="openCash()">Cash in/out</button>
         <button class="btn-light" (click)="showShift()">Sales & cash-up</button>
       </div>
+      @if (offline() || queue().length) {
+        <div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900" role="status">
+          <div class="flex flex-wrap items-center gap-2">
+            <strong>{{ offline() ? 'No connection.' : '' }} {{ queue().length }} sale{{ queue().length === 1 ? '' : 's' }} waiting to be sent.</strong>
+            <span class="mr-auto text-sm">They are kept on this computer and sent by themselves when the connection is back.</span>
+            <button class="btn-light" (click)="flush()" [disabled]="flushing()">{{ flushing() ? 'Sending…' : 'Send now' }}</button>
+          </div>
+          @for (q of queue(); track q.ref) {
+            <div class="mt-1 flex items-center gap-2 text-sm"><span>{{ q.at }} · {{ q.label }}</span>
+              @if (q.error) { <span class="text-red-700">{{ q.error }}</span><button class="btn-light !py-0.5" (click)="discard(q.ref)">Discard</button> }</div>
+          }
+        </div>
+      }
       <div class="grid items-start gap-4 lg:grid-cols-[1fr_26rem]">
         <div>
           <input #search class="input !py-3 text-lg" placeholder="Scan a barcode or type a name or code, then Enter" aria-label="Find a product" [ngModel]="query()" (ngModelChange)="query.set($event)" (keydown.enter)="enter()" />
@@ -139,6 +161,7 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
                   <label><span class="label">{{ d.currency }} counted</span><input type="number" step="any" min="0" class="input !w-32" [name]="'counted' + d.currency" [attr.name]="'counted' + d.currency" [(ngModel)]="countedOther[d.currency]" required /></label>
                 }
                 <label class="flex-1"><span class="label">Note</span><input class="input" name="note" [(ngModel)]="note" maxlength="250" /></label>
+                <button type="button" class="btn-light" (click)="printReport()">Print X report</button>
                 <button class="btn" [disabled]="counted === null">Cash up and close</button>
               </form>
             </div>
@@ -146,10 +169,72 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
         </div>
       }
     }
+    @if (panel(); as p) {
+      <div class="modal-backdrop">
+        <div class="modal max-w-2xl" role="dialog" aria-modal="true" [attr.aria-label]="p">
+          <div class="modal-head"><h2 class="mr-auto text-xl font-bold">{{ p === 'holds' ? 'Parked sales' : p === 'returns' ? 'Take goods back' : 'Cash in and out of the drawer' }}</h2>
+            <button class="modal-close" aria-label="Close" (click)="panel.set(null)"><app-icon name="x" class="!h-5 !w-5" /></button></div>
+          <div class="space-y-3 overflow-y-auto px-6 py-5">
+            @if (p === 'holds') {
+              @for (h of holds(); track h.id) {
+                <div class="flex items-center gap-2 border-b border-slate-100 py-2 dark:border-slate-800">
+                  <div class="mr-auto"><strong>{{ h.label }}</strong><div class="text-xs text-slate-500">{{ heldCount(h) }} item(s) · by {{ h.createdBy }}</div></div>
+                  <button class="btn" (click)="recall(h)">Recall</button>
+                  <button class="btn-light !text-red-600" (click)="dropHold(h)">Delete</button>
+                </div>
+              } @empty { <p class="py-6 text-center text-slate-400">Nothing is parked. Use Park to keep a sale aside while a customer fetches something.</p> }
+            }
+            @if (p === 'returns') {
+              @if (!returnable()) {
+                <input class="input" placeholder="Slip number, for example INV/HO/2026/00012 (leave empty for the latest sales)" aria-label="Find a sale" name="findsale" [(ngModel)]="findText" (keydown.enter)="findSales()" />
+                <button class="btn-light" (click)="findSales()">Find</button>
+                @for (x of foundSales(); track x.id) {
+                  <div class="flex items-center gap-2 border-b border-slate-100 py-2 dark:border-slate-800" [class.opacity-50]="x.voided">
+                    <div class="mr-auto"><strong>{{ x.number }}</strong> <span class="text-slate-500">{{ x.createdAt }} · {{ x.createdBy ?? '' }}</span>
+                      @if (x.returned) { <div class="text-xs text-amber-700">{{ x.returned | number: '1.2-2' }} already returned</div> }</div>
+                    <span class="tabular-nums">{{ x.currency }} {{ x.total | number: '1.2-2' }}</span>
+                    <button class="btn-light" [disabled]="x.voided" (click)="pickSale(x)">{{ x.voided ? 'Voided' : 'Return' }}</button>
+                  </div>
+                }
+              } @else {
+                <div class="font-semibold">{{ returnable()!.sale.number }} · {{ returnable()!.sale.currency }} {{ returnable()!.sale.total | number: '1.2-2' }}</div>
+                @for (l of returnable()!.lines; track l.productId) {
+                  <div class="flex items-center gap-2 border-b border-slate-100 py-1.5 dark:border-slate-800">
+                    <div class="mr-auto">{{ l.description }}<div class="text-xs text-slate-500">sold {{ l.sold }}, back {{ l.returned }}</div></div>
+                    <input type="number" step="any" min="0" [max]="l.remaining" class="input !w-24 text-right" [attr.aria-label]="'Quantity of ' + l.description + ' coming back'" [attr.name]="'ret' + l.productId" [(ngModel)]="retQty[l.productId]" [disabled]="l.remaining <= 0" />
+                    <span class="w-16 text-xs text-slate-500">max {{ l.remaining }}</span>
+                  </div>
+                }
+                <label class="block"><span class="label">Pay the customer back with</span>
+                  <select class="input" name="retmethod" [(ngModel)]="retMethod"><option>Cash</option>@for (m of returnable()!.methods; track m) { @if (m !== 'Cash') { <option>{{ m }}</option> } }</select></label>
+                <label class="block"><span class="label">Why is it coming back?</span><input class="input" name="retreason" [(ngModel)]="retReason" maxlength="160" placeholder="Damaged, wrong size, changed mind…" /></label>
+                <div class="flex justify-end gap-2"><button class="btn-light" (click)="returnable.set(null)">Back</button>
+                  <button class="btn" [disabled]="!retReason.trim() || !returnItems().length" (click)="giveBack()">Give back the money</button></div>
+              }
+            }
+            @if (p === 'cash') {
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="block"><span class="label">What is happening?</span>
+                  <select class="input" name="cashkind" [(ngModel)]="cashKind"><option value="PAID_OUT">Paid out of the drawer (expense)</option><option value="DROP">Moved to the safe or bank</option><option value="TOP_UP">Added to the drawer</option></select></label>
+                <label class="block"><span class="label">Amount</span><input type="number" step="any" min="0" class="input" name="cashamount" [(ngModel)]="cashAmount" /></label>
+                @if (till()!.otherCash.length) {
+                  <label class="block"><span class="label">Currency</span><select class="input" name="cashcur" [(ngModel)]="cashCurrency"><option [ngValue]="''">{{ base() }}</option>@for (c of till()!.otherCash; track c.currencyCode) { <option [ngValue]="c.currencyCode">{{ c.currencyCode }}</option> }</select></label>
+                }
+                <label class="block"><span class="label">{{ cashKind === 'PAID_OUT' ? 'Charge it to' : cashKind === 'DROP' ? 'Safe or bank account' : 'Take it from' }}</span>
+                  <select class="input" name="cashaccount" [(ngModel)]="cashAccount"><option [ngValue]="null">Choose…</option>@for (a of cashAccounts(); track a.id) { <option [ngValue]="a.id">{{ a.name }}</option> }</select></label>
+              </div>
+              <label class="block"><span class="label">Reason</span><input class="input" name="cashreason" [(ngModel)]="cashReason" maxlength="160" placeholder="Delivery fuel, banked at 3pm, change float…" /></label>
+              <div class="flex justify-end"><button class="btn" [disabled]="!cashAmount || !cashAccount || !cashReason.trim()" (click)="moveCash()">Record</button></div>
+              @for (m of movements(); track m.id) { <div class="flex gap-2 border-b border-slate-100 py-1 text-sm dark:border-slate-800"><span class="w-20">{{ m.kind }}</span><span class="mr-auto">{{ m.reason }}</span><span class="tabular-nums">{{ m.currency }} {{ m.amount | number: '1.2-2' }}</span></div> }
+            }
+          </div>
+        </div>
+      </div>
+    }
     @if (printing(); as data) { <app-sheet [data]="data" (closed)="closeSlip()" /> }
   `,
 })
-export class Sell implements OnInit {
+export class Sell implements OnInit, OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly toast = inject(Toast);
   readonly session = inject(Session);
@@ -170,6 +255,18 @@ export class Sell implements OnInit {
   readonly shift = signal<Summary | null>(null);
   readonly printing = signal<SheetData | null>(null);
   readonly fiscalDevice = signal(false);
+  readonly panel = signal<'holds' | 'returns' | 'cash' | null>(null);
+  readonly holds = signal<Held[]>([]);
+  readonly foundSales = signal<(FoundSale & { createdBy?: string })[]>([]);
+  readonly returnable = signal<Returnable | null>(null);
+  readonly cashAccounts = signal<{ id: number; name: string }[]>([]);
+  readonly movements = signal<{ id: number; kind: string; currency: string; amount: number; reason: string }[]>([]);
+  readonly queue = signal<Queued[]>(JSON.parse(localStorage.getItem('akery-pos-queue') ?? '[]'));
+  readonly offline = signal(!navigator.onLine);
+  readonly flushing = signal(false);
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private readonly onOnline = () => { this.offline.set(false); void this.flush(); };
+  private readonly onOffline = () => this.offline.set(true);
   readonly needsHsCode = signal(false);
   readonly base = computed(() => this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.baseCurrency ?? '');
   readonly currency = computed(() => this.chosenCurrency() || this.base());
@@ -199,10 +296,37 @@ export class Sell implements OnInit {
   customerId: number | null = null;
   counted: number | null = null;
   note = '';
+  findText = '';
+  retQty: Record<number, number> = {};
+  retMethod = 'Cash';
+  retReason = '';
+  cashKind = 'PAID_OUT';
+  cashAmount: number | null = null;
+  cashCurrency = '';
+  cashAccount: number | null = null;
+  cashReason = '';
   /** Stays the same until the sale succeeds, so pressing twice cannot sell twice. */
   private reference = crypto.randomUUID();
 
+  ngOnDestroy(): void {
+    clearInterval(this.timer);
+    window.removeEventListener('online', this.onOnline);
+    window.removeEventListener('offline', this.onOffline);
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  keys(e: KeyboardEvent): void {
+    if (!this.till()?.shiftId || this.panel() || this.shift() || this.printing()) return;
+    if (e.key === 'F2') { e.preventDefault(); this.focus(); }
+    if (e.key === 'F8') { e.preventDefault(); void this.park(); }
+    if (e.key === 'F9' && this.cart().length && this.balance() >= 0 && !this.busy()) { e.preventDefault(); void this.complete(); }
+  }
+
   ngOnInit(): void {
+    window.addEventListener('online', this.onOnline);
+    window.addEventListener('offline', this.onOffline);
+    this.timer = setInterval(() => void this.flush(), 20000);
+    void this.flush();
     this.run(async () => {
       await this.loadTills();
       const open = this.tills().filter(t => t.shiftId);
@@ -229,8 +353,20 @@ export class Sell implements OnInit {
   }
 
   private async loadProducts(): Promise<void> {
-    const o = await firstValueFrom(this.http.get<{ products: Product[]; methods: { name: string; currency: string | null }[]; customers: { id: number; name: string }[]; currencies: { code: string; rate: number }[]; fiscal: boolean; needsHsCode: boolean }>(
-      '/api/pos/products', { params: { tillId: this.till()!.id } }));
+    type Options = { products: Product[]; methods: { name: string; currency: string | null }[]; customers: { id: number; name: string }[]; currencies: { code: string; rate: number }[]; fiscal: boolean; needsHsCode: boolean };
+    const key = 'akery-pos-products-' + this.till()!.id;
+    let o: Options;
+    try {
+      o = await firstValueFrom(this.http.get<Options>('/api/pos/products', { params: { tillId: this.till()!.id } }));
+      try { localStorage.setItem(key, JSON.stringify(o)); } catch { /* storage full: selling still works online */ }
+    } catch (e) {
+      // Without a connection the last list is used, so the till keeps selling.
+      const saved = e instanceof HttpErrorResponse && e.status === 0 ? localStorage.getItem(key) : null;
+      if (!saved) throw e;
+      o = JSON.parse(saved) as Options;
+      this.offline.set(true);
+    }
+    await this.loadHolds();
     this.currencies.set(o.currencies);
     this.fiscalDevice.set(o.fiscal);
     this.needsHsCode.set(o.needsHsCode);
@@ -310,12 +446,28 @@ export class Sell implements OnInit {
 
   async complete(): Promise<void> {
     this.busy.set(true);
+    const body = {
+      tillId: this.till()!.id, clientRef: this.reference, customerId: this.customerId, currencyCode: this.currency(),
+      items: this.cart().map(l => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice, discountPercent: l.discount })),
+      tenders: Object.entries(this.paid()).filter(([, v]) => v > 0).map(([method, amount]) => ({ method, amount })),
+    };
+    const label = `${this.currency()} ${money(this.totals().total)}`;
     await this.run(async () => {
-      const sale = await firstValueFrom(this.http.post<{ id: number; changeGiven: number; fiscal: string; fiscalError?: string }>('/api/pos/sales', {
-        tillId: this.till()!.id, clientRef: this.reference, customerId: this.customerId, currencyCode: this.currency(),
-        items: this.cart().map(l => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice, discountPercent: l.discount })),
-        tenders: Object.entries(this.paid()).filter(([, v]) => v > 0).map(([method, amount]) => ({ method, amount })),
-      }));
+      let sale: { id: number; changeGiven: number; fiscal: string; fiscalError?: string };
+      try {
+        sale = await firstValueFrom(this.http.post<{ id: number; changeGiven: number; fiscal: string; fiscalError?: string }>('/api/pos/sales', body));
+      } catch (e) {
+        if (!(e instanceof HttpErrorResponse && e.status === 0)) throw e;
+        // No connection: keep the sale on this computer. Its reference makes sending it later safe, even twice.
+        this.enqueue({ ref: this.reference, tillId: body.tillId, label, at: new Date().toLocaleTimeString(), body });
+        this.reference = crypto.randomUUID();
+        this.cart.set([]);
+        this.paid.set({});
+        this.customerId = null;
+        this.offline.set(true);
+        this.toast.success('No connection: the sale is saved and will be sent by itself. Give the customer the change shown.');
+        return;
+      }
       this.reference = crypto.randomUUID();
       this.cart.set([]);
       this.paid.set({});
@@ -353,9 +505,10 @@ export class Sell implements OnInit {
   }
 
   async voidSale(id: number): Promise<void> {
-    if (!confirm('Void this sale? The money must go back to the customer.')) return;
+    const reason = prompt('Void this sale? The money must go back to the customer. Why is it being voided?');
+    if (!reason?.trim()) return;
     await this.run(async () => {
-      await firstValueFrom(this.http.post(`/api/pos/sales/${id}/void`, {}));
+      await firstValueFrom(this.http.post(`/api/pos/sales/${id}/void`, {}, { params: { reason: reason.trim() } }));
       await this.showShift();
       await this.loadProducts();
     });
@@ -370,6 +523,194 @@ export class Sell implements OnInit {
       this.shift.set(null);
       this.till.set(null);
       await this.loadTills();
+    });
+  }
+
+  // ---- offline queue
+
+  private enqueue(q: Queued): void {
+    this.queue.update(l => [...l, q]);
+    this.saveQueue();
+  }
+
+  private saveQueue(): void {
+    localStorage.setItem('akery-pos-queue', JSON.stringify(this.queue()));
+  }
+
+  discard(ref: string): void {
+    if (!confirm('Throw this sale away? It was never recorded, so make sure the customer was not charged.')) return;
+    this.queue.update(l => l.filter(q => q.ref !== ref));
+    this.saveQueue();
+  }
+
+  /** Sends what waited for the connection, oldest first. A sale the server refuses stays visible with its reason. */
+  async flush(): Promise<void> {
+    if (this.flushing() || !this.queue().length) return;
+    this.flushing.set(true);
+    try {
+      for (const q of [...this.queue()]) {
+        if (q.error) continue;
+        try {
+          await firstValueFrom(this.http.post('/api/pos/sales', q.body));
+          this.queue.update(l => l.filter(x => x.ref !== q.ref));
+          this.offline.set(false);
+        } catch (e) {
+          if (e instanceof HttpErrorResponse && e.status === 0) { this.offline.set(true); break; }
+          this.queue.update(l => l.map(x => x.ref === q.ref ? { ...x, error: message(e) } : x));
+        }
+        this.saveQueue();
+      }
+    } finally {
+      this.flushing.set(false);
+    }
+    if (!this.queue().some(q => !q.error) && this.till()) await this.run(() => this.loadProducts());
+  }
+
+  // ---- parked sales
+
+  private async loadHolds(): Promise<void> {
+    this.holds.set(await firstValueFrom(this.http.get<Held[]>('/api/pos/holds', { params: { tillId: this.till()!.id } })));
+  }
+
+  heldCount(h: Held): number {
+    try { return (JSON.parse(h.cart).lines ?? []).length; } catch { return 0; }
+  }
+
+  park(): Promise<void> {
+    if (!this.cart().length) return Promise.resolve();
+    const label = prompt('Name this parked sale', 'Customer ' + (this.holds().length + 1));
+    if (!label?.trim()) return Promise.resolve();
+    return this.run(async () => {
+      const cart = JSON.stringify({ currency: this.currency(), customerId: this.customerId, lines: this.cart().map(l => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount })) });
+      await firstValueFrom(this.http.post('/api/pos/holds', { tillId: this.till()!.id, label: label.trim(), cart }));
+      this.cart.set([]);
+      this.paid.set({});
+      this.customerId = null;
+      this.reference = crypto.randomUUID();
+      await this.loadHolds();
+      this.toast.success('Parked. Recall it from Parked.');
+    });
+  }
+
+  openHolds(): Promise<void> {
+    return this.run(async () => { await this.loadHolds(); this.panel.set('holds'); });
+  }
+
+  recall(h: Held): Promise<void> {
+    return this.run(async () => {
+      if (this.cart().length && !confirm('Replace the sale on the screen?')) return;
+      const saved = JSON.parse(h.cart) as { currency: string; customerId: number | null; lines: { productId: number; quantity: number; unitPrice: number; discount: number }[] };
+      this.chosenCurrency.set(this.currencies().some(c => c.code === saved.currency) ? saved.currency : '');
+      const lines: Line[] = [];
+      for (const l of saved.lines) {
+        const product = this.products().find(p => p.id === l.productId);
+        if (product) lines.push({ product, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount });
+      }
+      if (lines.length < saved.lines.length) this.toast.error('A product on it is no longer sold and was left out');
+      this.cart.set(lines);
+      this.paid.set({});
+      this.customerId = saved.customerId;
+      await firstValueFrom(this.http.delete(`/api/pos/holds/${h.id}`));
+      await this.loadHolds();
+      this.panel.set(null);
+      this.focus();
+    });
+  }
+
+  dropHold(h: Held): Promise<void> {
+    if (!confirm('Delete the parked sale "' + h.label + '"?')) return Promise.resolve();
+    return this.run(async () => { await firstValueFrom(this.http.delete(`/api/pos/holds/${h.id}`)); await this.loadHolds(); });
+  }
+
+  // ---- returns
+
+  openReturns(): Promise<void> {
+    this.returnable.set(null);
+    this.findText = '';
+    this.panel.set('returns');
+    return this.findSales();
+  }
+
+  findSales(): Promise<void> {
+    return this.run(async () => this.foundSales.set(await firstValueFrom(this.http.get<FoundSale[]>('/api/pos/sales/search', { params: { q: this.findText } }))));
+  }
+
+  pickSale(x: FoundSale): Promise<void> {
+    return this.run(async () => {
+      this.retQty = {};
+      this.retMethod = 'Cash';
+      this.retReason = '';
+      this.returnable.set(await firstValueFrom(this.http.get<Returnable>(`/api/pos/sales/${x.id}/returnable`)));
+    });
+  }
+
+  returnItems(): { productId: number; quantity: number }[] {
+    return Object.entries(this.retQty).filter(([, q]) => q > 0).map(([id, quantity]) => ({ productId: +id, quantity }));
+  }
+
+  giveBack(): Promise<void> {
+    const r = this.returnable()!;
+    return this.run(async () => {
+      const out = await firstValueFrom(this.http.post<{ refunded: number; currency: string; method: string; fiscalised: boolean }>(`/api/pos/sales/${r.sale.id}/return`,
+        { tillId: this.till()!.id, items: this.returnItems(), method: this.retMethod, reason: this.retReason.trim() }));
+      this.toast.success(`Give back ${out.currency} ${money(out.refunded)} (${out.method})${out.fiscalised ? '. The sale was fiscalised: raise a fiscal credit note too' : ''}`);
+      this.returnable.set(null);
+      this.panel.set(null);
+      await this.loadProducts();
+    });
+  }
+
+  // ---- cash in and out
+
+  openCash(): Promise<void> {
+    this.cashKind = 'PAID_OUT';
+    this.cashAmount = null;
+    this.cashCurrency = '';
+    this.cashAccount = null;
+    this.cashReason = '';
+    return this.run(async () => {
+      this.cashAccounts.set(await firstValueFrom(this.http.get<{ id: number; name: string }[]>('/api/pos/cash-accounts')));
+      await this.loadMovements();
+      this.panel.set('cash');
+    });
+  }
+
+  private async loadMovements(): Promise<void> {
+    this.movements.set(await firstValueFrom(this.http.get<{ id: number; kind: string; currency: string; amount: number; reason: string }[]>(`/api/pos/tills/${this.till()!.id}/cash`)));
+  }
+
+  moveCash(): Promise<void> {
+    return this.run(async () => {
+      const out = await firstValueFrom(this.http.post<{ expected: number; currency: string }>(`/api/pos/tills/${this.till()!.id}/cash`,
+        { kind: this.cashKind, amount: this.cashAmount, currencyCode: this.cashCurrency || null, accountId: this.cashAccount, reason: this.cashReason.trim() }));
+      this.toast.success(`Recorded. The drawer should now hold ${out.currency} ${money(out.expected)}`);
+      this.cashAmount = null;
+      this.cashReason = '';
+      await this.loadMovements();
+    });
+  }
+
+  // ---- X report
+
+  printReport(): Promise<void> {
+    return this.run(async () => {
+      const r = await firstValueFrom(this.http.get<any>(`/api/pos/shifts/${this.till()!.shiftId}/report`));
+      const rows: (string | number)[][] = [];
+      for (const x of r.sales) rows.push([`Sales ${x.currency} (${x.count})`, money(x.total)]);
+      for (const x of r.tax) rows.push([`Tax in sales ${x.currency}`, money(x.tax)], [`Discounts given ${x.currency}`, money(x.discounts)]);
+      for (const x of r.tenders) rows.push([`Taken by ${x.method} ${x.currency}`, money(x.amount)]);
+      for (const x of r.voids) rows.push([`Void ${x.number}: ${x.reason}`, money(x.total)]);
+      for (const x of r.returns) rows.push([`Return ${x.number} by ${x.method}: ${x.reason}`, money(x.amount)]);
+      for (const x of r.movements) rows.push([`${x.kind.replace('_', ' ')} ${x.currency}: ${x.reason}`, money(x.amount)]);
+      this.printing.set({
+        type: 'till-receipt', title: `${r.kind} report`, number: `${r.kind}-${r.shift.id}`, party: ['Till', r.shift.till],
+        facts: [['Opened', `${r.shift.openedAt} by ${r.shift.openedBy}`], ['Closed', r.shift.closedAt ? `${r.shift.closedAt} by ${r.shift.closedBy}` : 'Still open']],
+        headings: ['Item', 'Amount'], rows,
+        totals: r.drawers.flatMap((d: any) => [
+          [`${d.currency} drawer should hold`, money(d.expected)],
+          ...(d.counted != null ? [[`${d.currency} counted`, money(d.counted)], [`${d.currency} difference`, money(d.difference)]] : []),
+        ]) as [string, string][],
+      });
     });
   }
 
