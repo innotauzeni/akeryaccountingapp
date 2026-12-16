@@ -42,6 +42,13 @@ const QUICK = [
         <button class="btn-light" (click)="load()">↻ Refresh</button>
       </div>
 
+      @if (needsSetup()) {
+        <a routerLink="/setup" class="card mb-4 flex flex-wrap items-center gap-3 !border-[var(--primary)]">
+          <app-icon name="settings" class="!h-7 !w-7" />
+          <span class="mr-auto"><strong class="block text-base">Set up your accounting</strong><span class="text-slate-500">Describe your business and the assistant prepares the chart of accounts, year and tax.</span></span>
+          <span class="btn">Start</span>
+        </a>
+      }
       @if (session.can('LON.RISK.VIEW')) { <div class="mb-6"><app-lending-panel /></div> }
 
       <div class="card mb-4 flex flex-wrap items-center gap-2">
@@ -114,6 +121,7 @@ const QUICK = [
   `,
 })
 export class Dashboard implements OnInit {
+  readonly needsSetup = signal(false);
   private readonly http = inject(HttpClient);
   private readonly toast = inject(Toast);
   readonly session = inject(Session);
@@ -129,6 +137,7 @@ export class Dashboard implements OnInit {
   to = today();
 
   ngOnInit(): void {
+    if (this.session.can('FIN.SETUP.VIEW')) void firstValueFrom(this.http.get<{ accounts: number }>('/api/setup/status')).then(s => this.needsSetup.set(!s.accounts)).catch(() => {});
     this.load();
   }
 

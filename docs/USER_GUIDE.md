@@ -1629,3 +1629,12 @@ Shows the plan and its status (with the trial end date), **users and branches us
 - A licence is worked out from the subscription each time someone works, and changes apply within seconds. Changing a plan's modules affects every organisation on it.
 - The limits count **active users** and **branches**. A user who has left should be switched off to free the place.
 - The first user of every organisation, the Super Admin, counts as a user.
+
+## 115. Setup Assistant and module accounts
+
+**Setup Assistant** (**Accounting → Setup Assistant**). Describe the business in your own words and press **Suggest my setup**. You get the parts of the system to set up accounts for, any extra accounts, the financial year and VAT. Untick what does not fit and press **Set it up**: it loads the standard chart (if you have none), adds the accounts, opens the year and adds VAT. Nothing already there is changed. The system owner can paste a Gemini key on this screen so the suggestions are written by AI; only the description is sent to Google. Without a key, simple rules make them.
+
+**Module accounts** (**Accounting → Module Accounts**). Where each part of the system posts (sales, till, fleet, logistics, school fees, rentals, payroll). **Load system accounts** creates whatever is missing; the drop-down chooses another account of the same type; **+ Own** creates your own account and uses it. Old entries stay where they were posted.
+
+**Front page.** People who are not signed in see a front page about the system, with **Sign in** and **Start free**.
+

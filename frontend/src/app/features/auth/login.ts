@@ -138,6 +138,7 @@ export class Login implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
+    if (new URLSearchParams(location.search).has('signup')) this.register.set(true);
     const problem = new URLSearchParams(location.search).get('ssoError');
     if (problem) {
       this.error.set(problem);

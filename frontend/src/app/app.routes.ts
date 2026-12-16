@@ -1,9 +1,13 @@
+import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 import { permitted, signedIn } from './core/access';
+import { Session } from './core/session';
 import { RESOURCES } from './features/resource/resources';
 import { TRADE } from './features/trade/kinds';
 
 export const routes: Routes = [
+  { path: '', pathMatch: 'full', canMatch: [() => !inject(Session).tokens], loadComponent: () => import('./features/public/landing').then(m => m.Landing) },
+  { path: 'welcome', loadComponent: () => import('./features/public/landing').then(m => m.Landing) },
   { path: 'login', loadComponent: () => import('./features/auth/login').then(m => m.Login) },
   { path: 'documentation', loadComponent: () => import('./features/public/documentation').then(m => m.Documentation) },
   { path: 'track/:token', loadComponent: () => import('./features/logistics/track').then(m => m.Track) },
@@ -14,6 +18,8 @@ export const routes: Routes = [
     loadComponent: () => import('./features/shell/shell').then(m => m.Shell),
     children: [
       { path: 'dashboard', loadComponent: () => import('./features/dashboard/dashboard').then(m => m.Dashboard) },
+      { path: 'setup', canActivate: [permitted], data: { permission: 'FIN.SETUP.VIEW' }, loadComponent: () => import('./features/setup/setup-assistant').then(m => m.SetupAssistant) },
+      { path: 'module-accounts', canActivate: [permitted], data: { permission: 'FIN.MODACC.VIEW' }, loadComponent: () => import('./features/setup/module-accounts').then(m => m.ModuleAccounts) },
       ...RESOURCES.map(resource => ({
         path: `m/${resource.key}`,
         canActivate: [permitted],
