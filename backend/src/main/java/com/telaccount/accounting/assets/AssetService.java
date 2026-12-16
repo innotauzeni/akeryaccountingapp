@@ -109,7 +109,11 @@ public class AssetService {
         String currency = companies.findById(c.companyId()).orElseThrow().getBaseCurrency();
         int scale = posting.decimals(currency);
         LocalDate monthEnd = month.atEndOfMonth();
-        Map<Long, BigDecimal> debits = new TreeMap<>(), credits = new TreeMap<>();
+        // depreciation expense is tagged with the asset's cost centre (a vehicle's, for example), so each is charged its own
+        record Key(Long account, Long centre) {
+        }
+        Map<Key, BigDecimal> debits = new LinkedHashMap<>();
+        Map<Long, BigDecimal> credits = new TreeMap<>();
         List<DepreciationCharge> made = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO;
         for (FixedAsset a : assets.findByCompanyIdAndBranchIdAndActiveTrue(c.companyId(), branch)) {
@@ -135,7 +139,7 @@ public class AssetService {
             made.add(charge);
             a.setAccumulated(a.getAccumulated().add(amount));
             a.setDepreciatedTo(monthEnd);
-            debits.merge(a.getExpenseAccountId(), amount, BigDecimal::add);
+            debits.merge(new Key(a.getExpenseAccountId(), a.getCostCentreId()), amount, BigDecimal::add);
             credits.merge(a.getAccumulatedAccountId(), amount, BigDecimal::add);
             total = total.add(amount);
         }
@@ -145,7 +149,7 @@ public class AssetService {
         String text = "Depreciation to " + month;
         BigDecimal zero = BigDecimal.ZERO;
         List<SystemLine> lines = new ArrayList<>();
-        debits.forEach((account, v) -> lines.add(new SystemLine(account, text, v, zero, v, zero)));
+        debits.forEach((k, v) -> lines.add(new SystemLine(k.account(), text, v, zero, v, zero, k.centre())));
         credits.forEach((account, v) -> lines.add(new SystemLine(account, text, zero, v, zero, v)));
 
         DepreciationRun run = new DepreciationRun();

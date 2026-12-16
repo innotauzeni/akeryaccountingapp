@@ -1485,6 +1485,19 @@ Open a job and choose **Copy link**. The customer can open it on any phone with 
 - On time means delivered on or before the due date. A job with no due date counts as on time.
 - Users who raise sales invoices are given the Logistics rights when the system is updated. Others can be given them under **Roles**.
 
+### Fleet and Logistics in the accounts
+
+Everything in Fleet and Logistics that involves money reaches the books, tagged to the right vehicle, and nothing is left outside them without you being told.
+
+- **Costs of a vehicle or a trip** (fuel, repairs, tolls, border fees, allowances) are posted one of two ways when you enter them: **Paid from an account** (a bank, cash or payable account: the expense is posted at once) or **On a supplier's bill** (a draft supplier bill is made for the accountant to review and post). The expense is charged to the **vehicle's cost centre**. Entered with neither, the cost is only recorded, and **Fleet and the Books** (or **Logistics and the Books**) lists it so you can post it later.
+- **Hired-in carrier**: **Raise the carrier's bill** on the job makes a draft supplier bill for what they charge, on *Subcontracted haulage*, so what you owe them is in the accounts and the margin on the job is real.
+- **VAT on freight**: choose a VAT code on the job, or on the rate card (jobs booked from it take it). The freight and every extra charge on the invoice carry it.
+- **Claims**: once the job is invoiced, **Raise a credit note** on a claim makes a draft credit note against the invoice for the amount claimed, so what you give back reduces what the customer owes.
+- **Vehicles as assets**: a vehicle with a purchase date and cost can be **registered as a fixed asset**. Its depreciation is then posted every month with the monthly depreciation run, **charged to that vehicle's cost centre**, so depreciation is part of what the vehicle costs.
+- **Books check**: the Books screen lists every kind of record not yet in the accounts: fill-ups, repairs and trip expenses not posted, supplier bills and freight invoices waiting to be posted, delivered jobs not invoiced, hired-in jobs whose carrier has no bill, and vehicles not on the asset register. An amber note on both overview screens tells you when there is something to do. Each cost listed has a **Post** button: choose the account or supplier.
+- **Profit by vehicle, from the ledger**: for dates you choose, each vehicle's income (freight invoices), its costs by account (fuel, repairs, road costs, bills, depreciation) and its profit. It reads the posted journals by cost centre, so it is what the accounts say. It is in the base currency, and does not include costs not yet posted.
+- Deleting a cost that was posted from an account reverses its journal. A cost that is on a supplier bill is not deleted from here: void or correct the bill.
+
 ## 112. Lists: the choices in the drop-down boxes
 
 The choices in the drop-down boxes of Fleet, Logistics and Rentals are **not fixed**: each company keeps its own lists and adds to them. Find them under **Fleet Lists**, **Logistics Lists** and **Rental Lists**.
@@ -1536,3 +1549,65 @@ Take fees with **Receipts** like any other customer payment: choose the parent, 
 - A discount is a percentage of the fees; a fixed-amount bursary is entered as the percentage it works out to.
 - The roles that raise sales invoices are given the School Fees rights when the system is updated. Others can be given them under **Roles**.
 - Fees are billed for the whole term. Part-term fees (a student who joins in week 6) are adjusted with a discount for that student and term, or with a one-off invoice.
+
+### Examination entries (ZIMSEC and other boards)
+For Grade 7, O-Level and A-Level sittings, and Cambridge or other boards.
+1. **Examinations > Add**: the session (*November 2027 O-Level*), the board, the level, the **fee for each subject** (or one fee for the whole entry), a **late fee**, the day entries close and the school's centre number.
+2. **Exam Entries**: choose the session and **Enter students**: choose a class, tick the students (or *everyone in the class*) and the **subjects**. The subjects come from a list you can add to (English Language, Mathematics, Shona, Ndebele, Combined Science, Principles of Accounts and the rest). Each candidate's fee is worked out (*5 subjects x 25 = 125*), plus the late fee if the entry is after the deadline.
+3. Type each candidate's **candidate number** as the board gives it. Change one candidate's subjects (the fee follows) or **withdraw** them, until the entry is billed.
+4. **Bill**: one invoice for each family. The fees are **not income**: they are collected for the board, so they go to **Examination fees held for the examining boards** (a liability) until you pay them over. When you pay the board, record the payment against that account.
+5. The screen shows the candidates, subject entries, fees, how much is billed, collected (**the amount to pay over to the board**) and what parents still owe. **Print the candidate list** (with admission number, ID number, class, candidate number and subjects) or save it as a CSV for the board.
+- Once an entry is billed its subjects and the fee cannot change: use a credit note on the invoice.
+
+### Trips and tours
+1. **Trips > Add**: the trip, where it goes, the dates, the **cost for each student**, the number of places, the day consent and payment are due, and the teacher in charge. Each trip gets **a cost centre of its own**.
+2. **Trip Bookings**: choose the trip and **Book students** (a class at a time). Tick *the parents have consented* and say **who gave the consent**. A trip refuses bookings once it is full. A booking without consent shows *not yet*, and **Consent given** records it later.
+3. **Bill**: students whose parents have consented are billed, one invoice for each family, to **Trip and excursion income**, with the lines tagged to the trip. Students without consent are not billed.
+4. The teacher's list shows each student's **emergency contact and phone and medical notes** (print it for the trip). The trip's cards show what is billed, collected, the **costs** paid for it and its **surplus or loss**.
+5. To record what the trip costs (the bus, meals, entry fees), enter the supplier's bill and **choose the trip's cost centre** on the line: the costs then appear against the trip.
+
+### Boarding and accommodation
+1. **Hostels**: each boarding house with its number of beds, **boys or girls**, and the warden.
+2. Mark students as **boarder** (or flexi) on their record. **Accommodation > Add**: the student, the hostel, the room and the bed. A hostel that is **full**, one **for the other sex**, a bed that is **taken**, or a student who is not a boarder is refused. A student has one place at a time: to move them, edit the place; to end a stay, give the last day.
+3. **School Reports > Hostels** shows how full each hostel is. **Boarders without a bed** lists boarders who have no place. The students list shows each student's hostel.
+4. The boarding **fee** is set in the Fee Structure for boarders as usual; it goes to **Boarding and accommodation income**.
+
+### What the school keeps about each student
+The student's record holds the **birth certificate or ID number, previous school, emergency contact and phone, and medical notes** as well as the parent and class. The exam list uses the ID number; the trip list uses the emergency contact and the medical notes.
+
+### Where each kind of fee goes: Fee Accounts
+**Fee Accounts** shows the account every kind of fee is posted to, and lets you change it:
+| Kind of fee | Usual account |
+|---|---|
+| Tuition, levy, sports and the rest | School fees income |
+| Boarding | Boarding and accommodation income |
+| Trips | Trip and excursion income |
+| Examination fees | Examination fees held for the examining boards (a liability: money you owe the board) |
+Choose any income or liability account of yours for a kind of fee and everything billed from then on goes there. Fees already billed stay where they were posted.
+
+## 114. Licensing: plans, modules, users and trials
+
+How the owner of the system decides what each organisation may use, and how an organisation sees and asks for more. The plan to run it as a business is in `docs/BUSINESS_MODEL.md`.
+
+### What a licence is
+Each organisation has a **subscription** with a **plan**. The plan decides:
+- the **modules** it can use (the accounting essentials, sales, purchases, stock, customers, reports and settings are in every plan; the others, such as payroll, CRM, loans, rentals, fleet, logistics and school fees, are in the plan or bought as add-ons);
+- how many **users** and **branches** it may have;
+- whether it is on a **trial** that ends on a date.
+What is not licensed **disappears from the menu and the system refuses it**, even if someone types its address. A new user or branch past the limit is refused, with a message that says what to do.
+
+### The owner's side (Platform Control)
+1. **Subscriptions and revenue**: the plans (price, setup fee, users, branches, storage), the add-ons, each organisation's subscription (plan, trial or active, billing cycle, discount, add-ons), monthly billing, payments, costs and the revenue overview.
+2. **Licensing > Plans and modules**: tick the modules of each plan, or *Every module*. **Link each add-on to a module**: giving an organisation that add-on then switches the module on. The starting plans are Starter, Business, Lender, Property manager, Transport and fleet, School and Enterprise; change them freely.
+3. **Licensing > Organisations**: for each organisation, its plan, status, **days left of a trial**, users and branches used against the limit (red when full), the modules it has, and what it owes. Tick **enforced** to apply its limits. Organisations that were subscribed **before** this arrived start **not enforced**, so nothing is switched off under them; an organisation with no plan is never limited.
+4. **Licensing > Requests**: organisations ask for modules, more users or branches, or a different plan. **Approve** adds it to their subscription and switches it on at once; **Decline** tells them why. Agree the price with them first: it follows the add-on's price at the next billing.
+5. **Licensing > New sign-ups**: choose a plan that new sign-ups try **free for a number of days**, and the sentence shown to them about how to carry on (how to pay). Leave the plan empty for no trial and no limits, as before.
+6. A trial that has ended, or a cancelled or suspended subscription, **blocks the organisation** from working until you activate it again. It can still open *My Licence*, which says why. Their records are kept.
+
+### The organisation's side: My Licence (Settings)
+Shows the plan and its status (with the trial end date), **users and branches used against the limit**, every module with where it comes from (*in your plan*, *bought as an add-on*, *not in your licence* with the add-on's monthly price), and what is owed to the provider.
+**Ask for more**: a module (press *Ask for it* beside it), more users, more branches or a different plan. The provider answers; the status shows under *Your requests*.
+
+- A licence is worked out from the subscription each time someone works, and changes apply within seconds. Changing a plan's modules affects every organisation on it.
+- The limits count **active users** and **branches**. A user who has left should be switched off to free the place.
+- The first user of every organisation, the Super Admin, counts as a user.

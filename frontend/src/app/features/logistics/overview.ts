@@ -31,6 +31,9 @@ type Row = Record<string, string | number | null>;
           <div class="card"><div class="text-2xl font-bold text-emerald-600">{{ onTime() }}</div><div class="text-slate-500">On time (last 30 days)</div></div>
           <div class="card"><div class="text-2xl font-bold" [class.text-red-600]="v.counts.toInvoice">{{ v.counts.toInvoice }}</div><div class="text-slate-500">Delivered, not invoiced</div></div>
         </div>
+        @if (checks().length) {
+          <div class="rounded-lg bg-amber-50 p-3 text-amber-800">{{ checks().length }} kinds of record have not reached the accounts yet ({{ checkCount() }} in all). <a class="underline" routerLink="/logistics/books">Open the books check</a></div>
+        }
         @if (v.openClaims) { <p class="text-red-600">{{ v.openClaims }} claim(s) are open: <a class="underline" routerLink="/m/logistics-claims">see them</a></p> }
         @if (board(); as b) {
           <section class="section">
@@ -117,6 +120,7 @@ export class LogisticsOverview implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly toast = inject(Toast);
 
+  readonly checks = signal<{ count: number }[]>([]);
   readonly o = signal<Overview | null>(null);
   readonly vehicles = signal<Row[]>([]);
   readonly drivers = signal<Row[]>([]);
@@ -126,8 +130,13 @@ export class LogisticsOverview implements OnInit {
   from = new Date(Date.now() - 30 * 864e5).toLocaleDateString('en-CA');
   to = new Date().toLocaleDateString('en-CA');
 
+  checkCount(): number {
+    return this.checks().reduce((n, c) => n + c.count, 0);
+  }
+
   async ngOnInit(): Promise<void> {
     try {
+      this.checks.set(await firstValueFrom(this.http.get<{ count: number }[]>('/api/transport/books-check')).catch(() => []));
       this.o.set(await firstValueFrom(this.http.get<Overview>('/api/logistics/overview')));
     } catch (e) {
       this.toast.error(message(e));

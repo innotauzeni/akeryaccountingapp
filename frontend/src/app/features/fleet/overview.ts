@@ -29,6 +29,9 @@ type Row = Record<string, string | number | null>;
           <div class="card"><div class="text-2xl font-bold text-amber-600">{{ v.vehicles.inService + v.vehicles.outOfService }}</div><div class="text-slate-500">In the workshop or off the road</div></div>
           <div class="card"><div class="text-2xl font-bold" [class.text-red-600]="v.openIncidents">{{ v.openIncidents }}</div><div class="text-slate-500">Open incidents</div></div>
         </div>
+        @if (checks().length) {
+          <div class="rounded-lg bg-amber-50 p-3 text-amber-800">{{ checks().length }} kinds of record have not reached the accounts yet ({{ checkCount() }} in all). <a class="underline" routerLink="/transport/books">Open the books check</a></div>
+        }
         <section class="section">
           <h2>Needs attention</h2>
           @for (a of v.alerts; track $index) {
@@ -78,13 +81,19 @@ export class FleetOverview implements OnInit {
   private readonly toast = inject(Toast);
   readonly canVehicles = inject(Session).can('FLT.VEHICLE.VIEW');
 
+  readonly checks = signal<{ count: number }[]>([]);
   readonly o = signal<Overview | null>(null);
   readonly costs = signal<Row[]>([]);
   from = `${new Date().getFullYear()}-01-01`;
   to = new Date().toLocaleDateString('en-CA');
 
+  checkCount(): number {
+    return this.checks().reduce((n, c) => n + c.count, 0);
+  }
+
   async ngOnInit(): Promise<void> {
     try {
+      this.checks.set(await firstValueFrom(this.http.get<{ count: number }[]>('/api/transport/books-check')).catch(() => []));
       this.o.set(await firstValueFrom(this.http.get<Overview>('/api/fleet/overview')));
     } catch (e) {
       this.toast.error(message(e));

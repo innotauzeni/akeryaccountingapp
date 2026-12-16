@@ -1,5 +1,6 @@
 package com.telaccount.accounting.fleet;
 
+import com.telaccount.accounting.assets.AssetService;
 import com.telaccount.accounting.platform.context.RequestContext;
 import com.telaccount.accounting.platform.logging.LogService;
 import com.telaccount.accounting.platform.query.Listing;
@@ -28,7 +29,7 @@ import java.util.*;
 class FleetController {
     record VehicleRow(long id, String code, String regNumber, String make, String model, Integer yearMade, String vin, String vehicleType, String vehicleTypeName, String fuelType, String fuelTypeName,
                       String ownership, String ownershipName, String colour, String engineNumber, String gpsDevice, Integer tyreCount, BigDecimal tankLitres, BigDecimal capacityKg, BigDecimal odometer,
-                      String status, Long driverId, String driver, String purchaseDate, BigDecimal purchaseCost, String notes, boolean active, long costCentreId) {
+                      String status, Long driverId, String driver, String purchaseDate, BigDecimal purchaseCost, String notes, boolean active, long costCentreId, Long assetId) {
     }
 
     record VehicleRequest(@NotBlank @Size(max = 20) String code, @NotBlank @Size(max = 30) String regNumber, @Size(max = 60) String make, @Size(max = 60) String model,
@@ -37,6 +38,10 @@ class FleetController {
                           @PositiveOrZero @Digits(integer = 6, fraction = 1) BigDecimal tankLitres, @PositiveOrZero @Digits(integer = 9, fraction = 1) BigDecimal capacityKg,
                           @PositiveOrZero @Digits(integer = 10, fraction = 1) BigDecimal odometer, @Pattern(regexp = "ACTIVE|IN_SERVICE|OUT_OF_SERVICE|SOLD") String status, Long driverId,
                           LocalDate purchaseDate, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal purchaseCost, @Size(max = 500) String notes, Boolean active) {
+    }
+
+    record AsAsset(@NotNull Long accumulatedAccountId, @NotNull Long expenseAccountId, @NotNull @Min(1) @Max(1200) Integer usefulLifeMonths, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal residualValue,
+                   LocalDate acquiredOn, @Positive @Digits(integer = 14, fraction = 2) BigDecimal cost) {
     }
 
     record DriverRow(long id, String name, String phone, String licenceNumber, String licenceClass, String licenceClassName, String licenceExpiry, String notes, boolean active, String vehicle) {
@@ -49,8 +54,10 @@ class FleetController {
     private final JdbcClient jdbc;
     private final LogService logs;
     private final TransportLists lists;
+    private final AssetService assets;
 
-    FleetController(JdbcClient jdbc, LogService logs, TransportLists lists) {
+    FleetController(JdbcClient jdbc, LogService logs, TransportLists lists, AssetService assets) {
+        this.assets = assets;
         this.jdbc = jdbc;
         this.logs = logs;
         this.lists = lists;
@@ -66,7 +73,7 @@ class FleetController {
                 select v.id, v.code, v.reg_number regNumber, v.make, v.model, v.year_made yearMade, v.vin, v.vehicle_type vehicleType, coalesce(t.name, v.vehicle_type) vehicleTypeName,
                   v.fuel_type fuelType, coalesce(f.name, v.fuel_type) fuelTypeName, v.ownership, coalesce(o.name, v.ownership) ownershipName, v.colour, v.engine_number engineNumber, v.gps_device gpsDevice,
                   v.tyre_count tyreCount, v.tank_litres tankLitres, v.capacity_kg capacityKg, v.odometer, v.status, v.driver_id driverId, d.name driver, cast(v.purchase_date as char) purchaseDate,
-                  v.purchase_cost purchaseCost, v.notes, v.active, v.cost_centre_id costCentreId
+                  v.purchase_cost purchaseCost, v.notes, v.active, v.cost_centre_id costCentreId, v.asset_id assetId
                 from fleet_vehicle v left join fleet_driver d on d.id = v.driver_id
                 left join transport_list t on t.company_id = v.company_id and t.list_key = 'VEHICLE_TYPE' and t.code = v.vehicle_type
                 left join transport_list f on f.company_id = v.company_id and f.list_key = 'FUEL_TYPE' and f.code = v.fuel_type
@@ -131,6 +138,30 @@ class FleetController {
         logs.audit("UPDATE", "FleetVehicle", id, null, r);
     }
 
+    /** Puts the vehicle on the fixed asset register, so it is depreciated each month, with the depreciation charged to this vehicle's own cost centre. */
+    @PostMapping("/vehicles/{id}/asset")
+    @PreAuthorize("hasAuthority('FLT.VEHICLE.EDIT') and hasAuthority('FAS.ASSET.CREATE')")
+    void registerAsset(@PathVariable long id, @Valid @RequestBody AsAsset r) {
+        RequestContext c = RequestContext.get();
+        Map<String, Object> v = jdbc.sql("select code, reg_number, make, model, vin, purchase_date, purchase_cost, cost_centre_id, asset_id from fleet_vehicle where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId())
+                .query().listOfRows().stream().findFirst().orElseThrow(ApiException::notFound);
+        if (v.get("asset_id") != null) {
+            throw ApiException.bad("This vehicle is on the asset register already");
+        }
+        BigDecimal cost = r.cost() != null ? r.cost() : (BigDecimal) v.get("purchase_cost");
+        LocalDate acquired = r.acquiredOn() != null ? r.acquiredOn() : v.get("purchase_date") == null ? null : ((java.sql.Date) v.get("purchase_date")).toLocalDate();
+        if (cost == null || cost.signum() <= 0 || acquired == null) {
+            throw ApiException.bad("Give the cost and the date it was bought: they are not on the vehicle's record");
+        }
+        String code = "VEH-" + v.get("code");
+        assets.save(null, new AssetService.AssetData(code, (v.get("make") == null ? "" : v.get("make") + " ") + (v.get("model") == null ? "" : v.get("model") + " ") + v.get("reg_number"), (String) v.get("vin"), acquired, cost,
+                r.residualValue() == null ? BigDecimal.ZERO : r.residualValue(), r.usefulLifeMonths(), r.accumulatedAccountId(), r.expenseAccountId(), true));
+        long asset = jdbc.sql("select id from fixed_asset where company_id = ? and code = ?").params(c.companyId(), code).query(Long.class).single();
+        jdbc.sql("update fixed_asset set cost_centre_id = ? where id = ?").params(v.get("cost_centre_id"), asset).update();
+        jdbc.sql("update fleet_vehicle set asset_id = ? where id = ?").params(asset, id).update();
+        logs.audit("ASSET", "FleetVehicle", id, null, r);
+    }
+
     // ---- drivers
 
     @GetMapping("/drivers")
@@ -188,6 +219,9 @@ class FleetController {
         out.put("vehicles", jdbc.sql("select id, concat(code, ' ', reg_number) name from fleet_vehicle where company_id = ? and tenant_id = ? and active order by code").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("drivers", jdbc.sql("select id, name from fleet_driver where company_id = ? and tenant_id = ? and active order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("currencies", jdbc.sql("select code id, code name from currency where active order by code").query().listOfRows());
+        out.put("expenseAccounts", jdbc.sql("select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ? and active and postable and not is_deleted and account_type = 'EXPENSE' order by code").params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("assetAccounts", jdbc.sql("select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ? and active and postable and not is_deleted and account_type = 'ASSET' order by code").params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("suppliers", jdbc.sql("select id, name from party where company_id = ? and tenant_id = ? and kind = 'SUPPLIER' and active and not is_deleted order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("accounts", jdbc.sql("select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ? and active and postable and not is_deleted and account_type in ('ASSET', 'LIABILITY') order by code")
                 .params(c.companyId(), c.tenantId()).query().listOfRows());
         return out;

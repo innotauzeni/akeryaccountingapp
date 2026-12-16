@@ -33,10 +33,12 @@ public class OrganisationService {
     private final LogService logs;
     private final com.telaccount.accounting.lookup.CurrencyRepository currencies;
     private final com.telaccount.accounting.platform.numbering.NumberingService numbering;
+    private final com.telaccount.accounting.platform.billing.Licence licence;
 
     OrganisationService(CompanyRepository companies, BranchRepository branches, UserBranchAccessRepository access,
                         AccessGuard guard, LogService logs, com.telaccount.accounting.lookup.CurrencyRepository currencies,
-                        com.telaccount.accounting.platform.numbering.NumberingService numbering) {
+                        com.telaccount.accounting.platform.numbering.NumberingService numbering, com.telaccount.accounting.platform.billing.Licence licence) {
+        this.licence = licence;
         this.companies = companies;
         this.branches = branches;
         this.access = access;
@@ -83,6 +85,7 @@ public class OrganisationService {
 
     public Branch createBranch(BranchData data) {
         guard.requireCompanyWide();
+        licence.requireBranchRoom(RequestContext.get().tenantId());
         Branch branch = new Branch();
         branch.setCompanyId(RequestContext.get().companyId());
         apply(branch, data);

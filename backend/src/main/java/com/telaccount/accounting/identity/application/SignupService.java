@@ -30,10 +30,12 @@ public class SignupService {
     private final PasswordService passwords;
     private final TransactionTemplate transaction;
     private final com.telaccount.accounting.platform.numbering.NumberingService numbering;
+    private final com.telaccount.accounting.platform.billing.Licence licence;
 
     SignupService(TenantRepository tenants, CompanyRepository companies, BranchRepository branches, RoleRepository roles,
                   AppUserRepository users, UserBranchAccessRepository access, CurrencyRepository currencies,
-                  PasswordService passwords, TransactionTemplate transaction, com.telaccount.accounting.platform.numbering.NumberingService numbering) {
+                  PasswordService passwords, TransactionTemplate transaction, com.telaccount.accounting.platform.numbering.NumberingService numbering, com.telaccount.accounting.platform.billing.Licence licence) {
+        this.licence = licence;
         this.tenants = tenants;
         this.companies = companies;
         this.branches = branches;
@@ -69,6 +71,9 @@ public class SignupService {
         } catch (RuntimeException e) {
             tenants.deleteById(tenantId);
             throw e;
+        }
+        if (!in.platform()) {
+            licence.startTrial(tenantId);
         }
     }
 

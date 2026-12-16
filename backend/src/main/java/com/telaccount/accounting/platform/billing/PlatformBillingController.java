@@ -64,8 +64,10 @@ class PlatformBillingController {
 
     private final JdbcClient jdbc;
     private final LogService logs;
+    private final Licence licence;
 
-    PlatformBillingController(JdbcClient jdbc, LogService logs) {
+    PlatformBillingController(JdbcClient jdbc, LogService logs, Licence licence) {
+        this.licence = licence;
         this.jdbc = jdbc;
         this.logs = logs;
     }
@@ -206,6 +208,7 @@ class PlatformBillingController {
         }
         // a suspended or cancelled organisation cannot sign in
         jdbc.sql("update tenant set active = ? where id = ?").params(!(r.status().equals("SUSPENDED") || r.status().equals("CANCELLED")), tenantId).update();
+        licence.evict(tenantId);
         logs.audit("SUBSCRIBE", "Organisation", tenantId, null, r);
     }
 

@@ -59,6 +59,13 @@ public class TransportLists {
             new Def("BOARDING", "SCHOOL", "Day, boarding and flexi", pairs("DAY=Day scholar", "BOARDER=Boarder", "FLEXI=Flexi boarder")),
             new Def("CONCESSION_KIND", "SCHOOL", "Kinds of discount and bursary", pairs("SIBLING=Sibling discount", "STAFF=Staff child", "BURSARY=Bursary", "SCHOLARSHIP=Scholarship", "ORPHAN=Orphan or vulnerable child", "OTHER=Other")),
             new Def("EXIT_REASON", "SCHOOL", "Reasons for leaving", pairs("TRANSFER=Transferred to another school", "COMPLETED=Completed school", "FEES=Left because of fees", "RELOCATED=Family relocated", "EXPELLED=Expelled", "OTHER=Other")),
+            new Def("EXAM_BOARD", "SCHOOL", "Examining boards", pairs("ZIMSEC=ZIMSEC", "CAMBRIDGE=Cambridge", "PEARSON=Pearson Edexcel", "OTHER=Other")),
+            new Def("EXAM_LEVEL", "SCHOOL", "Examination levels", pairs("GRADE7=Grade 7", "OLEVEL=Ordinary Level (O-Level)", "ALEVEL=Advanced Level (A-Level)", "IGCSE=IGCSE", "OTHER=Other")),
+            new Def("SUBJECT", "SCHOOL", "Examination subjects", pairs("ENGLISH=English Language", "MATHEMATICS=Mathematics", "SHONA=Shona", "NDEBELE=Ndebele", "GENERAL_PAPER=General Paper", "CONTENT=Content subjects", "PRACTICAL=Practical subjects",
+                    "INTEGRATED_SCIENCE=Integrated Science", "COMBINED_SCIENCE=Combined Science", "PHYSICS=Physics", "CHEMISTRY=Chemistry", "BIOLOGY=Biology", "HISTORY=History", "GEOGRAPHY=Geography", "COMMERCE=Commerce",
+                    "ACCOUNTS=Principles of Accounts", "BUSINESS=Business Enterprise Skills", "COMPUTER=Computer Science", "AGRICULTURE=Agriculture", "FOOD=Food Technology", "RELIGIOUS=Family and Religious Studies",
+                    "LITERATURE=Literature in English", "ART=Art", "MUSIC=Music", "PE=Physical Education", "TECH_GRAPHICS=Technical Graphics", "WOODWORK=Woodwork", "FRENCH=French", "ECONOMICS=Economics", "PURE_MATHS=Pure Mathematics")),
+            new Def("TRIP_KIND", "SCHOOL", "Kinds of trip", pairs("EDUCATIONAL=Educational tour", "SPORTS=Sports tournament", "CULTURAL=Cultural or arts event", "RELIGIOUS=Church or camp", "FIELD=Field trip", "OTHER=Other")),
             new Def("UNIT_TYPE", "RENTAL", "Kinds of unit", pairs("FLAT=Flat", "HOUSE=House", "ROOM=Room", "SHOP=Shop", "OFFICE=Office", "WAREHOUSE=Warehouse", "STAND=Stand", "OTHER=Other")));
 
     private static final Map<String, Def> BY_KEY = new LinkedHashMap<>();

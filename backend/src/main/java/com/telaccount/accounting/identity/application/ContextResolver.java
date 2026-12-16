@@ -59,6 +59,6 @@ public class ContextResolver {
                 .or(() -> wide)
                 .orElseThrow(() -> ApiException.forbidden("You have no access to that company or branch"));
         // A branch specific grant decides the role while working in that branch.
-        return new Active(company, branch, wide.isPresent(), permissions.ofRole(grant.getRoleId()));
+        return new Active(company, branch, wide.isPresent(), permissions.licensed(com.telaccount.accounting.platform.context.RequestContext.get().tenantId(), permissions.ofRole(grant.getRoleId())));
     }
 }

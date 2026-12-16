@@ -16,7 +16,7 @@ export interface Job {
   customsReference: string | null; pickupDate: string | null; deliveryDue: string | null; vehicleId: number | null; vehicle: string | null; driverId: number | null; driver: string | null;
   tripId: number | null; tripNumber: string | null; status: string; price: number | null; extras: number; currencyCode: string; distanceKm: number | null; dispatchedAt: string | null;
   deliveredAt: string | null; receivedBy: string | null; receiverIdNumber: string | null; deliveryNote: string | null; failureReason: string | null; carrierPartyId: number | null; carrier: string | null;
-  carrierVehicle: string | null; carrierDriver: string | null; carrierCost: number | null; rateId: number | null; invoice: string | null; notes: string | null; late: boolean;
+  carrierVehicle: string | null; carrierDriver: string | null; carrierCost: number | null; rateId: number | null; taxCodeId: number | null; carrierBill: string | null; invoice: string | null; notes: string | null; late: boolean;
 }
 interface Stop { id: number; seq: number; kind: string; place: string; contact: string | null; phone: string | null; plannedOn: string | null; status: string; doneAt: string | null; receivedBy: string | null; note: string | null }
 interface Detail {
@@ -26,7 +26,7 @@ interface Detail {
 interface Choice { id: number | string; name: string }
 export interface Options {
   cargoTypes: Choice[]; serviceLevels: Choice[]; packageTypes: Choice[]; chargeTypes: Choice[]; failureReasons: Choice[]; borderPosts: Choice[]; customers: Choice[]; suppliers: Choice[];
-  vehicles: Choice[]; drivers: Choice[]; rates: Choice[]; currencies: Choice[]; baseCurrency: string;
+  vehicles: Choice[]; drivers: Choice[]; rates: Choice[]; taxes: Choice[]; currencies: Choice[]; baseCurrency: string;
 }
 type Action = '' | 'dispatch' | 'subcontract' | 'update' | 'deliver' | 'fail' | 'reschedule' | 'cancel' | 'charge' | 'stop';
 
@@ -86,6 +86,7 @@ type Action = '' | 'dispatch' | 'subcontract' | 'update' | 'deliver' | 'fail' | 
               <div><dt class="text-slate-500">Freight</dt><dd class="font-medium">{{ v.job.price === null ? 'not set' : v.job.currencyCode + ' ' + (v.job.price | number: '1.2-2') }}</dd></div>
               <div><dt class="text-slate-500">Extra charges</dt><dd class="font-medium">{{ v.job.extras | number: '1.2-2' }}</dd></div>
               <div><dt class="text-slate-500">Invoice</dt><dd class="font-medium">{{ v.job.invoice ?? 'not invoiced' }}</dd></div>
+              @if (v.job.carrierBill) { <div><dt class="text-slate-500">Carrier's bill</dt><dd class="font-medium">{{ v.job.carrierBill }}</dd></div> }
               @if (v.job.carrierCost) { <div><dt class="text-slate-500">Paid to carrier</dt><dd class="font-medium">{{ v.job.currencyCode }} {{ v.job.carrierCost | number: '1.2-2' }}, margin {{ (v.job.price ?? 0) + v.job.extras - v.job.carrierCost | number: '1.2-2' }}</dd></div> }
               @if (v.job.receivedBy) { <div><dt class="text-slate-500">Received by</dt><dd class="font-medium">{{ v.job.receivedBy }} {{ v.job.receiverIdNumber }}</dd></div> }
             </dl>
@@ -104,6 +105,7 @@ type Action = '' | 'dispatch' | 'subcontract' | 'update' | 'deliver' | 'fail' | 
                 @if (!v.job.invoice && v.job.status !== 'CANCELLED') { <button class="btn-light" (click)="begin('charge', v.job)">Add a charge</button> }
                 @if (v.job.status !== 'DELIVERED' && v.job.status !== 'CANCELLED') { <button class="btn-light" (click)="begin('stop', v.job)">Add a stop</button><button class="btn-light" (click)="begin('cancel', v.job)">Cancel job</button> }
                 @if (canCreate && v.job.status !== 'CANCELLED') { <button class="btn-light" (click)="edit(v.job)">Edit</button> }
+                @if (v.job.carrier && v.job.carrierCost && !v.job.carrierBill) { <button class="btn-light" (click)="carrierBill(v.job)">Raise the carrier's bill</button> }
                 @if (canPrint) { <button class="btn-light ml-auto" (click)="waybill(v)">Print waybill</button> }
               </div>
             }
@@ -225,6 +227,7 @@ type Action = '' | 'dispatch' | 'subcontract' | 'update' | 'deliver' | 'fail' | 
               <label><span class="label">Border post *</span><select class="input" name="borderPost" [(ngModel)]="form.borderPost" required>@for (c of o.borderPosts; track c.id) { <option [value]="c.id">{{ c.name }}</option> }</select></label>
               <label><span class="label">Customs reference</span><input class="input" name="customsReference" [(ngModel)]="form.customsReference" maxlength="80" /></label>
             }
+            <label><span class="label">VAT on the freight</span><select class="input" name="taxCodeId" [(ngModel)]="form.taxCodeId"><option [ngValue]="null">None (or from the rate card)</option>@for (c of o.taxes; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
             <label><span class="label">Rate card</span><select class="input" name="rateId" [(ngModel)]="form.rateId"><option [ngValue]="null">None</option>@for (c of o.rates; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
             <div class="flex items-end"><button type="button" class="btn-light" [disabled]="!form.rateId" (click)="quote()">Price it from the rate card</button></div>
             <label><span class="label">Freight price</span><input type="number" min="0" step="any" class="input" name="price" [(ngModel)]="form.price" /></label>
@@ -299,7 +302,7 @@ export class Jobs implements OnInit {
     this.form = { partyId: j.partyId, customerReference: j.customerReference ?? '', origin: j.origin, destination: j.destination, cargo: j.cargo, cargoType: j.cargoType ?? '', serviceLevel: j.serviceLevel ?? '',
       packageType: j.packageType ?? '', weightKg: j.weightKg, volumeM3: j.volumeM3, packages: j.packages, declaredValue: j.declaredValue, consigneeName: j.consigneeName ?? '', consigneePhone: j.consigneePhone ?? '',
       crossBorder: j.crossBorder, borderPost: j.borderPost ?? '', customsReference: j.customsReference ?? '', pickupDate: j.pickupDate, deliveryDue: j.deliveryDue, vehicleId: j.vehicleId, driverId: j.driverId,
-      rateId: j.rateId, price: j.price, currencyCode: j.currencyCode, notes: j.notes ?? '' };
+      rateId: j.rateId, taxCodeId: j.taxCodeId, price: j.price, currencyCode: j.currencyCode, notes: j.notes ?? '' };
     this.editing.set(true);
   }
 
@@ -408,6 +411,14 @@ export class Jobs implements OnInit {
     });
   }
 
+  carrierBill(j: Job): Promise<void> {
+    return this.run(async () => {
+      await firstValueFrom(this.http.post(`/api/logistics/jobs/${j.id}/carrier-bill`, {}));
+      this.toast.success('A draft supplier bill was made for the carrier: post it under Supplier bills');
+      await this.open(j.id);
+    });
+  }
+
   invoice(j: Job): Promise<void> {
     return this.run(async () => {
       await firstValueFrom(this.http.post(`/api/logistics/jobs/${j.id}/invoice`, {}));
@@ -430,7 +441,7 @@ export class Jobs implements OnInit {
   private blank() {
     return { partyId: null as number | null, customerReference: '', origin: '', destination: '', cargo: '', cargoType: '', serviceLevel: '', packageType: '', weightKg: null as number | null, volumeM3: null as number | null,
       packages: null as number | null, declaredValue: null as number | null, consigneeName: '', consigneePhone: '', crossBorder: false, borderPost: '', customsReference: '', pickupDate: null as string | null,
-      deliveryDue: null as string | null, vehicleId: null as number | null, driverId: null as number | null, rateId: null as number | null, price: null as number | null, currencyCode: 'USD', notes: '' };
+      deliveryDue: null as string | null, vehicleId: null as number | null, driverId: null as number | null, rateId: null as number | null, taxCodeId: null as number | null, price: null as number | null, currencyCode: 'USD', notes: '' };
   }
 
   private blankStep() {

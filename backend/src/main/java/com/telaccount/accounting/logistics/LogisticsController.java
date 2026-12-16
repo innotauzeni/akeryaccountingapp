@@ -9,6 +9,7 @@ import com.telaccount.accounting.platform.web.PageResult;
 import com.telaccount.accounting.trade.application.Kind;
 import com.telaccount.accounting.trade.application.PostingService;
 import com.telaccount.accounting.trade.application.TradeService;
+import com.telaccount.accounting.transport.CostPosting;
 import com.telaccount.accounting.transport.TransportLists;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
@@ -42,7 +43,7 @@ class LogisticsController {
                String consigneeName, String consigneePhone, boolean crossBorder, String borderPost, String borderPostName, String customsReference, String pickupDate, String deliveryDue,
                Long vehicleId, String vehicle, Long driverId, String driver, Long tripId, String tripNumber, String status, BigDecimal price, BigDecimal extras, String currencyCode,
                BigDecimal distanceKm, String dispatchedAt, String deliveredAt, String receivedBy, String receiverIdNumber, String deliveryNote, String failureReason, Long carrierPartyId,
-               String carrier, String carrierVehicle, String carrierDriver, BigDecimal carrierCost, Long rateId, String invoice, String notes, boolean late) {
+               String carrier, String carrierVehicle, String carrierDriver, BigDecimal carrierCost, Long rateId, Long taxCodeId, String carrierBill, String invoice, String notes, boolean late) {
     }
 
     record StopRequest(@NotBlank @Pattern(regexp = "PICKUP|DELIVERY") String kind, @NotBlank @Size(max = 200) String place, @Size(max = 120) String contact, @Size(max = 40) String phone, LocalDate plannedOn) {
@@ -53,7 +54,7 @@ class LogisticsController {
                    @PositiveOrZero @Digits(integer = 10, fraction = 1) BigDecimal weightKg, @PositiveOrZero @Digits(integer = 8, fraction = 2) BigDecimal volumeM3, @Positive Integer packages,
                    @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal declaredValue, @Size(max = 120) String consigneeName, @Size(max = 40) String consigneePhone,
                    Boolean crossBorder, @Size(max = 40) String borderPost, @Size(max = 80) String customsReference, LocalDate pickupDate, LocalDate deliveryDue, Long vehicleId, Long driverId,
-                   Long rateId, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal price, String currencyCode, @Size(max = 500) String notes, @Size(max = 20) List<@Valid StopRequest> stops) {
+                   Long rateId, Long taxCodeId, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal price, String currencyCode, @Size(max = 500) String notes, @Size(max = 20) List<@Valid StopRequest> stops) {
     }
 
     record Dispatch(Long vehicleId, Long driverId, @Size(max = 150) String location, @Size(max = 300) String note) {
@@ -97,8 +98,10 @@ class LogisticsController {
     private final PostingService posting;
     private final EntityManager entities;
     private final TransportLists lists;
+    private final CostPosting costs;
 
-    LogisticsController(JdbcClient jdbc, LogService logs, NumberingService numbering, TradeService trade, PostingService posting, EntityManager entities, TransportLists lists) {
+    LogisticsController(JdbcClient jdbc, LogService logs, NumberingService numbering, TradeService trade, PostingService posting, EntityManager entities, TransportLists lists, CostPosting costs) {
+        this.costs = costs;
         this.jdbc = jdbc;
         this.logs = logs;
         this.numbering = numbering;
@@ -116,10 +119,10 @@ class LogisticsController {
               concat(v.code, ' ', v.reg_number) vehicle, j.driver_id driverId, d.name driver, j.trip_id tripId, tr.number tripNumber, j.status, j.price,
               (select coalesce(sum(x.amount), 0) from logistics_charge x where x.job_id = j.id) extras, j.currency_code currencyCode, j.distance_km distanceKm, cast(j.dispatched_at as char) dispatchedAt,
               cast(j.delivered_at as char) deliveredAt, j.received_by receivedBy, j.receiver_id_number receiverIdNumber, j.delivery_note deliveryNote, j.failure_reason failureReason,
-              j.carrier_party_id carrierPartyId, cp.name carrier, j.carrier_vehicle carrierVehicle, j.carrier_driver carrierDriver, j.carrier_cost carrierCost, j.rate_id rateId, t.document_number invoice, j.notes,
+              j.carrier_party_id carrierPartyId, cp.name carrier, j.carrier_vehicle carrierVehicle, j.carrier_driver carrierDriver, j.carrier_cost carrierCost, j.rate_id rateId, j.tax_code_id taxCodeId, cb.document_number carrierBill, t.document_number invoice, j.notes,
               (j.delivery_due is not null and ((j.status in ('BOOKED', 'DISPATCHED') and j.delivery_due < utc_date()) or (j.status = 'DELIVERED' and date(j.delivered_at) > j.delivery_due))) late
             from logistics_job j left join party p on p.id = j.party_id left join fleet_vehicle v on v.id = j.vehicle_id left join fleet_driver d on d.id = j.driver_id
-            left join trade_document t on t.id = j.document_id left join logistics_trip tr on tr.id = j.trip_id left join party cp on cp.id = j.carrier_party_id
+            left join trade_document t on t.id = j.document_id left join trade_document cb on cb.id = j.carrier_document_id left join logistics_trip tr on tr.id = j.trip_id left join party cp on cp.id = j.carrier_party_id
             left join transport_list ct on ct.company_id = j.company_id and ct.list_key = 'CARGO_TYPE' and ct.code = j.cargo_type
             left join transport_list sl on sl.company_id = j.company_id and sl.list_key = 'SERVICE_LEVEL' and sl.code = j.service_level
             left join transport_list bp on bp.company_id = j.company_id and bp.list_key = 'BORDER_POST' and bp.code = j.border_post
@@ -149,6 +152,7 @@ class LogisticsController {
         out.put("rates", jdbc.sql("select id, concat(name, ' (', currency_code, ' ', rate, ' per ', lower(basis), ')') name from logistics_rate where company_id = ? and tenant_id = ? and active order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("trips", jdbc.sql("select id, number name from logistics_trip where company_id = ? and tenant_id = ? and status in ('PLANNED', 'ON_ROAD') order by id desc").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("jobs", jdbc.sql("select id, concat(number, ' ', origin, ' to ', destination) name from logistics_job where company_id = ? and tenant_id = ? order by id desc limit 300").params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("taxes", jdbc.sql("select id, concat(code, ' ', name) name from tax_code where company_id = ? and tenant_id = ? and active order by code").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("currencies", jdbc.sql("select code id, code name from currency where active order by code").query().listOfRows());
         out.put("baseCurrency", jdbc.sql("select base_currency from company where id = ?").param(c.companyId()).query(String.class).single());
         return out;
@@ -197,13 +201,13 @@ class LogisticsController {
         String token = token();
         jdbc.sql("""
                 insert into logistics_job (tenant_id, company_id, branch_id, number, tracking_token, party_id, customer_reference, origin, destination, cargo, cargo_type, service_level, package_type, weight_kg, volume_m3,
-                  packages, declared_value, consignee_name, consignee_phone, cross_border, border_post, customs_reference, pickup_date, delivery_due, vehicle_id, driver_id, rate_id, status, price, currency_code, notes,
+                  packages, declared_value, consignee_name, consignee_phone, cross_border, border_post, customs_reference, pickup_date, delivery_due, vehicle_id, driver_id, rate_id, tax_code_id, status, price, currency_code, notes,
                   created_by, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, ?, ?, utc_timestamp(6))""")
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, ?, ?, ?, utc_timestamp(6))""")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), branch, number, token, r.partyId(), r.customerReference(), r.origin().trim(), r.destination().trim(), r.cargo().trim(), blank(r.cargoType()),
                         blank(r.serviceLevel()), blank(r.packageType()), r.weightKg(), r.volumeM3(), r.packages(), r.declaredValue(), r.consigneeName(), r.consigneePhone(), Boolean.TRUE.equals(r.crossBorder()),
                         Boolean.TRUE.equals(r.crossBorder()) ? blank(r.borderPost()) : null, Boolean.TRUE.equals(r.crossBorder()) ? r.customsReference() : null, r.pickupDate(), r.deliveryDue(), r.vehicleId(),
-                        r.driverId(), r.rateId(), r.price(), currency, r.notes(), c.actor())).update();
+                        r.driverId(), r.rateId(), taxCode(r), r.price(), currency, r.notes(), c.actor())).update();
         long id = jdbc.sql("select id from logistics_job where tracking_token = ?").param(token).query(Long.class).single();
         event(id, "BOOKED", r.origin().trim(), "Booked", true);
         if (r.stops() != null) {
@@ -227,11 +231,11 @@ class LogisticsController {
             check(r);
             jdbc.sql("""
                     update logistics_job set party_id = ?, customer_reference = ?, origin = ?, destination = ?, cargo = ?, cargo_type = ?, service_level = ?, package_type = ?, weight_kg = ?, volume_m3 = ?, packages = ?,
-                      declared_value = ?, consignee_name = ?, consignee_phone = ?, cross_border = ?, border_post = ?, customs_reference = ?, pickup_date = ?, delivery_due = ?, vehicle_id = ?, driver_id = ?, rate_id = ?,
+                      declared_value = ?, consignee_name = ?, consignee_phone = ?, cross_border = ?, border_post = ?, customs_reference = ?, pickup_date = ?, delivery_due = ?, vehicle_id = ?, driver_id = ?, rate_id = ?, tax_code_id = ?,
                       price = ?, currency_code = ?, notes = ? where id = ?""")
                     .params(Arrays.asList(r.partyId(), r.customerReference(), r.origin().trim(), r.destination().trim(), r.cargo().trim(), blank(r.cargoType()), blank(r.serviceLevel()), blank(r.packageType()), r.weightKg(),
                             r.volumeM3(), r.packages(), r.declaredValue(), r.consigneeName(), r.consigneePhone(), Boolean.TRUE.equals(r.crossBorder()), Boolean.TRUE.equals(r.crossBorder()) ? blank(r.borderPost()) : null,
-                            Boolean.TRUE.equals(r.crossBorder()) ? r.customsReference() : null, r.pickupDate(), r.deliveryDue(), r.vehicleId(), r.driverId(), r.rateId(), r.price(), currency(r.currencyCode()), r.notes(), id)).update();
+                            Boolean.TRUE.equals(r.crossBorder()) ? r.customsReference() : null, r.pickupDate(), r.deliveryDue(), r.vehicleId(), r.driverId(), r.rateId(), taxCode(r), r.price(), currency(r.currencyCode()), r.notes(), id)).update();
         } else {
             // once it is on the road only the price (until it is invoiced), the customer's reference, the customs reference and notes can change
             if (j.invoice() != null && r.price() != null && j.price() != null && r.price().compareTo(j.price()) != 0) {
@@ -506,10 +510,10 @@ class LogisticsController {
         long account = posting.account("FREIGHT_INCOME");
         String text = "Transport " + j.number() + ": " + j.origin() + " to " + j.destination() + ", " + j.cargo();
         List<TradeService.Line> lines = new ArrayList<>();
-        lines.add(new TradeService.Line(null, account, text.length() > 250 ? text.substring(0, 250) : text, BigDecimal.ONE, j.price(), null, null, centre));
+        lines.add(new TradeService.Line(null, account, text.length() > 250 ? text.substring(0, 250) : text, BigDecimal.ONE, j.price(), null, j.taxCodeId(), centre));
         for (Map<String, Object> x : jdbc.sql("select x.charge_type, x.description, x.amount from logistics_charge x where x.job_id = ? order by x.id").param(id).query().listOfRows()) {
             String what = lists.name("CHARGE_TYPE", (String) x.get("charge_type")) + (x.get("description") == null ? "" : ": " + x.get("description"));
-            lines.add(new TradeService.Line(null, account, what.length() > 250 ? what.substring(0, 250) : what, BigDecimal.ONE, (BigDecimal) x.get("amount"), null, null, centre));
+            lines.add(new TradeService.Line(null, account, what.length() > 250 ? what.substring(0, 250) : what, BigDecimal.ONE, (BigDecimal) x.get("amount"), null, j.taxCodeId(), centre));
         }
         var doc = trade.create(Kind.INVOICE, new TradeService.Draft(j.partyId(), LocalDate.now(), null, j.currencyCode(), null, false, nz(j.customerReference()).isBlank() ? j.number() : j.customerReference(), null, null, lines));
         entities.flush();
@@ -517,6 +521,38 @@ class LogisticsController {
         event(id, "DELIVERED", null, "Invoice raised", false);
         logs.audit("INVOICE", "TransportJob", j.number(), null, Map.of("invoice", doc.getId()));
         return Map.of("invoiceId", doc.getId());
+    }
+
+    /** The hired-in carrier's charge as a draft supplier bill, so what you owe them is in the accounts and the margin on the job is real. */
+    @PostMapping("/jobs/{id}/carrier-bill")
+    @PreAuthorize("hasAuthority('TRN.JOB.EDIT') and hasAuthority('AP.BILL.CREATE')")
+    Map<String, Object> carrierBill(@PathVariable long id) {
+        Row j = find(id);
+        branch();
+        if (j.carrierPartyId() == null || j.carrierCost() == null) {
+            throw ApiException.bad("This job was not given to another carrier");
+        }
+        if (j.carrierBill() != null) {
+            throw ApiException.bad("The carrier's bill has been raised already");
+        }
+        CostPosting.Result res = costs.post("LOGISTICS_SUBCONTRACT", null, new CostPosting.Source(null, j.carrierPartyId(), null), j.carrierCost(), j.currencyCode(), LocalDate.now(),
+                "Subcontracted haulage " + j.number() + ": " + j.origin() + " to " + j.destination() + (j.carrierVehicle() == null ? "" : ", " + j.carrierVehicle()), j.number());
+        jdbc.sql("update logistics_job set carrier_document_id = ? where id = ?").params(res.documentId(), id).update();
+        event(id, j.status(), null, "Carrier's bill raised", false);
+        logs.audit("CARRIER_BILL", "TransportJob", j.number(), null, Map.of("bill", res.documentId()));
+        return Map.of("billId", res.documentId());
+    }
+
+    private Long taxCode(Request r) {
+        RequestContext c = RequestContext.get();
+        Long tax = r.taxCodeId();
+        if (tax == null && r.rateId() != null) {
+            tax = jdbc.sql("select tax_code_id from logistics_rate where id = ? and company_id = ? and tenant_id = ?").params(r.rateId(), c.companyId(), c.tenantId()).query((rs, i) -> rs.getObject(1, Long.class)).optional().orElse(null);
+        }
+        if (tax != null && jdbc.sql("select count(*) from tax_code where id = ? and company_id = ? and tenant_id = ? and active").params(tax, c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Choose one of your tax codes");
+        }
+        return tax;
     }
 
     // ---- overview, board and performance

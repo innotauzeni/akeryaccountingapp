@@ -26,6 +26,7 @@ public class FixedAsset extends TenantEntity {
     @Column(precision = 19, scale = 4)
     private BigDecimal accumulated = BigDecimal.ZERO;
     private LocalDate depreciatedTo;
+    private Long costCentreId;
     private Long accumulatedAccountId;
     private Long expenseAccountId;
     private boolean active = true;

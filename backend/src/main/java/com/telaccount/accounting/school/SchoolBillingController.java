@@ -36,7 +36,7 @@ class SchoolBillingController {
     record Remind(Long termId, Boolean overdueOnly, @PositiveOrZero BigDecimal minOwing, @Size(max = 600) String message, Boolean dryRun) {
     }
 
-    private record Fee(long id, String name, String grade, String boarding, Long termId, BigDecimal amount, String currency) {
+    private record Fee(long id, String name, String feeType, String grade, String boarding, Long termId, BigDecimal amount, String currency) {
     }
 
     private record Pupil(long id, String admission, String name, String className, String grade, String boarding, long guardianId, String guardian) {
@@ -53,8 +53,10 @@ class SchoolBillingController {
     private final PostingService posting;
     private final EntityManager entities;
     private final SmsService sms;
+    private final SchoolAccounts accounts;
 
-    SchoolBillingController(JdbcClient jdbc, LogService logs, TradeService trade, PostingService posting, EntityManager entities, SmsService sms) {
+    SchoolBillingController(JdbcClient jdbc, LogService logs, TradeService trade, PostingService posting, EntityManager entities, SmsService sms, SchoolAccounts accounts) {
+        this.accounts = accounts;
         this.jdbc = jdbc;
         this.logs = logs;
         this.trade = trade;
@@ -99,7 +101,6 @@ class SchoolBillingController {
             throw ApiException.bad("Nobody is left to bill for this term");
         }
         boolean post = Boolean.TRUE.equals(r.post()) && c.permissions().contains("AR.INVOICE.POST");
-        long income = posting.account("SCHOOL_FEES");
         LocalDate due = LocalDate.parse((String) term.get("dueDate"));
         Map<String, List<Bill>> families = new LinkedHashMap<>();
         for (Bill b : bills) {
@@ -112,7 +113,7 @@ class SchoolBillingController {
             List<TradeService.Line> lines = new ArrayList<>();
             for (Bill b : family) {
                 for (Map<String, Object> l : b.lines()) {
-                    lines.add(new TradeService.Line(null, income, l.get("name") + ": " + b.student() + (b.className() == null ? "" : " (" + b.className() + ")"), BigDecimal.ONE, (BigDecimal) l.get("amount"),
+                    lines.add(new TradeService.Line(null, accounts.account((String) l.get("feeType")), l.get("name") + ": " + b.student() + (b.className() == null ? "" : " (" + b.className() + ")"), BigDecimal.ONE, (BigDecimal) l.get("amount"),
                             b.discountPercent().signum() > 0 ? b.discountPercent() : null, null));
                 }
             }
@@ -139,7 +140,7 @@ class SchoolBillingController {
 
     private List<Bill> plan(long termId, Long classId, Set<Long> only, List<Pupil> unmatched) {
         RequestContext c = RequestContext.get();
-        List<Fee> fees = jdbc.sql("select id, name, grade, boarding, term_id termId, amount, currency_code currency from school_fee where company_id = ? and tenant_id = ? and active and (term_id is null or term_id = ?) order by fee_type, name")
+        List<Fee> fees = jdbc.sql("select id, name, fee_type feeType, grade, boarding, term_id termId, amount, currency_code currency from school_fee where company_id = ? and tenant_id = ? and active and (term_id is null or term_id = ?) order by fee_type, name")
                 .params(c.companyId(), c.tenantId(), termId).query(Fee.class).list();
         Map<Long, BigDecimal> discount = new HashMap<>();
         for (Map<String, Object> x : jdbc.sql("select student_id, sum(percent) pct from school_concession where company_id = ? and tenant_id = ? and active and (term_id is null or term_id = ?) group by student_id")
@@ -183,7 +184,7 @@ class SchoolBillingController {
                 for (Fee f : e.getValue()) {
                     gross = gross.add(f.amount());
                     net = net.add(f.amount().multiply(BigDecimal.valueOf(100).subtract(pct)).divide(BigDecimal.valueOf(100), decimals, RoundingMode.HALF_UP));
-                    lines.add(Map.of("name", f.name(), "amount", f.amount()));
+                    lines.add(Map.of("name", f.name(), "amount", f.amount(), "feeType", f.feeType()));
                 }
                 out.add(new Bill(p.id(), p.admission(), p.name(), p.className(), p.guardianId(), p.guardian(), e.getKey(), gross, pct, net, lines));
             }

@@ -84,7 +84,7 @@ const invoices = (await call('GET', '/api/trade/invoices')).body.items;
 const moyoInv = invoices.find(i => i.partyId === moyo), ncubeInv = invoices.find(i => i.partyId === ncube);
 check('the Moyo invoice covers both children', moyoInv.total === 1075 && ncubeInv.total === 550, invoices);
 const tb = (await call('GET', '/api/reports/trial-balance?from=2026-01-01&to=2026-12-31')).body.rows;
-check('fees are income of the school', tb.find(r => r.code === '4130')?.closing === -1625, tb.find(r => r.code === '4130'));
+check('tuition and levy are income of the school, boarding has its own account', tb.find(r => r.code === '4130')?.closing === -1325 && tb.find(r => r.code === '4131')?.closing === -300, [tb.find(r => r.code === '4130'), tb.find(r => r.code === '4131')]);
 const stmt = (await call('GET', `/api/school/students/${tinashe.id}/statement`)).body;
 check('student statement', stmt.rows.length === 1 && stmt.rows[0].billed === 225 && stmt.rows[0].owing === 225, stmt);
 

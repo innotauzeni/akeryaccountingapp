@@ -33,10 +33,12 @@ class ContextFilter extends OncePerRequestFilter {
     private final TenantRepository tenants;
     private final ApiKeyAuth apiKeys;
     private final com.telaccount.accounting.identity.application.MfaService mfa;
+    private final com.telaccount.accounting.platform.billing.Licence licence;
 
     ContextFilter(TokenService tokens, AppUserRepository users, UserSessionRepository sessions, ContextResolver resolver,
                   TenantRepository tenants, ApiKeyAuth apiKeys,
-                  com.telaccount.accounting.identity.application.MfaService mfa) {
+                  com.telaccount.accounting.identity.application.MfaService mfa, com.telaccount.accounting.platform.billing.Licence licence) {
+        this.licence = licence;
         this.apiKeys = apiKeys;
         this.mfa = mfa;
         this.tokens = tokens;
@@ -97,6 +99,14 @@ class ContextFilter extends OncePerRequestFilter {
         Tenant tenant = tenants.findById(tenantId).orElseThrow(() -> ApiException.unauthorized("Unknown organisation"));
         if (!owner && session.getImpersonatorId() == null && !tenant.isActive()) {
             throw ApiException.unauthorized("This organisation is suspended");
+        }
+        // An organisation whose trial has ended or whose subscription is cancelled can only reach the screens that say so.
+        if (!owner && session.getImpersonatorId() == null) {
+            String blocked = licence.of(tenantId).blockedReason();
+            String uri = request.getRequestURI();
+            if (blocked != null && !uri.equals("/api/me") && !uri.startsWith("/api/auth/") && !uri.startsWith("/api/licence")) {
+                throw ApiException.forbidden(blocked);
+            }
         }
         // A company that requires two-step sign-in: until the person has set it up, only the screens to set it up work.
         // Signed in through the company's single sign-on, the identity provider has already done the second step.

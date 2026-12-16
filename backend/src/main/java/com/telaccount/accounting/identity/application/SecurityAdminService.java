@@ -31,12 +31,14 @@ public class SecurityAdminService {
     private final LogService logs;
     private final com.telaccount.accounting.platform.approval.ApprovalLevelRepository approvalLevels;
     private final MfaService mfa;
+    private final com.telaccount.accounting.platform.billing.Licence licence;
 
     SecurityAdminService(AppUserRepository users, RoleRepository roles, RolePermissionRepository rolePermissions,
                          RoleMenuRepository roleMenus, PermissionRepository permissionRows,
                          UserBranchAccessRepository access, UserSessionRepository sessions, BranchRepository branches,
                          AccessGuard guard, PermissionService permissions, PasswordService passwords, LogService logs,
-                         com.telaccount.accounting.platform.approval.ApprovalLevelRepository approvalLevels, MfaService mfa) {
+                         com.telaccount.accounting.platform.approval.ApprovalLevelRepository approvalLevels, MfaService mfa, com.telaccount.accounting.platform.billing.Licence licence) {
+        this.licence = licence;
         this.users = users;
         this.roles = roles;
         this.rolePermissions = rolePermissions;
@@ -68,6 +70,10 @@ public class SecurityAdminService {
             } else if (!active) {
                 throw ApiException.bad("You cannot deactivate yourself");
             }
+        }
+        // a new user, or one switched back on, needs a place in the plan
+        if (active && (id == null || !user.isActive())) {
+            licence.requireUserRoom(c.tenantId());
         }
         user.setEmail(email.trim().toLowerCase(Locale.ROOT));
         user.setFullName(fullName);

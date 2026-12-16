@@ -433,7 +433,7 @@ export const RESOURCES: Resource[] = [
       { key: 'fillDate', label: 'Date', type: 'date', required: true }, { key: 'litres', label: 'Litres', type: 'number', required: true }, { key: 'amount', label: 'Total paid', type: 'number', required: true },
       { key: 'currencyCode', label: 'Currency', type: 'select', options: 'currencies', required: true, default: 'USD' }, { key: 'odometer', label: 'Odometer (km)', type: 'number', required: true },
       { key: 'fullTank', label: 'Tank filled up', type: 'checkbox', default: true }, { key: 'station', label: 'Station' }, { key: 'reference', label: 'Receipt number' },
-      { key: 'paidFromAccountId', label: 'Paid from (leave empty to only record it)', type: 'select', options: 'accounts' },
+      { key: 'paidFromAccountId', label: 'Paid from an account', type: 'select', options: 'accounts' }, { key: 'supplierId', label: 'Or on a supplier\'s bill (a draft bill is made)', type: 'select', options: 'suppliers' },
     ],
   },
   {
@@ -447,7 +447,7 @@ export const RESOURCES: Resource[] = [
       { key: 'labourCost', label: 'Labour cost', type: 'number' }, { key: 'partsCost', label: 'Parts cost', type: 'number' }, { key: 'cost', label: 'Total cost (if labour and parts are not split)', type: 'number' },
       { key: 'currencyCode', label: 'Currency', type: 'select', options: 'currencies', required: true, default: 'USD' },
       { key: 'odometer', label: 'Odometer (km)', type: 'number', required: true }, { key: 'nextDueKm', label: 'Next service at (km)', type: 'number' }, { key: 'nextDueDate', label: 'Or next service by', type: 'date' },
-      { key: 'paidFromAccountId', label: 'Paid from (leave empty to only record it)', type: 'select', options: 'accounts' },
+      { key: 'paidFromAccountId', label: 'Paid from an account', type: 'select', options: 'accounts' }, { key: 'supplierId', label: 'Or on a supplier\'s bill (a draft bill is made)', type: 'select', options: 'suppliers' },
     ],
   },
   {
@@ -525,7 +525,7 @@ export const RESOURCES: Resource[] = [
       { key: 'name', label: 'Name', required: true }, { key: 'origin', label: 'From' }, { key: 'destination', label: 'To' }, { key: 'cargoType', label: 'Cargo type (empty = any)', type: 'select', options: 'cargoTypes' },
       { key: 'basis', label: 'Charged per', type: 'select', options: ['TRIP', 'KM', 'TONNE', 'KG'], required: true, default: 'TRIP' }, { key: 'rate', label: 'Rate', type: 'number', required: true },
       { key: 'minCharge', label: 'Minimum charge', type: 'number' }, { key: 'currencyCode', label: 'Currency', type: 'select', options: 'currencies', required: true, default: 'USD' },
-      { key: 'distanceKm', label: 'Usual distance (km)', type: 'number' }, { key: 'notes', label: 'Notes' }, active,
+      { key: 'distanceKm', label: 'Usual distance (km)', type: 'number' }, { key: 'taxCodeId', label: 'VAT on this freight', type: 'select', options: 'taxes' }, { key: 'notes', label: 'Notes' }, active,
     ],
   },
   {
@@ -536,13 +536,13 @@ export const RESOURCES: Resource[] = [
       { key: 'tripId', label: 'Trip', type: 'select', options: 'trips' }, { key: 'jobId', label: 'Or job', type: 'select', options: 'jobs' }, { key: 'vehicleId', label: 'Or vehicle', type: 'select', options: 'allVehicles' },
       { key: 'expenseType', label: 'Kind (add more under Logistics Lists)', type: 'select', options: 'expenseTypes', required: true }, { key: 'amount', label: 'Amount', type: 'number', required: true },
       { key: 'currencyCode', label: 'Currency', type: 'select', options: 'currencies', required: true, default: 'USD' }, { key: 'spentOn', label: 'Date', type: 'date', required: true }, { key: 'note', label: 'Note' },
-      { key: 'paidFromAccountId', label: 'Paid from (leave empty to only record it)', type: 'select', options: 'accounts' },
+      { key: 'paidFromAccountId', label: 'Paid from an account', type: 'select', options: 'accounts' }, { key: 'supplierId', label: 'Or on a supplier\'s bill (a draft bill is made)', type: 'select', options: 'suppliers' },
     ],
   },
   {
     key: 'logistics-claims', code: 'TRN.CLAIM', title: 'Claims', subtitle: 'Goods that arrived damaged, short or late, and how the claim was settled', url: '/api/logistics/claims',
     create: true, edit: true, search: 'Search job, customer, kind', optionsUrl: '/api/logistics/options',
-    columns: [sorted('claimedOn', 'Date'), col('job', 'Job'), col('customer', 'Customer'), col('claimKindName', 'Kind'), col('amount', 'Amount'), col('currencyCode', 'Currency'), col('status', 'Status'), col('note', 'What happened'), col('resolution', 'Settled by')],
+    columns: [sorted('claimedOn', 'Date'), col('job', 'Job'), col('customer', 'Customer'), col('claimKindName', 'Kind'), col('amount', 'Amount'), col('currencyCode', 'Currency'), col('status', 'Status'), col('creditNote', 'Credit note'), col('note', 'What happened'), col('resolution', 'Settled by')],
     filters: [choice('status', 'Status', ['OPEN', 'SETTLED', 'REJECTED'])],
     fields: [
       { key: 'jobId', label: 'Job', type: 'select', options: 'jobs', required: true }, { key: 'claimKind', label: 'Kind', type: 'select', options: 'claimKinds', required: true }, { key: 'claimedOn', label: 'Date', type: 'date' },
@@ -568,7 +568,7 @@ export const RESOURCES: Resource[] = [
   {
     key: 'school-students', code: 'SCH.STUDENT', title: 'Students', subtitle: 'Everyone enrolled, with their class, their parent or guardian and what is still owed for them', url: '/api/school/students',
     create: true, edit: true, search: 'Search name, admission number, class, parent, phone', optionsUrl: '/api/school/options',
-    columns: [sorted('admissionNumber', 'Admission no'), sorted('fullName', 'Student'), col('className', 'Class'), col('gradeName', 'Grade'), col('boardingName', 'Day or boarding'), col('guardian', 'Parent or guardian'), col('guardianPhone', 'Phone'), col('status', 'Status'), col('owing', 'Owing')],
+    columns: [sorted('admissionNumber', 'Admission no'), sorted('fullName', 'Student'), col('className', 'Class'), col('gradeName', 'Grade'), col('boardingName', 'Day or boarding'), col('hostel', 'Hostel'), col('guardian', 'Parent or guardian'), col('guardianPhone', 'Phone'), col('status', 'Status'), col('owing', 'Owing')],
     filters: [choice('status', 'Status', ['ACTIVE', 'SUSPENDED', 'LEFT', 'GRADUATED']), choice('classId', 'Class', 'classes')],
     fields: [
       { key: 'firstName', label: 'First name', required: true }, { key: 'lastName', label: 'Surname', required: true }, { key: 'gender', label: 'Gender', type: 'select', options: ['M', 'F'] },
@@ -576,6 +576,8 @@ export const RESOURCES: Resource[] = [
       { key: 'guardianId', label: 'Parent or guardian (a customer: add them under Customers first)', type: 'select', options: 'guardians', required: true },
       { key: 'boarding', label: 'Day, boarding or flexi', type: 'select', options: 'boardings' }, { key: 'admittedOn', label: 'Admitted on', type: 'date', createOnly: true },
       { key: 'status', label: 'Status', type: 'select', options: ['ACTIVE', 'SUSPENDED', 'LEFT', 'GRADUATED'], default: 'ACTIVE' },
+      { key: 'idNumber', label: 'Birth certificate or ID number' }, { key: 'previousSchool', label: 'Previous school' }, { key: 'emergencyContact', label: 'Emergency contact (name)' }, { key: 'emergencyPhone', label: 'Emergency phone' },
+      { key: 'medicalNotes', label: 'Medical notes (allergies, conditions)' },
       { key: 'leftOn', label: 'Left on', type: 'date' }, { key: 'exitReason', label: 'Why they left', type: 'select', options: 'exitReasons' }, { key: 'notes', label: 'Notes' },
     ],
   },
@@ -605,5 +607,50 @@ export const RESOURCES: Resource[] = [
     create: true, edit: true, search: 'Search lists', optionsUrl: '/api/school/lists/options', defaultSort: 'list,asc',
     columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
     fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  },
+  {
+    key: 'school-exam-sessions', code: 'SCH.EXAMSESSION', title: 'Examinations', subtitle: 'ZIMSEC, Cambridge and other sittings: the fee for each subject (or one fee), the late fee and the entry deadline. Enter the candidates under Exam Entries', url: '/api/school/exams/sessions',
+    create: true, edit: true, search: 'Search session or board', optionsUrl: '/api/school/options',
+    columns: [sorted('name', 'Session'), col('boardName', 'Board'), col('levelName', 'Level'), col('examYear', 'Year'), col('feePerSubject', 'Per subject'), col('flatFee', 'Flat fee'), col('lateFee', 'Late fee'), col('currencyCode', 'Currency'), col('entryDeadline', 'Entries close'), col('entries', 'Candidates'), col('status', 'Status')],
+    fields: [
+      { key: 'name', label: 'Name (for example November 2027 O-Level)', required: true }, { key: 'board', label: 'Examining board (add more under School Lists)', type: 'select', options: 'examBoards', required: true },
+      { key: 'examLevel', label: 'Level', type: 'select', options: 'examLevels', required: true }, { key: 'examYear', label: 'Year', type: 'number', required: true },
+      { key: 'feePerSubject', label: 'Fee for each subject', type: 'number' }, { key: 'flatFee', label: 'Or one fee for the whole entry', type: 'number' }, { key: 'lateFee', label: 'Late fee (after the deadline)', type: 'number', default: 0 },
+      { key: 'currencyCode', label: 'Currency', type: 'select', options: 'currencies', required: true, default: 'USD' }, { key: 'entryDeadline', label: 'Entries close on', type: 'date' }, { key: 'centreNumber', label: 'The school\'s centre number' },
+      { key: 'status', label: 'Status', type: 'select', options: ['OPEN', 'CLOSED'], default: 'OPEN' }, { key: 'notes', label: 'Notes' },
+    ],
+  },
+  {
+    key: 'school-trips', code: 'SCH.TRIP', title: 'Trips', subtitle: 'Educational tours, sports tournaments and camps, with the cost for each student and the places. Each trip has its own account of income and costs. Book students under Trip Bookings', url: '/api/school/trips',
+    create: true, edit: true, search: 'Search trip, place, teacher', optionsUrl: '/api/school/options',
+    columns: [sorted('name', 'Trip'), col('kindName', 'Kind'), col('destination', 'Where'), sorted('tripDate', 'Date'), col('costPerStudent', 'Cost each'), col('currencyCode', 'Currency'), col('capacity', 'Places'), col('booked', 'Booked'), col('consented', 'With consent'), col('teacherInCharge', 'Teacher'), col('status', 'Status')],
+    filters: [choice('status', 'Status', ['OPEN', 'CLOSED', 'DONE'])],
+    fields: [
+      { key: 'name', label: 'Name', required: true }, { key: 'kind', label: 'Kind (add more under School Lists)', type: 'select', options: 'tripKinds' }, { key: 'destination', label: 'Where it goes' },
+      { key: 'tripDate', label: 'Leaves on', type: 'date', required: true }, { key: 'returnDate', label: 'Returns on', type: 'date' }, { key: 'costPerStudent', label: 'Cost for each student', type: 'number', required: true },
+      { key: 'currencyCode', label: 'Currency', type: 'select', options: 'currencies', required: true, default: 'USD' }, { key: 'capacity', label: 'Places', type: 'number' }, { key: 'consentDeadline', label: 'Consent and payment by', type: 'date' },
+      { key: 'teacherInCharge', label: 'Teacher in charge' }, { key: 'status', label: 'Status', type: 'select', options: ['OPEN', 'CLOSED', 'DONE'], default: 'OPEN' }, { key: 'notes', label: 'Notes' },
+    ],
+  },
+  {
+    key: 'school-hostels', code: 'SCH.HOSTEL', title: 'Hostels', subtitle: 'The boarding houses: how many beds, whether for boys or girls, and the warden', url: '/api/school/hostels',
+    create: true, edit: true, search: 'Search hostel or warden',
+    columns: [sorted('name', 'Hostel'), col('gender', 'For (M or F)'), col('capacity', 'Beds'), col('occupied', 'In use'), col('free', 'Free'), col('warden', 'Warden'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'gender', label: 'Boys or girls (empty = mixed)', type: 'select', options: ['M', 'F'] }, { key: 'capacity', label: 'Number of beds', type: 'number', required: true }, { key: 'warden', label: 'Warden' }, active],
+  },
+  {
+    key: 'school-accommodation', code: 'SCH.ACCOM', title: 'Accommodation', subtitle: 'Which boarder sleeps in which hostel, room and bed. A full hostel, the wrong sex or a bed already taken is refused', url: '/api/school/accommodation',
+    create: true, edit: true, search: 'Search student, hostel, room', optionsUrl: '/api/school/options',
+    columns: [sorted('student', 'Student'), col('admissionNumber', 'Admission no'), col('hostel', 'Hostel'), col('room', 'Room'), col('bed', 'Bed'), col('fromDate', 'From'), col('toDate', 'Until'), col('current', 'Here now', { type: 'checkbox' })],
+    fields: [
+      { key: 'studentId', label: 'Student (a boarder)', type: 'select', options: 'boarders', required: true }, { key: 'hostelId', label: 'Hostel', type: 'select', options: 'hostels', required: true },
+      { key: 'room', label: 'Room' }, { key: 'bed', label: 'Bed' }, { key: 'fromDate', label: 'From', type: 'date' }, { key: 'toDate', label: 'Last day (when they leave the hostel)', type: 'date' },
+    ],
+  },
+  {
+    key: 'school-fee-accounts', code: 'SCH.FEEACC', title: 'Fee accounts', subtitle: 'The account each kind of fee is posted to. Boarding, trips and examination fees have their own: examination fees are collected for the board, so they sit in a liability until you pay them over', url: '/api/school/fee-accounts',
+    edit: true, search: 'Search kind of fee', optionsUrl: '/api/school/options',
+    columns: [col('feeTypeName', 'Kind of fee'), col('account', 'Account'), col('usual', 'The usual account', { type: 'checkbox' })],
+    fields: [{ key: 'accountId', label: 'Account (income or liability)', type: 'select', options: 'accounts', required: true }],
   },
 ];

@@ -393,6 +393,18 @@ export const routes: Routes = [
         loadComponent: () => import('./features/logistics/overview').then(m => m.LogisticsOverview),
       },
       {
+        path: 'transport/books',
+        canActivate: [permitted],
+        data: { permission: 'FLT.BOOKS.VIEW' },
+        loadComponent: () => import('./features/transport/books').then(m => m.TransportBooks),
+      },
+      {
+        path: 'logistics/books',
+        canActivate: [permitted],
+        data: { permission: 'TRN.BOOKS.VIEW' },
+        loadComponent: () => import('./features/transport/books').then(m => m.TransportBooks),
+      },
+      {
         path: 'logistics/trips',
         canActivate: [permitted],
         data: { permission: 'TRN.TRIP.VIEW' },
@@ -409,6 +421,18 @@ export const routes: Routes = [
         canActivate: [permitted],
         data: { permission: 'SCH.OVERVIEW.VIEW' },
         loadComponent: () => import('./features/school/overview').then(m => m.SchoolOverview),
+      },
+      {
+        path: 'school/exam-entries',
+        canActivate: [permitted],
+        data: { permission: 'SCH.EXAMENTRY.VIEW' },
+        loadComponent: () => import('./features/school/exam-entries').then(m => m.ExamEntries),
+      },
+      {
+        path: 'school/trip-bookings',
+        canActivate: [permitted],
+        data: { permission: 'SCH.TRIPENTRY.VIEW' },
+        loadComponent: () => import('./features/school/trip-bookings').then(m => m.TripBookings),
       },
       {
         path: 'school/billing',
@@ -505,6 +529,8 @@ export const routes: Routes = [
       { path: 'payments/deposits', canActivate: [permitted], data: { permission: 'AR.DEPOSIT.VIEW' }, loadComponent: () => import('./features/trade/deposits').then(m => m.Deposits) },
       { path: 'platform/storage', canActivate: [permitted], data: { permission: 'PLT.STORAGE.VIEW' }, loadComponent: () => import('./features/settings/platform-storage').then(m => m.PlatformStorage) },
       { path: 'documents', canActivate: [permitted], data: { permission: 'SET.FILE.VIEW' }, loadComponent: () => import('./features/settings/documents').then(m => m.Documents) },
+      { path: 'licence', canActivate: [permitted], data: { permission: 'SET.LICENCE.VIEW' }, loadComponent: () => import('./features/settings/licence').then(m => m.MyLicence) },
+      { path: 'platform/licensing', canActivate: [permitted], data: { permission: 'PLT.LICENSING.VIEW' }, loadComponent: () => import('./features/settings/platform-licensing').then(m => m.PlatformLicensing) },
       { path: 'platform/billing', canActivate: [permitted], data: { permission: 'PLT.BILLING.VIEW' }, loadComponent: () => import('./features/settings/platform-billing').then(m => m.PlatformBilling) },
       { path: 'reports/downloads', canActivate: [permitted], data: { permission: 'RPT.EXPORTS.VIEW' }, loadComponent: () => import('./features/ledger/report-downloads').then(m => m.ReportDownloads) },
       { path: 'reports/group', canActivate: [permitted], data: { permission: 'RPT.GROUP.VIEW' }, loadComponent: () => import('./features/ledger/group-report').then(m => m.GroupReport) },

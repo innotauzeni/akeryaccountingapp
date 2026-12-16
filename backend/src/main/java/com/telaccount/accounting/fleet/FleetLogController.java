@@ -8,6 +8,7 @@ import com.telaccount.accounting.platform.query.Listing;
 import com.telaccount.accounting.platform.web.ApiException;
 import com.telaccount.accounting.platform.web.PageResult;
 import com.telaccount.accounting.trade.application.PostingService;
+import com.telaccount.accounting.transport.CostPosting;
 import com.telaccount.accounting.transport.TransportLists;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
@@ -32,23 +33,26 @@ import java.util.*;
 @Transactional
 class FleetLogController {
     record FuelRow(long id, long vehicleId, String vehicle, Long driverId, String driver, String fillDate, BigDecimal litres, BigDecimal price, BigDecimal amount, String currencyCode,
-                   BigDecimal odometer, boolean fullTank, String station, String reference, boolean posted, BigDecimal distance, BigDecimal litresPer100) {
+                   BigDecimal odometer, boolean fullTank, String station, String reference, boolean posted, boolean onBill, BigDecimal distance, BigDecimal litresPer100) {
     }
 
     record FuelRequest(@NotNull Long vehicleId, Long driverId, @NotNull LocalDate fillDate, @NotNull @Positive @Digits(integer = 8, fraction = 2) BigDecimal litres,
                        @NotNull @Positive @Digits(integer = 14, fraction = 2) BigDecimal amount, @NotBlank String currencyCode, @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 1) BigDecimal odometer,
-                       Boolean fullTank, @Size(max = 100) String station, @Size(max = 60) String reference, Long paidFromAccountId, @Positive @Digits(integer = 8, fraction = 8) BigDecimal exchangeRate) {
+                       Boolean fullTank, @Size(max = 100) String station, @Size(max = 60) String reference, Long paidFromAccountId, Long supplierId, @Positive @Digits(integer = 8, fraction = 8) BigDecimal exchangeRate) {
     }
 
     record ServiceRow(long id, long vehicleId, String vehicle, String serviceDate, String kind, String kindName, String description, String supplier, BigDecimal labourCost, BigDecimal partsCost, BigDecimal cost,
-                      String currencyCode, BigDecimal odometer, BigDecimal nextDueKm, String nextDueDate, String workOrder, boolean posted) {
+                      String currencyCode, BigDecimal odometer, BigDecimal nextDueKm, String nextDueDate, String workOrder, boolean posted, boolean onBill) {
     }
 
     record ServiceRequest(@NotNull Long vehicleId, @NotNull LocalDate serviceDate, @NotBlank @Size(max = 40) String kind,
                           @NotBlank @Size(max = 250) String description, @Size(max = 120) String supplier, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal labourCost,
                           @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal partsCost, @PositiveOrZero @Digits(integer = 14, fraction = 2) BigDecimal cost, @Size(max = 40) String workOrder,
                           @NotBlank String currencyCode, @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 1) BigDecimal odometer, @Positive @Digits(integer = 10, fraction = 1) BigDecimal nextDueKm,
-                          LocalDate nextDueDate, Long paidFromAccountId, @Positive @Digits(integer = 8, fraction = 8) BigDecimal exchangeRate) {
+                          LocalDate nextDueDate, Long paidFromAccountId, Long supplierId, @Positive @Digits(integer = 8, fraction = 8) BigDecimal exchangeRate) {
+    }
+
+    record PostLater(Long paidFromAccountId, Long supplierId, @Positive @Digits(integer = 8, fraction = 8) BigDecimal exchangeRate) {
     }
 
     record DocumentRow(long id, long vehicleId, String vehicle, String kind, String kindName, String reference, String issuedOn, String expiresOn, BigDecimal cost, String notes, long daysLeft) {
@@ -76,9 +80,11 @@ class FleetLogController {
     private final PostingService posting;
     private final EntityManager entities;
     private final TransportLists lists;
+    private final CostPosting costs;
 
-    FleetLogController(JdbcClient jdbc, LogService logs, JournalService journals, PostingService posting, EntityManager entities, TransportLists lists) {
+    FleetLogController(JdbcClient jdbc, LogService logs, JournalService journals, PostingService posting, EntityManager entities, TransportLists lists, CostPosting costs) {
         this.lists = lists;
+        this.costs = costs;
         this.jdbc = jdbc;
         this.logs = logs;
         this.journals = journals;
@@ -94,7 +100,7 @@ class FleetLogController {
         RequestContext c = RequestContext.get();
         List<Map<String, Object>> all = jdbc.sql("""
                 select f.id, f.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, f.driver_id driverId, d.name driver, cast(f.fill_date as char) fillDate, f.litres, f.price, f.amount,
-                  f.currency_code currencyCode, f.odometer, f.full_tank fullTank, f.station, f.reference, f.journal_id is not null posted
+                  f.currency_code currencyCode, f.odometer, f.full_tank fullTank, f.station, f.reference, (f.journal_id is not null or f.document_id is not null) posted, f.document_id is not null onBill
                 from fleet_fuel f join fleet_vehicle v on v.id = f.vehicle_id left join fleet_driver d on d.id = f.driver_id
                 where f.company_id = ? and f.tenant_id = ? order by f.vehicle_id, f.fill_date, f.id""").params(c.companyId(), c.tenantId()).query().listOfRows();
         // distance and consumption: a full tank is compared with the fill-up before it
@@ -112,7 +118,7 @@ class FleetLogController {
             last.put(m.get("vehicleId"), odo);
             rows.add(new FuelRow(((Number) m.get("id")).longValue(), ((Number) m.get("vehicleId")).longValue(), (String) m.get("vehicle"), m.get("driverId") == null ? null : ((Number) m.get("driverId")).longValue(),
                     (String) m.get("driver"), (String) m.get("fillDate"), litres, (BigDecimal) m.get("price"), (BigDecimal) m.get("amount"), (String) m.get("currencyCode"), odo,
-                    Boolean.TRUE.equals(flag(m.get("fullTank"))), (String) m.get("station"), (String) m.get("reference"), Boolean.TRUE.equals(flag(m.get("posted"))), distance, per100));
+                    Boolean.TRUE.equals(flag(m.get("fullTank"))), (String) m.get("station"), (String) m.get("reference"), Boolean.TRUE.equals(flag(m.get("posted"))), Boolean.TRUE.equals(flag(m.get("onBill"))), distance, per100));
         }
         rows.sort(Comparator.comparing(FuelRow::fillDate).thenComparing(FuelRow::id).reversed());
         return Listing.inMemory(rows, params, r -> r.vehicle() + " " + nz(r.driver()) + " " + nz(r.station()) + " " + nz(r.reference()));
@@ -127,13 +133,13 @@ class FleetLogController {
         notFuture(r.fillDate());
         odometer(v, r.odometer());
         BigDecimal price = r.amount().divide(r.litres(), 4, RoundingMode.HALF_UP);
-        Long journal = r.paidFromAccountId() == null ? null : post("FLEET_FUEL", v, r.paidFromAccountId(), r.amount(), r.currencyCode(), r.exchangeRate(), r.fillDate(),
+        CostPosting.Result res = costs.post("FLEET_FUEL", v.costCentreId(), new CostPosting.Source(r.paidFromAccountId(), r.supplierId(), r.exchangeRate()), r.amount(), r.currencyCode(), r.fillDate(),
                 "Fuel " + v.code() + " " + v.regNumber() + ", " + r.litres().stripTrailingZeros().toPlainString() + " L", r.reference());
         jdbc.sql("""
-                insert into fleet_fuel (tenant_id, company_id, vehicle_id, driver_id, fill_date, litres, price, amount, currency_code, odometer, full_tank, station, reference, journal_id, created_by, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                insert into fleet_fuel (tenant_id, company_id, vehicle_id, driver_id, fill_date, litres, price, amount, currency_code, odometer, full_tank, station, reference, journal_id, document_id, created_by, created_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), v.id(), r.driverId(), r.fillDate(), r.litres(), price, r.amount(), r.currencyCode(), r.odometer(), !Boolean.FALSE.equals(r.fullTank()),
-                        r.station(), r.reference(), journal, c.actor())).update();
+                        r.station(), r.reference(), res.journalId(), res.documentId(), c.actor())).update();
         raiseOdometer(v, r.odometer());
         logs.audit("CREATE", "FleetFuel", v.code(), null, r);
     }
@@ -142,9 +148,11 @@ class FleetLogController {
     @PreAuthorize("hasAuthority('FLT.FUEL.DELETE')")
     void deleteFuel(@PathVariable long id) {
         RequestContext c = RequestContext.get();
-        Long journal = jdbc.sql("select journal_id from fleet_fuel where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId())
-                .query((rs, i) -> rs.getObject(1, Long.class)).optional().orElseThrow(ApiException::notFound);
-        takeBack(journal);
+        Map<String, Object> f = jdbc.sql("select journal_id, document_id from fleet_fuel where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId()).query().listOfRows().stream().findFirst().orElseThrow(ApiException::notFound);
+        if (f.get("document_id") != null) {
+            throw ApiException.bad("This fill-up is on a supplier bill: void or correct the bill instead of deleting it here");
+        }
+        takeBack(f.get("journal_id") == null ? null : ((Number) f.get("journal_id")).longValue());
         jdbc.sql("delete from fleet_fuel where id = ?").param(id).update();
         logs.audit("DELETE", "FleetFuel", id, null, null);
     }
@@ -158,7 +166,7 @@ class FleetLogController {
         List<ServiceRow> rows = jdbc.sql("""
                 select s.id, s.vehicle_id vehicleId, concat(v.code, ' ', v.reg_number) vehicle, cast(s.service_date as char) serviceDate, s.kind, coalesce(k.name, s.kind) kindName, s.description, s.supplier,
                   s.labour_cost labourCost, s.parts_cost partsCost, s.cost, s.currency_code currencyCode, s.odometer, s.next_due_km nextDueKm, cast(s.next_due_date as char) nextDueDate, s.work_order workOrder,
-                  s.journal_id is not null posted
+                  (s.journal_id is not null or s.document_id is not null) posted, s.document_id is not null onBill
                 from fleet_service s join fleet_vehicle v on v.id = s.vehicle_id left join transport_list k on k.company_id = s.company_id and k.list_key = 'SERVICE_KIND' and k.code = s.kind
                 where s.company_id = ? and s.tenant_id = ? order by s.service_date desc, s.id desc""")
                 .params(c.companyId(), c.tenantId()).query(ServiceRow.class).list();
@@ -180,13 +188,13 @@ class FleetLogController {
             throw ApiException.bad("The next service date has to be after this one");
         }
         BigDecimal total = r.labourCost() != null || r.partsCost() != null ? zero(r.labourCost()).add(zero(r.partsCost())) : zero(r.cost());
-        Long journal = r.paidFromAccountId() == null || total.signum() == 0 ? null : post("FLEET_REPAIRS", v, r.paidFromAccountId(), total, r.currencyCode(), r.exchangeRate(), r.serviceDate(),
-                lists.name("SERVICE_KIND", r.kind()) + " " + v.code() + " " + v.regNumber() + ": " + r.description(), null);
+        CostPosting.Result res = costs.post("FLEET_REPAIRS", v.costCentreId(), new CostPosting.Source(r.paidFromAccountId(), r.supplierId(), r.exchangeRate()), total, r.currencyCode(), r.serviceDate(),
+                lists.name("SERVICE_KIND", r.kind()) + " " + v.code() + " " + v.regNumber() + ": " + r.description(), r.workOrder());
         jdbc.sql("""
-                insert into fleet_service (tenant_id, company_id, vehicle_id, service_date, kind, description, supplier, labour_cost, parts_cost, cost, work_order, currency_code, odometer, next_due_km, next_due_date, journal_id, created_by, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                insert into fleet_service (tenant_id, company_id, vehicle_id, service_date, kind, description, supplier, labour_cost, parts_cost, cost, work_order, currency_code, odometer, next_due_km, next_due_date, journal_id, document_id, created_by, created_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), v.id(), r.serviceDate(), r.kind(), r.description().trim(), r.supplier(), r.labourCost(), r.partsCost(), total, r.workOrder(), r.currencyCode(), r.odometer(),
-                        r.nextDueKm(), r.nextDueDate(), journal, c.actor())).update();
+                        r.nextDueKm(), r.nextDueDate(), res.journalId(), res.documentId(), c.actor())).update();
         // the plan for this kind of work starts again from today's reading
         jdbc.sql("update fleet_schedule set last_km = ?, last_on = ? where vehicle_id = ? and kind = ? and (last_on is null or last_on <= ?)").params(r.odometer(), r.serviceDate(), v.id(), r.kind(), r.serviceDate()).update();
         raiseOdometer(v, r.odometer());
@@ -197,11 +205,55 @@ class FleetLogController {
     @PreAuthorize("hasAuthority('FLT.SERVICE.DELETE')")
     void deleteService(@PathVariable long id) {
         RequestContext c = RequestContext.get();
-        Long journal = jdbc.sql("select journal_id from fleet_service where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId())
-                .query((rs, i) -> rs.getObject(1, Long.class)).optional().orElseThrow(ApiException::notFound);
-        takeBack(journal);
+        Map<String, Object> f = jdbc.sql("select journal_id, document_id from fleet_service where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId()).query().listOfRows().stream().findFirst().orElseThrow(ApiException::notFound);
+        if (f.get("document_id") != null) {
+            throw ApiException.bad("This work is on a supplier bill: void or correct the bill instead of deleting it here");
+        }
+        takeBack(f.get("journal_id") == null ? null : ((Number) f.get("journal_id")).longValue());
         jdbc.sql("delete from fleet_service where id = ?").param(id).update();
         logs.audit("DELETE", "FleetService", id, null, null);
+    }
+
+    /** Puts a fill-up that was only recorded into the books: paid from an account, or on a supplier's bill. */
+    @PostMapping("/fuel/{id}/post")
+    @PreAuthorize("hasAuthority('FLT.FUEL.CREATE')")
+    void postFuel(@PathVariable long id, @Valid @RequestBody PostLater r) {
+        RequestContext c = RequestContext.get();
+        Map<String, Object> f = jdbc.sql("select vehicle_id, fill_date, litres, amount, currency_code, reference, journal_id, document_id from fleet_fuel where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId())
+                .query().listOfRows().stream().findFirst().orElseThrow(ApiException::notFound);
+        if (f.get("journal_id") != null || f.get("document_id") != null) {
+            throw ApiException.bad("This fill-up is in the books already");
+        }
+        Vehicle v = vehicle(((Number) f.get("vehicle_id")).longValue());
+        CostPosting.Result res = costs.post("FLEET_FUEL", v.costCentreId(), new CostPosting.Source(r.paidFromAccountId(), r.supplierId(), r.exchangeRate()), (BigDecimal) f.get("amount"), (String) f.get("currency_code"),
+                ((java.sql.Date) f.get("fill_date")).toLocalDate(), "Fuel " + v.code() + " " + v.regNumber() + ", " + ((BigDecimal) f.get("litres")).stripTrailingZeros().toPlainString() + " L", (String) f.get("reference"));
+        if (!res.posted()) {
+            throw ApiException.bad("Choose where the money came from, or the supplier who is owed");
+        }
+        jdbc.sql("update fleet_fuel set journal_id = ?, document_id = ? where id = ?").params(res.journalId(), res.documentId(), id).update();
+        logs.audit("POST", "FleetFuel", id, null, r);
+    }
+
+    @PostMapping("/services/{id}/post")
+    @PreAuthorize("hasAuthority('FLT.SERVICE.CREATE')")
+    void postService(@PathVariable long id, @Valid @RequestBody PostLater r) {
+        RequestContext c = RequestContext.get();
+        Map<String, Object> f = jdbc.sql("select vehicle_id, service_date, kind, description, cost, currency_code, work_order, journal_id, document_id from fleet_service where id = ? and company_id = ? and tenant_id = ?").params(id, c.companyId(), c.tenantId())
+                .query().listOfRows().stream().findFirst().orElseThrow(ApiException::notFound);
+        if (f.get("journal_id") != null || f.get("document_id") != null) {
+            throw ApiException.bad("This work is in the books already");
+        }
+        if (((BigDecimal) f.get("cost")).signum() == 0) {
+            throw ApiException.bad("It cost nothing: there is nothing to post");
+        }
+        Vehicle v = vehicle(((Number) f.get("vehicle_id")).longValue());
+        CostPosting.Result res = costs.post("FLEET_REPAIRS", v.costCentreId(), new CostPosting.Source(r.paidFromAccountId(), r.supplierId(), r.exchangeRate()), (BigDecimal) f.get("cost"), (String) f.get("currency_code"),
+                ((java.sql.Date) f.get("service_date")).toLocalDate(), lists.name("SERVICE_KIND", (String) f.get("kind")) + " " + v.code() + " " + v.regNumber() + ": " + f.get("description"), (String) f.get("work_order"));
+        if (!res.posted()) {
+            throw ApiException.bad("Choose where the money came from, or the supplier who is owed");
+        }
+        jdbc.sql("update fleet_service set journal_id = ?, document_id = ? where id = ?").params(res.journalId(), res.documentId(), id).update();
+        logs.audit("POST", "FleetService", id, null, r);
     }
 
     // ---- insurance, licences and other papers

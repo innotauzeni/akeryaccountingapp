@@ -95,6 +95,26 @@ To record the video again: `node tools/demo/record-school-video.mjs --app http:/
 
 *Say:* "Collected by class shows who is paying and who is not, so the class teachers can follow up. Enrolment counts students by grade, day or boarding, and gender, ready for the returns schools have to make."
 
+### Step 8. Examination fees, trips and boarding (3 minutes)
+
+These three are what Zimbabwean schools collect besides the term fees, and each has its own information and its own account. They are not in the recorded video, so show them live.
+
+**Exam Entries**: choose *November 2026 O-Level*, **Enter students**, the class, the subjects. Type a candidate number. **Bill**.
+
+*Say:* "ZIMSEC fees are charged for each subject. Choose the class and the subjects, and every candidate's fee is worked out, with a late fee if the deadline has passed. You record the candidate number the board gives, and print the candidate list for the board. The money is not your income: it is collected for ZIMSEC, so it sits in its own account until you pay it over, and the screen tells you how much to pay."
+
+**Trip Bookings**: choose a trip, **Book students**, tick *the parents have consented* and type who gave the consent. **Bill**.
+
+*Say:* "Only children whose parents have consented are billed. The teacher prints this list and has each child's emergency contact and medical notes in her hand on the bus. And each trip is its own account: the fees come in, the bus and meals go out, and you see the surplus or loss."
+
+**Accommodation**: place a boarder, then try to place a girl in the boys' hostel, and to fill a full hostel. Then **School Reports > Hostels**.
+
+*Say:* "The system will not put a girl in the boys' hostel, or a fifth child in a hostel with four beds. At term start you see which boarders still have no bed."
+
+**Fee Accounts**: show the table.
+
+*Say:* "Your accountant asked where the boarding money, the trip money and the ZIMSEC money go. Each has its own account, and you can change them."
+
 ## 5. Words you will need
 
 | Word | What it means here |
@@ -126,6 +146,6 @@ To record the video again: `node tools/demo/record-school-video.mjs --app http:/
 
 ## 7. What to offer, and what not to promise
 
-- Offer: terms, classes, students, fee structure by grade and by day or boarding, discounts and bursaries, billing a term to families, arrears, SMS reminders, collection and enrolment reports, and lists to fit it to the school.
+- Offer: terms, classes, students (with ID, emergency contact and medical notes), ZIMSEC and other examination entries, trips with consent, hostels and beds,  fee structure by grade and by day or boarding, discounts and bursaries, billing a term to families, arrears, SMS reminders, collection and enrolment reports, and lists to fit it to the school.
 - Do not promise yet: a parent portal or app, exam results and report cards, timetables, staff attendance, or automatic bank reconciliation of parents' payments by student.
 - Everything shown is in the user guide: sections 112 (Lists) and 113 (School fees).

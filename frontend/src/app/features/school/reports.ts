@@ -20,7 +20,7 @@ interface Reminders { families: number; sent: number; alreadySentToday: number; 
       <app-form-head icon="chart" title="School reports" subtitle="Arrears with reminders to parents, fees collected by class, and enrolment" />
       <div class="flex flex-wrap items-end gap-2 print:hidden">
         @for (t of tabs; track t.key) { <button [class]="tab() === t.key ? 'btn' : 'btn-light'" (click)="show(t.key)">{{ t.label }}</button> }
-        @if (tab() !== 'enrolment') {
+        @if (tab() === 'arrears' || tab() === 'collection') {
           <label class="ml-4"><span class="label">Term</span><select class="input" name="termId" [(ngModel)]="termId" (ngModelChange)="load()"><option [ngValue]="null">All terms</option>@for (t of terms(); track t.id) { <option [ngValue]="t.id">{{ t.name }}</option> }</select></label>
         }
         @if (tab() === 'arrears') { <label class="flex items-center gap-2"><input type="checkbox" name="overdue" [(ngModel)]="overdueOnly" (ngModelChange)="load()" /> Only those past the due date</label> }
@@ -60,7 +60,7 @@ export class SchoolReports implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly toast = inject(Toast);
   readonly canRemind = inject(Session).can('SCH.REPORT.CREATE');
-  readonly tabs = [{ key: 'arrears', label: 'Arrears' }, { key: 'collection', label: 'Collected by class' }, { key: 'enrolment', label: 'Enrolment' }];
+  readonly tabs = [{ key: 'arrears', label: 'Arrears' }, { key: 'collection', label: 'Collected by class' }, { key: 'enrolment', label: 'Enrolment' }, { key: 'hostels', label: 'Hostels' }, { key: 'nobed', label: 'Boarders without a bed' }];
   readonly tab = signal('arrears');
   readonly rows = signal<Row[]>([]);
   readonly terms = signal<Choice[]>([]);
@@ -73,6 +73,10 @@ export class SchoolReports implements OnInit {
     switch (this.tab()) {
       case 'collection':
         return [{ key: 'className', label: 'Class' }, { key: 'currency', label: 'Currency' }, { key: 'students', label: 'Students' }, { key: 'billed', label: 'Billed', money: true }, { key: 'collected', label: 'Collected', money: true }, { key: 'owing', label: 'Owing', money: true, red: true }, { key: 'percent', label: 'Collected %' }];
+      case 'hostels':
+        return [{ key: 'hostel', label: 'Hostel' }, { key: 'forWhom', label: 'For' }, { key: 'warden', label: 'Warden' }, { key: 'capacity', label: 'Beds' }, { key: 'occupied', label: 'In use' }, { key: 'free', label: 'Free' }, { key: 'percent', label: 'Full %' }];
+      case 'nobed':
+        return [{ key: 'admissionNumber', label: 'Admission' }, { key: 'student', label: 'Student' }, { key: 'gender', label: 'Gender' }, { key: 'className', label: 'Class' }, { key: 'guardian', label: 'Parent' }, { key: 'guardianPhone', label: 'Phone' }];
       case 'enrolment':
         return [{ key: 'grade', label: 'Grade' }, { key: 'boarding', label: 'Day or boarding' }, { key: 'students', label: 'Students' }, { key: 'boys', label: 'Boys' }, { key: 'girls', label: 'Girls' }];
       default:
@@ -107,6 +111,10 @@ export class SchoolReports implements OnInit {
         if (!this.termId) { this.rows.set([]); return; }
         rows = (await firstValueFrom(this.http.get<Row[]>('/api/school/reports/collection', { params: { termId: String(this.termId) } })))
           .map(r => ({ ...r, owing: Number(r['billed']) - Number(r['collected']), percent: Number(r['billed']) ? Math.round((100 * Number(r['collected'])) / Number(r['billed'])) + '%' : '' }));
+      } else if (this.tab() === 'hostels') {
+        rows = await firstValueFrom(this.http.get<Row[]>('/api/school/reports/hostels'));
+      } else if (this.tab() === 'nobed') {
+        rows = await firstValueFrom(this.http.get<Row[]>('/api/school/reports/boarders-without-bed'));
       } else {
         rows = await firstValueFrom(this.http.get<Row[]>('/api/school/reports/enrolment'));
       }

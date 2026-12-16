@@ -42,12 +42,14 @@ class SchoolController {
     }
 
     record StudentRow(long id, String admissionNumber, String firstName, String lastName, String fullName, String gender, String dateOfBirth, Long classId, String className, String grade, String gradeName,
-                      String boarding, String boardingName, long guardianId, String guardian, String guardianPhone, String status, String admittedOn, String leftOn, String exitReason, String notes, BigDecimal owing) {
+                      String boarding, String boardingName, long guardianId, String guardian, String guardianPhone, String status, String admittedOn, String leftOn, String exitReason, String notes, BigDecimal owing,
+                      String idNumber, String emergencyContact, String emergencyPhone, String medicalNotes, String previousSchool, String hostel) {
     }
 
     record StudentRequest(@NotBlank @Size(max = 80) String firstName, @NotBlank @Size(max = 80) String lastName, @Pattern(regexp = "M|F") String gender, LocalDate dateOfBirth, Long classId,
                           @NotNull Long guardianId, @Size(max = 40) String boarding, LocalDate admittedOn, @Pattern(regexp = "ACTIVE|LEFT|GRADUATED|SUSPENDED") String status, LocalDate leftOn,
-                          @Size(max = 40) String exitReason, @Size(max = 300) String notes) {
+                          @Size(max = 40) String exitReason, @Size(max = 300) String notes, @Size(max = 40) String idNumber, @Size(max = 120) String emergencyContact, @Size(max = 40) String emergencyPhone,
+                          @Size(max = 300) String medicalNotes, @Size(max = 150) String previousSchool) {
     }
 
     record FeeRow(long id, String name, String feeType, String feeTypeName, String grade, String gradeName, String boarding, String boardingName, Long termId, String term, BigDecimal amount, String currencyCode, boolean active) {
@@ -97,6 +99,17 @@ class SchoolController {
                 .params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("students", jdbc.sql("select id, concat(admission_number, ' ', first_name, ' ', last_name) name from school_student where company_id = ? and tenant_id = ? and status = 'ACTIVE' order by last_name, first_name")
                 .params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("examBoards", lists.options("EXAM_BOARD"));
+        out.put("examLevels", lists.options("EXAM_LEVEL"));
+        out.put("subjects", lists.options("SUBJECT"));
+        out.put("tripKinds", lists.options("TRIP_KIND"));
+        out.put("hostels", jdbc.sql("select id, name from school_hostel where company_id = ? and tenant_id = ? and active order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("boarders", jdbc.sql("select id, concat(admission_number, ' ', first_name, ' ', last_name) name from school_student where company_id = ? and tenant_id = ? and status = 'ACTIVE' and boarding in ('BOARDER', 'FLEXI') order by last_name, first_name")
+                .params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("accounts", jdbc.sql("select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ? and active and postable and not is_deleted and account_type in ('INCOME', 'LIABILITY') order by code")
+                .params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("trips", jdbc.sql("select id, name from school_trip where company_id = ? and tenant_id = ? order by trip_date desc").params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("examSessions", jdbc.sql("select id, name from school_exam_session where company_id = ? and tenant_id = ? order by exam_year desc, name").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("currencies", jdbc.sql("select code id, code name from currency where active order by code").query().listOfRows());
         out.put("baseCurrency", jdbc.sql("select base_currency from company where id = ?").param(c.companyId()).query(String.class).single());
         return out;
@@ -233,7 +246,9 @@ class SchoolController {
                   s.class_id classId, k.name className, k.grade, g.name gradeName, s.boarding, coalesce(b.name, s.boarding) boardingName, s.guardian_party_id guardianId, p.name guardian, p.phone guardianPhone, s.status,
                   cast(s.admitted_on as char) admittedOn, cast(s.left_on as char) leftOn, s.exit_reason exitReason, s.notes,
                   coalesce((select sum(x.amount * (d.total - d.settled) / nullif(d.total, 0)) from school_charge x join trade_document d on d.id = x.document_id and d.status = 'POSTED' and not d.is_deleted
-                            where x.student_id = s.id and d.total > d.settled), 0) owing
+                            where x.student_id = s.id and d.total > d.settled), 0) owing,
+                  s.id_number idNumber, s.emergency_contact emergencyContact, s.emergency_phone emergencyPhone, s.medical_notes medicalNotes, s.previous_school previousSchool,
+                  (select h.name from school_accommodation a join school_hostel h on h.id = a.hostel_id where a.student_id = s.id and (a.to_date is null or a.to_date >= utc_date()) limit 1) hostel
                 from school_student s left join school_class k on k.id = s.class_id left join party p on p.id = s.guardian_party_id
                 left join transport_list g on g.company_id = s.company_id and g.list_key = 'GRADE' and g.code = k.grade
                 left join transport_list b on b.company_id = s.company_id and b.list_key = 'BOARDING' and b.code = s.boarding
@@ -252,8 +267,9 @@ class SchoolController {
         check(r);
         LocalDate admitted = r.admittedOn() == null ? LocalDate.now() : r.admittedOn();
         String number = numbering.next(numbering.sequence(c.companyId(), c.branchId(), "STUDENT"), c.branchId(), admitted);
-        jdbc.sql("insert into school_student (tenant_id, company_id, branch_id, admission_number, first_name, last_name, gender, date_of_birth, class_id, guardian_party_id, boarding, status, admitted_on, notes, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, utc_timestamp(6))")
-                .params(Arrays.asList(c.tenantId(), c.companyId(), c.branchId(), number, r.firstName().trim(), r.lastName().trim(), r.gender(), r.dateOfBirth(), r.classId(), r.guardianId(), blank(r.boarding()), admitted, r.notes())).update();
+        jdbc.sql("insert into school_student (tenant_id, company_id, branch_id, admission_number, first_name, last_name, gender, date_of_birth, class_id, guardian_party_id, boarding, status, admitted_on, notes, id_number, emergency_contact, emergency_phone, medical_notes, previous_school, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
+                .params(Arrays.asList(c.tenantId(), c.companyId(), c.branchId(), number, r.firstName().trim(), r.lastName().trim(), r.gender(), r.dateOfBirth(), r.classId(), r.guardianId(), blank(r.boarding()), admitted, r.notes(),
+                        blank(r.idNumber()), blank(r.emergencyContact()), blank(r.emergencyPhone()), blank(r.medicalNotes()), blank(r.previousSchool()))).update();
         logs.audit("CREATE", "SchoolStudent", number, null, r);
         return Map.of("admissionNumber", number);
     }
@@ -271,11 +287,12 @@ class SchoolController {
             lists.require("EXIT_REASON", blank(r.exitReason()));
         }
         int n = jdbc.sql("""
-                update school_student set first_name = ?, last_name = ?, gender = ?, date_of_birth = ?, class_id = ?, guardian_party_id = ?, boarding = ?, status = ?, left_on = ?, exit_reason = ?, notes = ?
+                update school_student set first_name = ?, last_name = ?, gender = ?, date_of_birth = ?, class_id = ?, guardian_party_id = ?, boarding = ?, status = ?, left_on = ?, exit_reason = ?, notes = ?,
+                  id_number = ?, emergency_contact = ?, emergency_phone = ?, medical_notes = ?, previous_school = ?
                 where id = ? and company_id = ? and tenant_id = ?""")
                 .params(Arrays.asList(r.firstName().trim(), r.lastName().trim(), r.gender(), r.dateOfBirth(), r.classId(), r.guardianId(), blank(r.boarding()), status,
                         status.equals("ACTIVE") || status.equals("SUSPENDED") ? null : (r.leftOn() == null ? LocalDate.now() : r.leftOn()), status.equals("ACTIVE") || status.equals("SUSPENDED") ? null : blank(r.exitReason()),
-                        r.notes(), id, c.companyId(), c.tenantId())).update();
+                        r.notes(), blank(r.idNumber()), blank(r.emergencyContact()), blank(r.emergencyPhone()), blank(r.medicalNotes()), blank(r.previousSchool()), id, c.companyId(), c.tenantId())).update();
         if (n == 0) {
             throw ApiException.notFound();
         }
