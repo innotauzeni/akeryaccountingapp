@@ -1696,12 +1696,20 @@ Amounts are in your base currency.
 ## 120. Insurance brokerage
 
 For brokers and agents selling insurers' policies (not for underwriters).
-- **Insurers:** each with its usual commission. **Insurance Lists** holds the classes of cover.
-- **Policies and Premiums → New policy:** client, insurer, class, what is insured, premium, how often, commission and the dates.
-- **Bill premiums due** makes and posts an invoice for every premium that has fallen due. Your commission is income; the rest is recorded as owed to the insurer.
-- Record what clients pay as normal receipts. **Owed to insurers** then lists, per insurer, the premiums fully paid, less commission; **Record payment** when you pay them over.
-- A policy ending within 30 days shows **renewal due**. **Renew** adds a year at the new premium.
-- **Claims** records each claim and its progress. Claim money paid by the insurer straight to the client is noted, not posted.
+
+**Set up:** **Insurers** with their usual commission, **Agents** with their share of it, classes under **Insurance Lists**, and under **Money and reports** the stamp duty and levy rates (check them with your accountant), the days of grace and your wording.
+
+**Quotations.** **New policy**, tick **Quotation only**. **Quote another insurer** adds a second price for the same risk; open one to print the comparison. **Client accepts this one** makes it a policy and sets the others aside.
+
+**Premiums.** **Bill premiums due** invoices every period that has fallen due (from the start date), with duty and levies on top. Commission is your income; the rest is owed to the insurer. Record what clients pay as receipts. **Lapse unpaid** marks policies with premiums unpaid beyond the days of grace; open one to **Reinstate**.
+
+**Changes.** Open a policy to **Endorse** it (the difference for the rest of the billed period is charged or credited), **Cancel** it with or without refunding the unused premium, attach proposal forms and IDs, and print the schedule or a renewal notice.
+
+**Renewals** lists what ends soon; preview or send SMS reminders (needs an SMS account), then **Renew** from the list of policies.
+
+**Claims:** record the claim, then **Update** it as it moves (approval needs an amount). Claim money that passes through you is recorded as received and paid on; it is held, never income.
+
+**Money and reports:** pay each insurer what paid premiums leave due, with the **Schedule** to send along; pay agents their share; see business by insurer, class and agent, premiums owing by age, and claims experience.
 
 ## 121. Backups
 

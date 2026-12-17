@@ -36,7 +36,7 @@ class ModuleAccountsController {
         add("SCHOOL", "School fees", "SCHOOL_FEES", "SCHOOL_BOARDING", "SCHOOL_TRIP_FEES", "SCHOOL_EXAM_FEES");
         add("RENTAL", "Rentals", "RENT_INCOME", "RENT_DEPOSIT", "RENT_UTILITIES");
         add("CARHIRE", "Car rental", "CAR_HIRE_INCOME", "CAR_DEPOSITS");
-        add("INSURANCE", "Insurance", "INS_COMMISSION", "INS_PREMIUMS_OWED");
+        add("INSURANCE", "Insurance", "INS_COMMISSION", "INS_PREMIUMS_OWED", "INS_CLAIMS_HELD", "INS_AGENT_COMMISSION");
         add("PAYROLL", "Payroll", "SALARIES", "NET_PAY", "PAYE_PAYABLE", "NSSA_PAYABLE", "PAYROLL_EMPLOYER");
     }
 

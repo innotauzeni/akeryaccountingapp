@@ -675,14 +675,10 @@ export const RESOURCES: Resource[] = [
     fields: [{ key: 'name', label: 'Name', required: true }, { key: 'commissionPct', label: 'Usual commission %', type: 'number', required: true }, { key: 'contact', label: 'Contact person, phone, email' }, active],
   },
   {
-    key: 'insurance-claims', code: 'INS.CLAIM', title: 'Insurance claims', subtitle: 'Claims you follow up for clients', url: '/api/insurance/claims',
-    create: true, edit: true, search: 'Search claim, client or policy', optionsUrl: '/api/insurance/claims/options',
-    columns: [col('number', 'Claim'), col('client', 'Client'), col('policy', 'Policy'), col('insurer', 'Insurer'), col('incidentOn', 'Happened'), col('claimed', 'Claimed'), col('paid', 'Paid'), col('status', 'Status')],
-    fields: [
-      { key: 'policyId', label: 'Policy', type: 'select', options: 'policies', required: true }, { key: 'incidentOn', label: 'When it happened', type: 'date', required: true },
-      { key: 'reportedOn', label: 'When it was reported', type: 'date', required: true }, { key: 'description', label: 'What happened', required: true },
-      { key: 'claimed', label: 'Amount claimed', type: 'number' }, { key: 'paid', label: 'Amount paid', type: 'number' },
-      { key: 'status', label: 'Status', type: 'select', options: ['OPEN', 'SUBMITTED', 'APPROVED', 'PAID', 'REJECTED'] }, { key: 'notes', label: 'Notes' }],
+    key: 'insurance-agents', code: 'INS.AGENT', title: 'Agents', subtitle: 'People who bring business, and their share of your commission', url: '/api/insurance/agents',
+    create: true, edit: true, search: 'Search agent',
+    columns: [col('name', 'Agent'), col('phone', 'Phone'), col('sharePct', 'Share of commission %'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'phone', label: 'Phone' }, { key: 'sharePct', label: 'Share of your commission %', type: 'number', required: true }, active],
   },
 
   {

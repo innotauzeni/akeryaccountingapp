@@ -43,7 +43,8 @@ class InsuranceController {
     record PolicyRequest(@NotNull Long clientId, @NotNull Long insurerId, @NotBlank @Size(max = 40) String classCode, @NotBlank @Size(max = 300) String insured,
                          @Size(max = 60) String insurerRef, @PositiveOrZero BigDecimal sumInsured, @NotNull @Positive @Digits(integer = 12, fraction = 2) BigDecimal premium,
                          @NotBlank @Pattern(regexp = "MONTHLY|QUARTERLY|ANNUAL|ONCE") String frequency, @PositiveOrZero @Max(100) BigDecimal commissionPct,
-                         @NotNull LocalDate startOn, @NotNull LocalDate endOn) {
+                         @NotNull LocalDate startOn, @NotNull LocalDate endOn, Boolean quote, @Size(max = 20) String quoteGroup, Long agentId,
+                         @Size(max = 1000) String details, @Size(max = 200) String excess) {
     }
 
     record Renew(@NotNull @Positive @Digits(integer = 12, fraction = 2) BigDecimal premium) {
@@ -65,9 +66,11 @@ class InsuranceController {
     private final TransportLists lists;
     private final EntityManager entities;
     private final LogService logs;
+    private final InsBilling billing;
 
     InsuranceController(JdbcClient jdbc, TradeService trade, PostingService posting, JournalService journals, SystemAccounts accounts,
-                        TransportLists lists, EntityManager entities, LogService logs) {
+                        TransportLists lists, EntityManager entities, LogService logs, InsBilling billing) {
+        this.billing = billing;
         this.jdbc = jdbc;
         this.trade = trade;
         this.posting = posting;
@@ -126,6 +129,7 @@ class InsuranceController {
         return Map.of("classes", classes,
                 "insurers", jdbc.sql("select id, name, commission_pct commissionPct from ins_insurer where company_id = ? and tenant_id = ? and active order by name").params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "clients", jdbc.sql("select id, name from party where company_id = ? and tenant_id = ? and kind = 'CUSTOMER' and active and not is_deleted order by name").params(c.companyId(), c.tenantId()).query().listOfRows(),
+                "agents", jdbc.sql("select id, name from ins_agent where company_id = ? and tenant_id = ? and active order by name").params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "accounts", jdbc.sql("select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ? and account_type = 'ASSET' and postable and active and code like '1%' order by code")
                         .params(c.companyId(), c.tenantId()).query().listOfRows());
     }
@@ -138,9 +142,9 @@ class InsuranceController {
         return jdbc.sql("""
                         select p.id, p.number, c.name client, i.name insurer, p.class_code classCode, p.insured, p.insurer_ref insurerRef, p.sum_insured sumInsured, p.premium, p.frequency,
                           p.commission_pct commissionPct, cast(p.start_on as char) startOn, cast(p.end_on as char) endOn, cast(p.next_premium_on as char) nextPremiumOn, p.status,
-                          p.status = 'ACTIVE' and p.end_on <= curdate() + interval 30 day renewalDue,
-                          coalesce((select sum(d.total - d.settled) from ins_premium m join trade_document d on d.id = m.invoice_id and d.status = 'POSTED' where m.policy_id = p.id), 0) owing
-                        from ins_policy p join party c on c.id = p.client_id join ins_insurer i on i.id = p.insurer_id
+                          p.status = 'ACTIVE' and p.end_on <= curdate() + interval 30 day renewalDue, p.quote_group quoteGroup, g.name agent,
+                          coalesce((select sum(d.total - d.settled) from ins_premium m join trade_document d on d.id = m.invoice_id and d.status = 'POSTED' where m.policy_id = p.id and not m.is_credit), 0) owing
+                        from ins_policy p join party c on c.id = p.client_id join ins_insurer i on i.id = p.insurer_id left join ins_agent g on g.id = p.agent_id
                         where p.company_id = ? and p.tenant_id = ? and (? = '' or p.number like ? or c.name like ? or p.insured like ? or p.insurer_ref like ?)
                         order by p.status, p.end_on limit 300""")
                 .params(c.companyId(), c.tenantId(), q.trim(), like, like, like, like).query().listOfRows();
@@ -166,8 +170,17 @@ class InsuranceController {
                           start_on, end_on, next_premium_on, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), number, r.clientId(), r.insurerId(), r.classCode(), r.insured().trim(), r.insurerRef(), r.sumInsured(), r.premium(),
                         r.frequency(), r.commissionPct() == null ? insurerRate : r.commissionPct(), r.startOn(), r.endOn(), r.startOn())).update(key);
+        long id = key.getKey().longValue();
+        boolean quote = Boolean.TRUE.equals(r.quote());
+        String group = r.quoteGroup() == null || r.quoteGroup().isBlank() ? (quote ? "Q" + id : null) : r.quoteGroup().trim();
+        if (r.agentId() != null && jdbc.sql("select count(*) from ins_agent where id = ? and company_id = ? and tenant_id = ?").params(r.agentId(), c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Unknown agent");
+        }
+        jdbc.sql("update ins_policy set agent_id = ?, details = ?, excess = ?, quote_group = ?, quote_until = ?, status = ?, next_premium_on = ? where id = ?")
+                .params(Arrays.asList(r.agentId(), r.details(), r.excess(), group, quote ? LocalDate.now().plusDays(14) : null, quote ? "QUOTE" : "ACTIVE", quote ? null : r.startOn(), id)).update();
+        billing.event(id, null, quote ? "QUOTE" : "WRITTEN", null);
         logs.audit("CREATE", "Policy", number, null, r);
-        return Map.of("id", key.getKey().longValue(), "number", number);
+        return Map.of("id", id, "number", number, "quoteGroup", group == null ? "" : group);
     }
 
     /** Invoices every premium that has fallen due: the client owes it, the commission is earned, the rest is the insurer's. */
@@ -178,35 +191,14 @@ class InsuranceController {
         if (c.branchId() == null) {
             throw ApiException.bad("Select a branch first");
         }
-        accounts.ensureFor("INS_PREMIUMS_OWED");
-        accounts.ensureFor("INS_COMMISSION");
-        long owed = posting.account("INS_PREMIUMS_OWED"), earned = posting.account("INS_COMMISSION");
-        String base = baseCurrency();
         LocalDate today = LocalDate.now();
         int made = 0;
-        for (Map<String, Object> p : jdbc.sql("select id, number, client_id, premium, commission_pct, frequency, insured, cast(next_premium_on as char) due, cast(end_on as char) ends from ins_policy "
+        for (Map<String, Object> p : jdbc.sql("select id, number, client_id, premium, commission_pct, frequency, insured, agent_id, cast(next_premium_on as char) due, cast(end_on as char) ends from ins_policy "
                 + "where company_id = ? and tenant_id = ? and status = 'ACTIVE' and next_premium_on <= curdate() for update").params(c.companyId(), c.tenantId()).query().listOfRows()) {
             LocalDate due = LocalDate.parse((String) p.get("due")), ends = LocalDate.parse((String) p.get("ends"));
-            BigDecimal premium = (BigDecimal) p.get("premium");
-            BigDecimal commission = premium.multiply((BigDecimal) p.get("commission_pct")).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
             // several may be due if nobody raised them for a while
             for (int i = 0; i < 24 && due != null && !due.isAfter(today) && due.isBefore(ends); i++) {
-                String text = "Premium " + p.get("number") + " from " + due + ": " + p.get("insured");
-                if (text.length() > 250) {
-                    text = text.substring(0, 250);
-                }
-                List<TradeService.Line> lines = new ArrayList<>();
-                if (premium.subtract(commission).signum() > 0) {
-                    lines.add(new TradeService.Line(null, owed, text, BigDecimal.ONE, premium.subtract(commission), null, null));
-                }
-                if (commission.signum() > 0) {
-                    lines.add(new TradeService.Line(null, earned, "Brokerage on " + p.get("number"), BigDecimal.ONE, commission, null, null));
-                }
-                TradeDocument invoice = trade.create(Kind.INVOICE, new TradeService.Draft(((Number) p.get("client_id")).longValue(), today, today, base, null, false,
-                        (String) p.get("number"), "Insurance premium", null, lines));
-                trade.post(Kind.INVOICE, invoice.getId());
-                entities.flush();
-                jdbc.sql("insert into ins_premium (policy_id, period_from, premium, commission, invoice_id) values (?, ?, ?, ?, ?)").params(p.get("id"), due, premium, commission, invoice.getId()).update();
+                billing.bill(p, due, (BigDecimal) p.get("premium"), "PREMIUM", false, "Premium from " + due);
                 made++;
                 due = switch ((String) p.get("frequency")) {
                     case "MONTHLY" -> due.plusMonths(1);
@@ -221,28 +213,6 @@ class InsuranceController {
         return Map.of("invoices", made);
     }
 
-    /** Another year on the same terms, at the new premium. */
-    @PostMapping("/policies/{id}/renew")
-    @PreAuthorize("hasAuthority('INS.POLICY.EDIT')")
-    void renew(@PathVariable long id, @Valid @RequestBody Renew r) {
-        Map<String, Object> p = policy(id);
-        if ("CANCELLED".equals(p.get("status"))) {
-            throw ApiException.bad("A cancelled policy is not renewed: add a new one");
-        }
-        LocalDate start = LocalDate.parse((String) p.get("ends"));
-        jdbc.sql("update ins_policy set start_on = ?, end_on = ?, premium = ?, next_premium_on = coalesce(next_premium_on, ?), status = 'ACTIVE' where id = ?")
-                .params(start, start.plusYears(1), r.premium(), start, id).update();
-        logs.audit("RENEW", "Policy", id, null, r);
-    }
-
-    @PostMapping("/policies/{id}/cancel")
-    @PreAuthorize("hasAuthority('INS.POLICY.EDIT')")
-    void cancelPolicy(@PathVariable long id) {
-        policy(id);
-        jdbc.sql("update ins_policy set status = 'CANCELLED', next_premium_on = null where id = ?").param(id).update();
-        logs.audit("CANCEL", "Policy", id, null, null);
-    }
-
     // ---- paying the insurers
 
     /** What each insurer is owed out of premiums the clients have fully paid. */
@@ -251,9 +221,9 @@ class InsuranceController {
     Map<String, Object> owed() {
         RequestContext c = RequestContext.get();
         return Map.of("due", jdbc.sql("""
-                        select i.id insurerId, i.name insurer, count(*) premiums, sum(m.premium - m.commission) amount
+                        select i.id insurerId, i.name insurer, count(*) premiums, sum(m.premium - m.commission + m.levies) amount
                         from ins_premium m join ins_policy p on p.id = m.policy_id join ins_insurer i on i.id = p.insurer_id join trade_document d on d.id = m.invoice_id
-                        where p.company_id = ? and p.tenant_id = ? and m.remittance_id is null and d.status = 'POSTED' and d.settled >= d.total
+                        where p.company_id = ? and p.tenant_id = ? and m.remittance_id is null and d.status = 'POSTED' and (m.is_credit or d.settled >= d.total)
                         group by i.id, i.name order by i.name""").params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "paid", jdbc.sql("""
                         select r.id, i.name insurer, cast(r.paid_on as char) paidOn, r.amount, r.reference from ins_remittance r join ins_insurer i on i.id = r.insurer_id
@@ -272,8 +242,8 @@ class InsuranceController {
             throw ApiException.bad("Choose the bank or cash account it was paid from");
         }
         List<Map<String, Object>> rows = jdbc.sql("""
-                        select m.id, m.premium - m.commission net from ins_premium m join ins_policy p on p.id = m.policy_id join trade_document d on d.id = m.invoice_id
-                        where p.company_id = ? and p.tenant_id = ? and p.insurer_id = ? and m.remittance_id is null and d.status = 'POSTED' and d.settled >= d.total for update""")
+                        select m.id, m.premium - m.commission + m.levies net from ins_premium m join ins_policy p on p.id = m.policy_id join trade_document d on d.id = m.invoice_id
+                        where p.company_id = ? and p.tenant_id = ? and p.insurer_id = ? and m.remittance_id is null and d.status = 'POSTED' and (m.is_credit or d.settled >= d.total) for update""")
                 .params(c.companyId(), c.tenantId(), r.insurerId()).query().listOfRows();
         BigDecimal total = rows.stream().map(x -> (BigDecimal) x.get("net")).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (total.signum() <= 0) {
