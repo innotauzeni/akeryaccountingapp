@@ -65,6 +65,18 @@ In the browser's developer tools turn the network off (or unplug the cable), sel
 
 **Print X report**. Then count the drawer and type one dollar less than expected. *Say:* "It tells her she is short, posts the shortage where the owner can see it, and keeps the Z report of the shift."
 
+### Supermarket and retail extras (show live, about 5 minutes)
+
+The video was recorded before these. Set them up beforehand, or while the client watches.
+
+- **Offer:** add *buy 2 get 1 free* on bread under Promotions, scan three: the till takes it off by itself.
+- **Loyalty:** switch it on in Retail Settings, give a card, scan it, show points earned on the slip and then spent.
+- **Swipe:** a payment method of kind CARD asks for the slip reference.
+- **Voucher:** sell one, then pay with it.
+- **On account:** give a customer a credit limit and sell to them.
+
+*Do not promise:* a direct connection to a card machine or mobile-money push (the cashier types the reference), lay-by, supervisor PIN approval at the till, a customer display or a receipt-printer driver.
+
 ## 5. Accounting in plain words
 
 - **Float:** the cash already in the drawer when the day starts.
@@ -91,5 +103,5 @@ In the browser's developer tools turn the network off (or unplug the cable), sel
 ## 7. What to offer, and what not to promise
 
 - **Offer:** the Point of Sale as part of the Sales plan; training a cashier takes about ten minutes.
-- **Do not promise** a built-in receipt printer driver (it prints through the browser to any printer), cash drawer pop-up, customer display, loyalty points or table service for restaurants. Say they are not part of it yet.
+- **Do not promise** a built-in receipt printer driver (it prints through the browser to any printer), cash drawer pop-up, customer display or table service for restaurants. Say they are not part of it yet.
 - **Do not promise** that offline mode can sell a product with a price set after the list was loaded, or take a new customer, while offline.

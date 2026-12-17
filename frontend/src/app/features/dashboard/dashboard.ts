@@ -51,6 +51,7 @@ const QUICK = [
       }
       @if (session.can('LON.RISK.VIEW')) { <div class="mb-6"><app-lending-panel /></div> }
 
+      @if (session.can('AR.INVOICE.VIEW') || session.can('AP.BILL.VIEW')) {
       <div class="card mb-4 flex flex-wrap items-center gap-2">
         <span class="mr-2 font-semibold text-slate-500">Sales and purchases</span>
         @for (p of periods; track p.key) { <button [class]="period() === p.key ? 'btn' : 'btn-light'" (click)="pick(p.key)">{{ p.label }}</button> }
@@ -60,6 +61,7 @@ const QUICK = [
         <input type="date" class="input !w-auto" aria-label="To date" [(ngModel)]="to" />
         <button class="btn" (click)="period.set('custom'); load()">Apply</button>
       </div>
+      }
 
       <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         @for (c of data()?.cards; track c.key) {

@@ -17,7 +17,11 @@ import java.util.Locale;
 public class SignupService {
     public record Signup(String organisationName, String companyName, String baseCurrency, Long businessCategoryId,
                          String fullName, String username, String email, String password,
-                         boolean platform) {
+                         boolean platform, java.util.List<String> modules) {
+        public Signup(String organisationName, String companyName, String baseCurrency, Long businessCategoryId, String fullName, String username, String email,
+                      String password, boolean platform) {
+            this(organisationName, companyName, baseCurrency, businessCategoryId, fullName, username, email, password, platform, java.util.List.of());
+        }
     }
 
     private final TenantRepository tenants;
@@ -31,10 +35,13 @@ public class SignupService {
     private final TransactionTemplate transaction;
     private final com.telaccount.accounting.platform.numbering.NumberingService numbering;
     private final com.telaccount.accounting.platform.billing.Licence licence;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     SignupService(TenantRepository tenants, CompanyRepository companies, BranchRepository branches, RoleRepository roles,
                   AppUserRepository users, UserBranchAccessRepository access, CurrencyRepository currencies,
-                  PasswordService passwords, TransactionTemplate transaction, com.telaccount.accounting.platform.numbering.NumberingService numbering, com.telaccount.accounting.platform.billing.Licence licence) {
+                  PasswordService passwords, TransactionTemplate transaction, com.telaccount.accounting.platform.numbering.NumberingService numbering, com.telaccount.accounting.platform.billing.Licence licence,
+                  org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        this.jdbc = jdbc;
         this.licence = licence;
         this.tenants = tenants;
         this.companies = companies;
@@ -59,6 +66,10 @@ public class SignupService {
         if (!currencies.existsByCodeAndActiveTrue(in.baseCurrency())) {
             throw ApiException.bad("Unknown currency");
         }
+        java.util.List<String> chosen = in.modules() == null ? java.util.List.of() : in.modules();
+        if (!chosen.stream().allMatch(com.telaccount.accounting.platform.billing.BusinessChoices::known)) {
+            throw ApiException.bad("Unknown module");
+        }
         String hash = passwords.hash(in.password());
         Tenant tenant = new Tenant();
         tenant.setName(in.organisationName());
@@ -74,6 +85,35 @@ public class SignupService {
         }
         if (!in.platform()) {
             licence.startTrial(tenantId);
+            if (!chosen.isEmpty()) {
+                licence.choose(tenantId, chosen);
+            }
+        }
+    }
+
+    /** The standard chart of accounts and this year's periods, so that posting works from the first day. */
+    private void books(long tenant, long company) {
+        java.util.Map<String, Long> ids = new java.util.HashMap<>();
+        // parents sort before their children by code
+        for (java.util.Map<String, Object> t : jdbc.sql("select t.code, t.name, t.account_type type, t.parent_code parent, t.postable, c.id category from account_template t "
+                + "left join account_category c on c.name = t.category and c.account_type = t.account_type order by t.code").query().listOfRows()) {
+            var key = new org.springframework.jdbc.support.GeneratedKeyHolder();
+            jdbc.sql("insert into account (tenant_id, company_id, code, name, account_type, parent_id, postable, category_id, uuid, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, uuid(), utc_timestamp(6))")
+                    .params(java.util.Arrays.asList(tenant, company, t.get("code"), t.get("name"), t.get("type"), ids.get((String) t.get("parent")), t.get("postable"), t.get("category"))).update(key);
+            ids.put((String) t.get("code"), key.getKey().longValue());
+        }
+        var month = java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
+        java.time.LocalDate first = java.time.LocalDate.now().withDayOfYear(1);
+        // this year and the next, so that nothing stops working on the first of January
+        for (java.time.LocalDate start : java.util.List.of(first, first.plusYears(1))) {
+            var year = new org.springframework.jdbc.support.GeneratedKeyHolder();
+            jdbc.sql("insert into fiscal_year (tenant_id, company_id, name, start_date, end_date, uuid, created_at) values (?, ?, ?, ?, ?, uuid(), utc_timestamp(6))")
+                    .params(tenant, company, "FY" + start.getYear(), start, start.plusYears(1).minusDays(1)).update(year);
+            for (int i = 0; i < 12; i++) {
+                java.time.LocalDate from = start.plusMonths(i);
+                jdbc.sql("insert into accounting_period (tenant_id, company_id, fiscal_year_id, name, start_date, end_date, uuid, created_at) values (?, ?, ?, ?, ?, ?, uuid(), utc_timestamp(6))")
+                        .params(tenant, company, year.getKey().longValue(), month.format(from), from, from.plusMonths(1).minusDays(1)).update();
+            }
         }
     }
 
@@ -93,6 +133,11 @@ public class SignupService {
         branch.setName("Head Office");
         branch.setHeadOffice(true);
         branches.save(branch);
+
+        // Someone who does not want the accounting screens still needs books behind what they do choose.
+        if (in.modules() != null && !in.modules().isEmpty() && !in.modules().contains("ACCOUNTING")) {
+            books(tenantId, company.getId());
+        }
 
         Role role = new Role();
         role.setName("Super Admin");

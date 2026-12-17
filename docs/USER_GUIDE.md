@@ -1652,3 +1652,29 @@ Shows the plan and its status (with the trial end date), **users and branches us
 
 **Document Lists** holds the document types. **Document Audit Trail** shows who did what, when and from where. The bell shows documents waiting for you, and the library shows those expiring within 60 days.
 
+## 117. Retail at the till: cards, offers, loyalty, vouchers, accounts and scales
+
+**Payment methods** (**Settings → Payment Methods**). Add EcoCash, Swipe, bank transfer and so on, each with the account its money goes into. **Kind at the till** = CARD for a swipe machine; the till then asks for the slip reference, which is kept and printed. Tick **Cashier must type the reference** for any other method. The till does not talk to the card machine: take the payment on the machine first, then type its reference.
+
+**Promotions and coupons** (**Sales → Promotions & Coupons**). PERCENT (value % off), AMOUNT (value off each item), MULTIBUY (buy N for a price), BUY_GET (buy N get M free). Limit one to a product or a category, to dates, days of the week or hours. With a **coupon code** it applies only when the cashier types the code. The till picks the best offer for each line (offers are not added together, and a bigger manual discount wins). Offline, sales are taken without offers.
+
+**Loyalty** (**Sales → Retail Settings**). Switch it on and set points per 1 spent, what a point is worth and the smallest balance that can be used. Give cards with **New card** at the till or under **Loyalty Members**. Scan the card into the search box, or choose the customer. **Loyalty points** then appears as a way to pay.
+
+**Gift vouchers.** **Sell voucher** at the till takes the money and gives a number (valid one year). To spend it, type the number under **Gift voucher**. Any balance stays on it.
+
+**Selling on account.** Set a **credit limit** on the customer. **On account** then appears at the till, and the system refuses to go over the limit. They pay later with a receipt.
+
+**Returns.** Money is only given back up to what was paid in money. The rest goes back as a **gift voucher**, or comes **off the account** for sales on account. Points earned on returned goods are taken back.
+
+**Weighing scale.** In Retail Settings give the two digits your scale's labels start with. Scanning a label adds the item with its weight.
+
+**In the books.** Unused vouchers and points are money the shop owes (accounts 2290 and 2291); points given cost 6780. The accounts are made the first time they are needed.
+
+## 118. Choosing modules, and giving change other ways
+
+**At sign-up** a new organisation ticks what it needs (lending, school fees, point of sale and so on) and sees only that, plus users, organisation, settings and audit. If Accounting is not ticked, the chart of accounts and this year and next are still made, and every transaction posts to them behind the scenes. A school, rental or transport business also gets the invoice, receipt and customer screens it needs. With only one module, its screens are listed directly in the sidebar.
+
+**Switching on more** (system owner): **Licensing → Organisations → Menu modules** on the client's row, tick what they should see, or **Everything the plan allows**. Approving a client's module request under Licensing also switches it on. A plan's limits still apply. Organisations that existed before this keep everything.
+
+**Change at the till.** On each payment method that may be used to hand back change (**Settings → Payment Methods**: EcoCash, InnBucks, Airtime…), tick **The till may give change this way**. Make Airtime a method whose account holds your airtime stock. When change is due, open **No small change? Give it another way**, enter how much goes each way (**Gift voucher** keeps it as a shop voucher) and the phone number where asked. The system does **not** send the money or airtime: send it from your phone or agent line first, then record it. The notes stay in the drawer, the wallet or airtime account is reduced, and the slip shows it.
+

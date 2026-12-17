@@ -300,10 +300,36 @@ export const RESOURCES: Resource[] = [
     ],
   },
   {
+    key: 'pos-promotions', code: 'POS.PROMO', title: 'Promotions and coupons', subtitle: 'Offers the till applies by itself. PERCENT: value % off. AMOUNT: value off each. MULTIBUY: buy N for value. BUY_GET: buy N get M free. A coupon code makes it apply only when typed.', url: '/api/pos/promotions',
+    create: true, edit: true, search: 'Search offers', optionsUrl: '/api/pos/promotions/options',
+    columns: [col('name', 'Offer'), col('kind', 'Kind'), col('value', 'Value'), col('appliesTo', 'Applies to'), col('couponCode', 'Coupon'), col('startsOn', 'From'), col('endsOn', 'To'), activeColumn],
+    fields: [
+      { key: 'name', label: 'Name (shown on the slip)', required: true }, { key: 'kind', label: 'Kind', type: 'select', options: ['PERCENT', 'AMOUNT', 'MULTIBUY', 'BUY_GET'], required: true },
+      { key: 'value', label: 'Percent off, amount off each, or bundle price', type: 'number' }, { key: 'buyQty', label: 'How many to buy (bundles)', type: 'number' }, { key: 'getQty', label: 'How many free (BUY_GET)', type: 'number' },
+      { key: 'productId', label: 'Only this product (empty = all)', type: 'select', options: 'products' }, { key: 'categoryId', label: 'Only this category (empty = all)', type: 'select', options: 'categories' },
+      { key: 'couponCode', label: 'Coupon code (empty = automatic)' }, { key: 'startsOn', label: 'First day', type: 'date' }, { key: 'endsOn', label: 'Last day', type: 'date' },
+      { key: 'fromTime', label: 'From time (HH:MM, happy hour)' }, { key: 'toTime', label: 'To time (HH:MM)' }, { key: 'weekdays', label: 'Days (1=Mon … 7=Sun, e.g. 67; empty = every day)' }, active],
+  },
+  {
+    key: 'loyalty-members', code: 'POS.LOYALTY', title: 'Loyalty members', subtitle: 'Customers with a card, and their points', url: '/api/pos/loyalty',
+    create: true, edit: false, search: 'Search name, card or phone', optionsUrl: '/api/pos/loyalty/options',
+    columns: [col('name', 'Customer'), col('cardNo', 'Card'), col('phone', 'Phone'), col('points', 'Points'), col('joinedAt', 'Joined')],
+    fields: [{ key: 'customerId', label: 'Existing customer (or leave empty and type a name)', type: 'select', options: 'customers' }, { key: 'name', label: 'New customer name' }, { key: 'phone', label: 'Phone' }, { key: 'cardNo', label: 'Card number', required: true }],
+  },
+  {
+    key: 'gift-vouchers', code: 'POS.VOUCHER', title: 'Gift vouchers', subtitle: 'Sold at the till with Sell voucher; the balance is what the shop still owes', url: '/api/pos/vouchers',
+    create: false, edit: false, search: 'Search number or seller',
+    columns: [col('code', 'Voucher'), col('currency', 'Currency'), col('amount', 'Sold for'), col('balance', 'Left'), col('expiresOn', 'Valid to'), col('issuedBy', 'Sold by'), col('issuedAt', 'Sold')],
+    fields: [],
+  },
+  {
     key: 'payment-methods', code: 'SET.PAYMETHOD', title: 'Payment methods', subtitle: 'Cash, transfer, EcoCash, swipe: and the account each normally goes through', url: '/api/payment-methods',
     create: true, edit: true, search: 'Search method', optionsUrl: LEDGER,
-    columns: [col('name', 'Method'), col('account', 'Usual account'), activeColumn],
-    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'accountId', label: 'Usual bank or cash account', type: 'select', options: 'accounts' }, active],
+    columns: [col('name', 'Method'), col('account', 'Usual account'), col('posKind', 'At the till'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'accountId', label: 'Usual bank or cash account', type: 'select', options: 'accounts' },
+      { key: 'posKind', label: 'Kind at the till (CARD = swipe machine)', type: 'select', options: ['CARD', 'MOBILE', 'BANK', 'OTHER'] },
+      { key: 'needsReference', label: 'Cashier must type the slip or transaction reference', type: 'checkbox' },
+      { key: 'givesChange', label: 'The till may give change this way (airtime, EcoCash, InnBucks…)', type: 'checkbox' }, active],
   },
   {
     key: 'bank-accounts', code: 'CSH.BANK', title: 'Bank accounts', subtitle: 'Your banks, cash boxes and mobile wallets, with what each holds', url: '/api/bank-accounts',

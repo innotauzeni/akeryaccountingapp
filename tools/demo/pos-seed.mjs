@@ -53,6 +53,7 @@ const bill = await must('bill', call('POST', '/api/trade/bills', { partyId: opti
   lines: products.map(([code, name, cost]) => ({ productId: pid(code), description: name, quantity: 100, unitPrice: cost, taxCodeId: taxId })) }));
 if (bill.body?.id) await must('post bill', call('POST', `/api/trade/bills/${bill.body.id}/post`));
 
+await must('account customer', call('POST', '/api/customers', { name: 'Kopje School', paymentTermsDays: 30, creditLimit: 200, active: true }));
 await must('ecocash', call('POST', '/api/payment-methods', { name: 'EcoCash', accountId: acc('1110'), active: true }));
 await must('expense account', call('POST', '/api/accounts', { code: '6490', name: 'Shop running costs', accountType: 'EXPENSE', postable: true, active: true }));
 

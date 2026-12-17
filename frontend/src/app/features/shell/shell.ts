@@ -39,6 +39,13 @@ function listOf(url: string): string {
               </a>
               @for (section of me.menu; track section.code) {
                 <div class="px-3 pt-5 pb-1.5 text-[10px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">{{ section.name }}</div>
+                @if (section.code === 'FINANCE' && section.modules.length === 1) {
+                  <!-- only one part of the system: its screens are listed straight away -->
+                  @for (item of section.modules[0].items; track item.code) {
+                    <a [routerLink]="item.route" routerLinkActive="nav-active" [routerLinkActiveOptions]="{ exact: isParent(item, section.modules[0]) }" class="nav-main">
+                      <app-icon [name]="section.modules[0].icon" class="!h-[18px] !w-[18px]" /><span class="mr-auto truncate">{{ item.name }}</span></a>
+                  }
+                } @else {
                 @for (module of section.modules; track module.code) {
                   <button class="nav-main" [class.bg-white/10]="open().has(module.code)" (click)="toggleModule(module.code)"
                     [attr.aria-expanded]="open().has(module.code)" [title]="module.name">
@@ -69,6 +76,7 @@ function listOf(url: string): string {
                       }
                     </div>
                   }
+                }
                 }
               }
             </nav>

@@ -12,6 +12,9 @@ import { receipt, Till } from './receipt';
 
 interface Product { id: number; code: string; name: string; barcode: string | null; price: number; trackStock: boolean; taxRate: number; quantity: number | null; category: string | null; hsCode: string | null }
 interface Line { product: Product; quantity: number; unitPrice: number; discount: number }
+interface Method { name: string; currency: string | null; kind?: string; needsReference?: boolean | number; givesChange?: boolean | number }
+interface Offer { productId: number; name: string; saved: number; discountPercent: number }
+interface Shopper { name: string; creditLimit: number; owing: number; points: number | null; cardNo?: string; pointsWorth?: number; canRedeem?: boolean }
 interface Summary { cash: { currency: string; opening: number; expected: number }[]; methods: { method: string; currency: string; amount: number }[]; sales: { id: number; number: string; currency: string; total: number; voided: boolean; createdAt: string; fiscalised: number | boolean }[] }
 
 interface Queued { ref: string; tillId: number; label: string; at: string; body: any; error?: string }
@@ -54,6 +57,7 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
         <button class="btn-light" (click)="park()" [disabled]="!cart().length" title="Keep this sale aside (F8)">Park</button>
         <button class="btn-light" (click)="openHolds()">Parked ({{ holds().length }})</button>
         @if (session.can('POS.SALE.REVERSE')) { <button class="btn-light" (click)="openReturns()">Returns</button> }
+        <button class="btn-light" (click)="openVoucher()">Sell voucher</button>
         <button class="btn-light" (click)="openCash()">Cash in/out</button>
         <button class="btn-light" (click)="showShift()">Sales & cash-up</button>
       </div>
@@ -99,6 +103,7 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
                   <div class="font-semibold tabular-nums">{{ gross(l) | number: '1.2-2' }}</div>
                   <button class="btn-icon !p-1 !text-red-600" aria-label="Remove" (click)="remove(l)">×</button>
                 </div>
+                @if (offers()[l.product.id]; as o) { <div class="text-xs font-medium text-emerald-700">{{ o.name }}: saves {{ o.saved | number: '1.2-2' }}</div> }
                 <div class="mt-1 flex items-center gap-1 text-xs text-slate-500">
                   <button class="btn-light !px-2.5 !py-1" aria-label="One less" (click)="change(l, 'quantity', l.quantity - 1)">−</button>
                   <input type="number" step="any" min="0" class="input !w-16 !px-1 !py-1 text-center" aria-label="Quantity" [ngModel]="l.quantity" (ngModelChange)="change(l, 'quantity', $event)" />
@@ -115,14 +120,34 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
           <div class="space-y-2 border-t-2 border-slate-200 p-3 dark:border-slate-700">
             <div class="flex justify-between text-slate-500"><span>Tax {{ till()!.pricesIncludeTax ? '(included)' : '' }}</span><span class="tabular-nums">{{ totals().tax | number: '1.2-2' }}</span></div>
             <div class="flex justify-between text-3xl font-bold"><span>{{ currency() }}</span><span class="tabular-nums">{{ totals().total | number: '1.2-2' }}</span></div>
-            <label class="block"><span class="label">Customer</span><select class="input" name="customer" [(ngModel)]="customerId"><option [ngValue]="null">Walk-in</option>@for (c of customers(); track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+            <div class="flex gap-2"><input class="input" name="coupon" [(ngModel)]="coupon" (change)="requote()" placeholder="Coupon code" aria-label="Coupon code" maxlength="30" />
+              <button type="button" class="btn-light whitespace-nowrap" (click)="openJoin()">New card</button></div>
+            <label class="block"><span class="label">Customer (or scan their loyalty card)</span><select class="input" name="customer" [ngModel]="customerId" (ngModelChange)="chooseCustomer($event)"><option [ngValue]="null">Walk-in</option>@for (c of customers(); track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+            @if (shopper(); as sh) {
+              <p class="text-xs text-slate-500">@if (sh.points !== null) { Card {{ sh.cardNo }}: {{ sh.points | number: '1.0-2' }} points, worth {{ sh.pointsWorth | number: '1.2-2' }}. } @if (sh.creditLimit > 0) { Owes {{ sh.owing | number: '1.2-2' }} of {{ sh.creditLimit | number: '1.2-2' }}. }</p>
+            }
             @for (m of tenders(); track m) {
               <div class="flex items-center gap-2"><span class="w-28">{{ m }}</span>
                 <input type="number" step="any" min="0" class="input text-right" [attr.aria-label]="m + ' received'" [ngModel]="paid()[m] ?? null" (ngModelChange)="pay(m, $event)" />
                 <button class="btn-light !px-2" (click)="exact(m)">Exact</button></div>
+              @if (needsRef(m) && (paid()[m] ?? 0) > 0) { <input class="input" [attr.name]="'ref' + m" [name]="'ref' + m" [(ngModel)]="references[m]" [placeholder]="m === 'Gift voucher' ? 'Voucher number (GV-…)' : m + ' slip or transaction reference'" [attr.aria-label]="m + ' reference'" maxlength="60" /> }
             }
             <div class="flex justify-between text-lg font-semibold" [class.text-red-600]="balance() < 0" [class.text-emerald-600]="balance() >= 0">
               <span>{{ balance() < 0 ? 'Still due' : 'Change' }}</span><span class="tabular-nums">{{ abs(balance()) | number: '1.2-2' }}</span></div>
+            @if (balance() > 0) {
+              <details class="rounded-lg border border-slate-200 p-2 dark:border-slate-700" [open]="changeOpen" (toggle)="changeOpen = $any($event.target).open">
+                <summary class="cursor-pointer text-sm font-medium">No small change? Give it another way</summary>
+                <div class="mt-2 space-y-2">
+                  @for (m of changeMethods(); track m) {
+                    <div class="flex items-center gap-2"><span class="w-28 text-sm">{{ m }}</span>
+                      <input type="number" step="any" min="0" class="input text-right" [attr.aria-label]="'Change as ' + m" [attr.name]="'chg' + m" [name]="'chg' + m" [(ngModel)]="changeAs[m]" />
+                      <button type="button" class="btn-light !px-2" (click)="allChange(m)">All</button></div>
+                    @if (changeRef(m) && changeAs[m]) { <input class="input" [attr.aria-label]="m + ' number for the change'" [attr.name]="'chgref' + m" [name]="'chgref' + m" [(ngModel)]="changeRefs[m]" placeholder="Phone number or reference" maxlength="60" /> }
+                  } @empty { <p class="text-xs text-slate-500">Tick “may give change this way” on a payment method.</p> }
+                  <p class="text-sm font-semibold">Cash to hand back: {{ cashChange() | number: '1.2-2' }}</p>
+                </div>
+              </details>
+            }
             <button class="btn w-full !py-3 text-lg" [disabled]="!cart().length || balance() < 0 || busy()" (click)="complete()">{{ busy() ? 'Working…' : 'Complete sale' }}</button>
           </div>
         </div>
@@ -172,7 +197,7 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
     @if (panel(); as p) {
       <div class="modal-backdrop">
         <div class="modal max-w-2xl" role="dialog" aria-modal="true" [attr.aria-label]="p">
-          <div class="modal-head"><h2 class="mr-auto text-xl font-bold">{{ p === 'holds' ? 'Parked sales' : p === 'returns' ? 'Take goods back' : 'Cash in and out of the drawer' }}</h2>
+          <div class="modal-head"><h2 class="mr-auto text-xl font-bold">{{ p === 'holds' ? 'Parked sales' : p === 'returns' ? 'Take goods back' : p === 'voucher' ? 'Sell a gift voucher' : p === 'join' ? 'New loyalty card' : 'Cash in and out of the drawer' }}</h2>
             <button class="modal-close" aria-label="Close" (click)="panel.set(null)"><app-icon name="x" class="!h-5 !w-5" /></button></div>
           <div class="space-y-3 overflow-y-auto px-6 py-5">
             @if (p === 'holds') {
@@ -206,11 +231,30 @@ const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
                   </div>
                 }
                 <label class="block"><span class="label">Pay the customer back with</span>
-                  <select class="input" name="retmethod" [(ngModel)]="retMethod"><option>Cash</option>@for (m of returnable()!.methods; track m) { @if (m !== 'Cash') { <option>{{ m }}</option> } }</select></label>
+                  <select class="input" name="retmethod" [(ngModel)]="retMethod"><option>Cash</option><option>Gift voucher</option><option>On account</option>@for (m of returnable()!.methods; track m) { @if (m !== 'Cash') { <option>{{ m }}</option> } }</select></label>
                 <label class="block"><span class="label">Why is it coming back?</span><input class="input" name="retreason" [(ngModel)]="retReason" maxlength="160" placeholder="Damaged, wrong size, changed mind…" /></label>
                 <div class="flex justify-end gap-2"><button class="btn-light" (click)="returnable.set(null)">Back</button>
                   <button class="btn" [disabled]="!retReason.trim() || !returnItems().length" (click)="giveBack()">Give back the money</button></div>
               }
+            }
+            @if (p === 'voucher') {
+              @if (issued(); as v) {
+                <div class="text-center"><p class="text-slate-500">Write this number on the voucher</p><p class="font-mono text-3xl font-bold">{{ v.code }}</p><p>{{ base() }} {{ v.amount | number: '1.2-2' }}, valid to {{ v.expiresOn }}</p></div>
+              } @else {
+                <label class="block"><span class="label">Value ({{ base() }})</span><input type="number" step="any" min="0" class="input" name="voucheramount" [(ngModel)]="voucherAmount" /></label>
+                <label class="block"><span class="label">Paid with</span><select class="input" name="vouchermethod" [(ngModel)]="voucherMethod"><option>Cash</option>@for (m of methods(); track m.name) { @if (m.name !== 'Cash') { <option>{{ m.name }}</option> } }</select></label>
+                @if (voucherMethod !== 'Cash') { <label class="block"><span class="label">Slip or transaction reference</span><input class="input" name="voucherref" [(ngModel)]="voucherReference" maxlength="60" /></label> }
+                <div class="flex justify-end"><button class="btn" [disabled]="!voucherAmount" (click)="sellVoucher()">Take the money and make the voucher</button></div>
+              }
+            }
+            @if (p === 'join') {
+              <label class="block"><span class="label">An existing customer</span><select class="input" name="joincustomer" [(ngModel)]="join.customerId"><option [ngValue]="null">No, a new one</option>@for (c of customers(); track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }</select></label>
+              @if (!join.customerId) {
+                <label class="block"><span class="label">Name</span><input class="input" name="joinname" [(ngModel)]="join.name" maxlength="150" /></label>
+                <label class="block"><span class="label">Phone</span><input class="input" name="joinphone" [(ngModel)]="join.phone" maxlength="40" /></label>
+              }
+              <label class="block"><span class="label">Card number (scan the card)</span><input class="input" name="joincard" [(ngModel)]="join.cardNo" maxlength="30" /></label>
+              <div class="flex justify-end"><button class="btn" [disabled]="!join.cardNo.trim() || (!join.customerId && !join.name.trim())" (click)="saveJoin()">Give the card</button></div>
             }
             @if (p === 'cash') {
               <div class="grid gap-3 sm:grid-cols-2">
@@ -244,7 +288,7 @@ export class Sell implements OnInit, OnDestroy {
   readonly tills = signal<Till[]>([]);
   readonly till = signal<Till | null>(null);
   readonly products = signal<Product[]>([]);
-  readonly methods = signal<{ name: string; currency: string | null }[]>([]);
+  readonly methods = signal<Method[]>([]);
   readonly currencies = signal<{ code: string; rate: number }[]>([]);
   private readonly chosenCurrency = signal('');
   readonly customers = signal<{ id: number; name: string }[]>([]);
@@ -255,7 +299,20 @@ export class Sell implements OnInit, OnDestroy {
   readonly shift = signal<Summary | null>(null);
   readonly printing = signal<SheetData | null>(null);
   readonly fiscalDevice = signal(false);
-  readonly panel = signal<'holds' | 'returns' | 'cash' | null>(null);
+  readonly panel = signal<'holds' | 'returns' | 'cash' | 'voucher' | 'join' | null>(null);
+  readonly offers = signal<Record<number, Offer>>({});
+  readonly shopper = signal<Shopper | null>(null);
+  readonly loyaltyOn = signal(false);
+  readonly issued = signal<{ code: string; amount: number; expiresOn: string } | null>(null);
+  private scalePrefix = '';
+  private quoted = true;
+  private quoting = 0;
+  coupon = '';
+  references: Record<string, string> = {};
+  voucherAmount: number | null = null;
+  voucherMethod = 'Cash';
+  voucherReference = '';
+  join = { customerId: null as number | null, name: '', phone: '', cardNo: '' };
   readonly holds = signal<Held[]>([]);
   readonly foundSales = signal<(FoundSale & { createdBy?: string })[]>([]);
   readonly returnable = signal<Returnable | null>(null);
@@ -271,7 +328,8 @@ export class Sell implements OnInit, OnDestroy {
   readonly base = computed(() => this.session.me()?.companies.find(c => c.id === this.session.me()?.companyId)?.baseCurrency ?? '');
   readonly currency = computed(() => this.chosenCurrency() || this.base());
   readonly rate = computed(() => this.currencies().find(c => c.code === this.currency())?.rate ?? 1);
-  readonly tenders = computed(() => ['Cash', ...this.methods().filter(m => m.name !== 'Cash' && (!m.currency || m.currency === this.currency())).map(m => m.name)]);
+  readonly tenders = computed(() => ['Cash', ...this.methods().filter(m => m.name !== 'Cash' && (!m.currency || m.currency === this.currency())).map(m => m.name), 'Gift voucher',
+    ...(this.shopper()?.canRedeem ? ['Loyalty points'] : []), ...((this.shopper()?.creditLimit ?? 0) > 0 ? ['On account'] : [])]);
   readonly found = computed(() => {
     const q = this.query().trim().toLowerCase();
     return this.products().filter(p => !q || `${p.name} ${p.code} ${p.barcode ?? ''}`.toLowerCase().includes(q)).slice(0, 60);
@@ -353,7 +411,7 @@ export class Sell implements OnInit, OnDestroy {
   }
 
   private async loadProducts(): Promise<void> {
-    type Options = { products: Product[]; methods: { name: string; currency: string | null }[]; customers: { id: number; name: string }[]; currencies: { code: string; rate: number }[]; fiscal: boolean; needsHsCode: boolean };
+    type Options = { loyalty?: boolean; scalePrefix?: string; products: Product[]; methods: Method[]; customers: { id: number; name: string }[]; currencies: { code: string; rate: number }[]; fiscal: boolean; needsHsCode: boolean };
     const key = 'akery-pos-products-' + this.till()!.id;
     let o: Options;
     try {
@@ -373,6 +431,8 @@ export class Sell implements OnInit, OnDestroy {
     this.products.set(o.products);
     this.methods.set(o.methods);
     this.customers.set(o.customers);
+    this.loyaltyOn.set(!!o.loyalty);
+    this.scalePrefix = o.scalePrefix ?? '';
   }
 
   private focus(): void {
@@ -393,17 +453,36 @@ export class Sell implements OnInit, OnDestroy {
     const q = this.query().trim().toLowerCase();
     if (!q) return;
     const exact = this.products().find(p => p.barcode?.toLowerCase() === q || p.code.toLowerCase() === q);
+    // A scale prints the item and its weight in the barcode: prefix, 5-digit item, 5-digit grams, check digit.
+    if (!exact && this.scalePrefix && q.length === 13 && q.startsWith(this.scalePrefix)) {
+      const weighed = this.products().find(p => p.barcode === q.slice(2, 7) || p.code === q.slice(2, 7));
+      const grams = +q.slice(7, 12);
+      if (weighed && grams > 0) {
+        const line = this.cart().find(l => l.product.id === weighed.id);
+        if (line) this.change(line, 'quantity', Math.round((line.quantity + grams / 1000) * 1000) / 1000);
+        else { this.cart.update(c => [...c, { product: weighed, quantity: grams / 1000, unitPrice: this.priceOf(weighed), discount: 0 }]); this.requote(); }
+        this.query.set('');
+        return;
+      }
+    }
     const pick = exact ?? (this.found().length === 1 ? this.found()[0] : null);
     if (pick) {
       this.add(pick);
       this.query.set('');
+    } else if (this.loyaltyOn() && !this.found().length) {
+      const typed = this.query().trim();
+      void this.run(async () => {
+        const found = await firstValueFrom(this.http.get<{ customerId: number }>(`/api/pos/loyalty/card/${encodeURIComponent(typed)}`));
+        this.query.set('');
+        await this.chooseCustomer(found.customerId);
+      });
     }
   }
 
   add(p: Product): void {
     const line = this.cart().find(l => l.product.id === p.id);
     if (line) this.change(line, 'quantity', line.quantity + 1);
-    else this.cart.update(c => [...c, { product: p, quantity: 1, unitPrice: this.priceOf(p), discount: 0 }]);
+    else { this.cart.update(c => [...c, { product: p, quantity: 1, unitPrice: this.priceOf(p), discount: 0 }]); this.requote(); }
   }
 
   /** Converted from the base price at the day's rate, rounded as the server does. */
@@ -416,19 +495,105 @@ export class Sell implements OnInit, OnDestroy {
     this.chosenCurrency.set(code);
     this.paid.set({});
     this.cart.update(c => c.map(l => ({ ...l, unitPrice: this.priceOf(l.product) })));
+    this.requote();
   }
 
   change(line: Line, key: 'quantity' | 'unitPrice' | 'discount', value: number): void {
     if (key === 'quantity' && value !== null && value <= 0) return this.remove(line);
     this.cart.update(c => c.map(l => l.product.id === line.product.id ? { ...l, [key]: value ?? 0 } : l));
+    this.requote();
   }
 
   remove(line: Line): void {
     this.cart.update(c => c.filter(l => l.product.id !== line.product.id));
+    this.requote();
   }
 
   gross(l: Line): number {
-    return cents(l.quantity * l.unitPrice - cents((l.quantity * l.unitPrice * l.discount) / 100));
+    const discount = Math.max(l.discount, this.offers()[l.product.id]?.discountPercent ?? 0);
+    return cents(l.quantity * l.unitPrice - cents((l.quantity * l.unitPrice * discount) / 100));
+  }
+
+  /** Asks the server what today's offers take off this cart. */
+  requote(): void {
+    const turn = ++this.quoting;
+    const items = this.cart().filter(l => l.quantity > 0).map(l => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice }));
+    if (!items.length) { this.offers.set({}); return; }
+    firstValueFrom(this.http.post<Offer[]>('/api/pos/quote', { currencyCode: this.currency(), items, couponCode: this.coupon.trim() || null }))
+      .then(list => { if (turn === this.quoting) { this.quoted = true; this.offers.set(Object.fromEntries(list.map(o => [o.productId, o]))); } })
+      .catch(e => {
+        if (turn !== this.quoting) return;
+        this.quoted = false;
+        this.offers.set({});
+        if (!(e instanceof HttpErrorResponse && e.status === 0)) { this.coupon = ''; this.toast.error(message(e)); this.requote(); }
+      });
+  }
+
+  async chooseCustomer(id: number | null): Promise<void> {
+    this.customerId = id;
+    this.shopper.set(null);
+    this.paid.update(p => ({ ...p, 'Loyalty points': 0, 'On account': 0 }));
+    if (id) await this.run(async () => this.shopper.set(await firstValueFrom(this.http.get<Shopper>(`/api/pos/customers/${id}`))));
+  }
+
+  needsRef(method: string): boolean {
+    if (method === 'Gift voucher') return true;
+    const m = this.methods().find(x => x.name === method);
+    return !!m && (!!m.needsReference || m.kind === 'CARD');
+  }
+
+  changeOpen = false;
+  changeAs: Record<string, number | null> = {};
+  changeRefs: Record<string, string> = {};
+
+  /** Methods the shop may hand change back with, and a voucher of its own. */
+  changeMethods(): string[] {
+    return [...this.methods().filter(m => m.givesChange && (!m.currency || m.currency === this.currency())).map(m => m.name), ...(this.currency() === this.base() ? ['Gift voucher'] : [])];
+  }
+
+  changeRef(method: string): boolean {
+    return !!this.methods().find(m => m.name === method)?.needsReference;
+  }
+
+  private otherChange(): number {
+    return cents(Object.values(this.changeAs).reduce<number>((t, v) => t + (v || 0), 0));
+  }
+
+  cashChange(): number {
+    return cents(this.balance() - this.otherChange());
+  }
+
+  allChange(method: string): void {
+    this.changeAs[method] = null;
+    this.changeAs[method] = Math.max(0, this.cashChange());
+  }
+
+  openVoucher(): void {
+    this.issued.set(null);
+    this.voucherAmount = null;
+    this.voucherMethod = 'Cash';
+    this.voucherReference = '';
+    this.panel.set('voucher');
+  }
+
+  sellVoucher(): Promise<void> {
+    return this.run(async () => this.issued.set(await firstValueFrom(this.http.post<{ code: string; amount: number; expiresOn: string }>('/api/pos/vouchers',
+      { tillId: this.till()!.id, amount: this.voucherAmount, method: this.voucherMethod, reference: this.voucherReference }))));
+  }
+
+  openJoin(): void {
+    this.join = { customerId: this.customerId, name: '', phone: '', cardNo: '' };
+    this.panel.set('join');
+  }
+
+  saveJoin(): Promise<void> {
+    return this.run(async () => {
+      const out = await firstValueFrom(this.http.post<{ customerId: number }>('/api/pos/loyalty', { ...this.join, cardNo: this.join.cardNo.trim() }));
+      await this.loadProducts();
+      await this.chooseCustomer(out.customerId);
+      this.panel.set(null);
+      this.toast.success('Card given');
+    });
   }
 
   abs(n: number): number {
@@ -441,7 +606,9 @@ export class Sell implements OnInit, OnDestroy {
 
   exact(method: string): void {
     const others = Object.entries(this.paid()).filter(([m]) => m !== method).reduce((t, [, v]) => t + (v || 0), 0);
-    this.pay(method, Math.max(0, cents(this.totals().total - others)));
+    let due = Math.max(0, cents(this.totals().total - others));
+    if (method === 'Loyalty points') due = Math.min(due, cents((this.shopper()?.pointsWorth ?? 0)));
+    this.pay(method, due);
   }
 
   async complete(): Promise<void> {
@@ -449,36 +616,53 @@ export class Sell implements OnInit, OnDestroy {
     const body = {
       tillId: this.till()!.id, clientRef: this.reference, customerId: this.customerId, currencyCode: this.currency(),
       items: this.cart().map(l => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice, discountPercent: l.discount })),
-      tenders: Object.entries(this.paid()).filter(([, v]) => v > 0).map(([method, amount]) => ({ method, amount })),
+      tenders: Object.entries(this.paid()).filter(([, v]) => v > 0).map(([method, amount]) => ({ method, amount, reference: this.references[method]?.trim() || null })),
+      couponCode: this.coupon.trim() || null,
+      noPromotions: !this.quoted,
+      changeAs: this.balance() > 0 ? Object.entries(this.changeAs).filter(([, v]) => !!v && v > 0).map(([method, amount]) => ({ method, amount, reference: this.changeRefs[method]?.trim() || null })) : [],
     };
     const label = `${this.currency()} ${money(this.totals().total)}`;
     await this.run(async () => {
-      let sale: { id: number; changeGiven: number; fiscal: string; fiscalError?: string };
+      let sale: { id: number; changeGiven: number; fiscal: string; fiscalError?: string; changeAs?: { method: string; amount: number; code: string }[] };
       try {
-        sale = await firstValueFrom(this.http.post<{ id: number; changeGiven: number; fiscal: string; fiscalError?: string }>('/api/pos/sales', body));
+        sale = await firstValueFrom(this.http.post<typeof sale>('/api/pos/sales', body));
       } catch (e) {
         if (!(e instanceof HttpErrorResponse && e.status === 0)) throw e;
         // No connection: keep the sale on this computer. Its reference makes sending it later safe, even twice.
         this.enqueue({ ref: this.reference, tillId: body.tillId, label, at: new Date().toLocaleTimeString(), body });
         this.reference = crypto.randomUUID();
-        this.cart.set([]);
-        this.paid.set({});
-        this.customerId = null;
+        this.clearSale();
         this.offline.set(true);
         this.toast.success('No connection: the sale is saved and will be sent by itself. Give the customer the change shown.');
         return;
       }
       this.reference = crypto.randomUUID();
-      this.cart.set([]);
-      this.paid.set({});
-      this.customerId = null;
+      this.clearSale();
       // The sale stands even if ZIMRA could not be reached; it can be sent again from the shift list.
       if (sale.fiscal === 'FAILED') this.toast.error('Sold, but not fiscalised yet: ' + sale.fiscalError);
-      if (sale.changeGiven > 0) this.toast.success(`Change ${this.currency()} ${money(sale.changeGiven)}`);
+      if (sale.changeGiven > 0) {
+        const other = sale.changeAs ?? [];
+        const cash = cents(sale.changeGiven - other.reduce((t, x) => t + x.amount, 0));
+        this.toast.success([`Change ${this.currency()} ${money(sale.changeGiven)}`, ...(cash > 0 && other.length ? [`cash ${money(cash)}`] : []),
+          ...other.map(x => `${x.method} ${money(x.amount)}${x.code ? ' (' + x.code + ')' : ''}`)].join(' · '));
+      }
       await this.slip(sale.id);
       await this.loadProducts();
     });
     this.busy.set(false);
+  }
+
+  private clearSale(): void {
+    this.cart.set([]);
+    this.paid.set({});
+    this.offers.set({});
+    this.shopper.set(null);
+    this.customerId = null;
+    this.coupon = '';
+    this.references = {};
+    this.changeAs = {};
+    this.changeRefs = {};
+    this.changeOpen = false;
   }
 
   slip(id: number): Promise<void> {
@@ -583,9 +767,7 @@ export class Sell implements OnInit, OnDestroy {
     return this.run(async () => {
       const cart = JSON.stringify({ currency: this.currency(), customerId: this.customerId, lines: this.cart().map(l => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount })) });
       await firstValueFrom(this.http.post('/api/pos/holds', { tillId: this.till()!.id, label: label.trim(), cart }));
-      this.cart.set([]);
-      this.paid.set({});
-      this.customerId = null;
+      this.clearSale();
       this.reference = crypto.randomUUID();
       await this.loadHolds();
       this.toast.success('Parked. Recall it from Parked.');
@@ -609,7 +791,8 @@ export class Sell implements OnInit, OnDestroy {
       if (lines.length < saved.lines.length) this.toast.error('A product on it is no longer sold and was left out');
       this.cart.set(lines);
       this.paid.set({});
-      this.customerId = saved.customerId;
+      this.requote();
+      await this.chooseCustomer(saved.customerId);
       await firstValueFrom(this.http.delete(`/api/pos/holds/${h.id}`));
       await this.loadHolds();
       this.panel.set(null);
@@ -651,9 +834,9 @@ export class Sell implements OnInit, OnDestroy {
   giveBack(): Promise<void> {
     const r = this.returnable()!;
     return this.run(async () => {
-      const out = await firstValueFrom(this.http.post<{ refunded: number; currency: string; method: string; fiscalised: boolean }>(`/api/pos/sales/${r.sale.id}/return`,
+      const out = await firstValueFrom(this.http.post<{ refunded: number; currency: string; method: string; fiscalised: boolean; voucherCode: string }>(`/api/pos/sales/${r.sale.id}/return`,
         { tillId: this.till()!.id, items: this.returnItems(), method: this.retMethod, reason: this.retReason.trim() }));
-      this.toast.success(`Give back ${out.currency} ${money(out.refunded)} (${out.method})${out.fiscalised ? '. The sale was fiscalised: raise a fiscal credit note too' : ''}`);
+      this.toast.success(`Give back ${out.currency} ${money(out.refunded)} (${out.method})${out.voucherCode ? ' voucher ' + out.voucherCode : ''}${out.fiscalised ? '. The sale was fiscalised: raise a fiscal credit note too' : ''}`);
       this.returnable.set(null);
       this.panel.set(null);
       await this.loadProducts();

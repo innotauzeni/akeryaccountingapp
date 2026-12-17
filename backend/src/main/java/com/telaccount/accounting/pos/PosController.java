@@ -55,11 +55,17 @@ class PosController {
     }
 
     /** method is "Cash" or the name of one of the company's payment methods. */
-    record Tender(@NotBlank @Size(max = 60) String method, @NotNull @Positive @Digits(integer = 12, fraction = 4) BigDecimal amount) {
+    record Tender(@NotBlank @Size(max = 60) String method, @NotNull @Positive @Digits(integer = 12, fraction = 4) BigDecimal amount,
+                  @Size(max = 60) String reference) {
+    }
+
+    /** Part of the change handed back some other way than cash. */
+    record Change(@NotBlank @Size(max = 60) String method, @NotNull @Positive @Digits(integer = 12, fraction = 4) BigDecimal amount, @Size(max = 60) String reference) {
     }
 
     record SaleRequest(@NotNull Long tillId, @NotBlank @Size(max = 40) String clientRef, Long customerId, @Size(min = 3, max = 3) String currencyCode,
-                       @NotEmpty @Size(max = 200) List<@Valid @NotNull Item> items, @NotEmpty @Size(max = 6) List<@Valid @NotNull Tender> tenders) {
+                       @NotEmpty @Size(max = 200) List<@Valid @NotNull Item> items, @NotEmpty @Size(max = 6) List<@Valid @NotNull Tender> tenders,
+                       @Size(max = 30) String couponCode, Boolean noPromotions, @Size(max = 4) List<@Valid @NotNull Change> changeAs) {
     }
 
     record Till(long id, String name, long branchId, long cashAccountId, long customerId, boolean pricesIncludeTax, boolean active,
@@ -86,10 +92,12 @@ class PosController {
     private final FiscalController fiscal;
     private final LogService logs;
     private final TransactionTemplate transaction;
+    private final PosRetail retail;
 
     PosController(JdbcClient jdbc, EntityManager entities, TradeService trade, PaymentService payments, PostingService posting,
                   JournalService journals, PartyRepository parties, FiscalController fiscal, LogService logs,
-                  TransactionTemplate transaction) {
+                  TransactionTemplate transaction, PosRetail retail) {
+        this.retail = retail;
         this.jdbc = jdbc;
         this.entities = entities;
         this.trade = trade;
@@ -295,7 +303,8 @@ class PosController {
                 latestRate(other.currencyCode()).ifPresent(rate -> currencies.add(Map.of("code", other.currencyCode(), "rate", rate)));
             }
         }
-        return Map.of("currencies", currencies, "fiscal", fiscal.onPointOfSale(c.branchId()), "needsHsCode", needsHsCode(),
+        PosRetail.Setting shop = retail.setting();
+        return Map.of("loyalty", shop.loyaltyEnabled(), "scalePrefix", shop.scalePrefix() == null ? "" : shop.scalePrefix(), "currencies", currencies, "fiscal", fiscal.onPointOfSale(c.branchId()), "needsHsCode", needsHsCode(),
                 "products", jdbc.sql("""
                                 select p.id, p.code, p.name, p.barcode, p.sales_price price, p.hs_code hsCode, p.track_stock trackStock, coalesce(t.rate, 0) taxRate,
                                   b.quantity, g.name category
@@ -305,7 +314,7 @@ class PosController {
                                 where p.company_id = :company and p.tenant_id = :tenant and p.active and not p.is_deleted order by p.name limit 3000""")
                         .param("branch", c.branchId()).param("company", c.companyId()).param("tenant", c.tenantId()).query().listOfRows(),
                 // currency is null when the method's account takes any currency.
-                "methods", jdbc.sql("select m.name, a.currency_code currency from payment_method m join account a on a.id = m.account_id "
+                "methods", jdbc.sql("select m.name, a.currency_code currency, m.pos_kind kind, m.needs_reference needsReference, m.gives_change givesChange from payment_method m join account a on a.id = m.account_id "
                                 + "where m.company_id = ? and m.tenant_id = ? and m.active order by m.name")
                         .params(c.companyId(), c.tenantId()).query().listOfRows(),
                 "customers", jdbc.sql("select id, name from party where company_id = ? and tenant_id = ? and kind = 'CUSTOMER' and active and not is_deleted order by name")
@@ -358,6 +367,7 @@ class PosController {
         boolean mayPrice = c.permissions().contains("POS.SALE.EDIT");
         boolean needsHsCode = needsHsCode();
         List<TradeService.Line> lines = new ArrayList<>();
+        List<PosRetail.Priced> cart = new ArrayList<>();
         for (Item item : r.items()) {
             Product p = jdbc.sql("select id, name, sales_price, tax_code_id, sales_account_id, hs_code from product "
                             + "where id = ? and company_id = ? and tenant_id = ? and active and not is_deleted")
@@ -374,7 +384,19 @@ class PosController {
                 throw ApiException.forbidden("You may not change prices or give discounts");
             }
             lines.add(new TradeService.Line(p.id(), p.salesAccountId(), p.name(), item.quantity(), price, discount, p.taxCodeId()));
+            cart.add(new PosRetail.Priced(p.id(), item.quantity(), price));
         }
+        // Today's offers are applied here, by the system: the better of the offer and any discount the cashier gave, never both.
+        Map<Integer, PosRetail.Offer> offers = Boolean.TRUE.equals(r.noPromotions()) ? Map.of() : retail.offers(cart, rate, scale, r.couponCode());
+        List<PosRetail.Offer> applied = new ArrayList<>();
+        offers.forEach((i, offer) -> {
+            TradeService.Line was = lines.get(i);
+            BigDecimal given = r.items().get(i).discountPercent() == null ? BigDecimal.ZERO : r.items().get(i).discountPercent();
+            if (offer.discountPercent().compareTo(given) > 0) {
+                lines.set(i, new TradeService.Line(was.productId(), was.accountId(), was.description(), was.quantity(), was.unitPrice(), offer.discountPercent(), was.taxCodeId()));
+                applied.add(offer);
+            }
+        });
         long customer = r.customerId() == null ? till.customerId() : r.customerId();
         LocalDate today = LocalDate.now();
         TradeDocument invoice = trade.create(Kind.INVOICE, new TradeService.Draft(customer, today, today, currency, currency.equals(base) ? null : rate,
@@ -396,26 +418,125 @@ class PosController {
                 .params(c.tenantId(), till.shiftId(), invoice.getId(), r.clientRef(), currency, total, tendered, change, c.actor()).update();
         long sale = jdbc.sql("select id from pos_sale where tenant_id = ? and client_ref = ?").params(c.tenantId(), r.clientRef()).query(Long.class).single();
 
+        for (PosRetail.Offer offer : applied) {
+            jdbc.sql("insert into pos_sale_promo (sale_id, promotion_id, name, saved) values (?, ?, ?, ?)").params(sale, offer.promotionId(), offer.name(), offer.saved()).update();
+        }
+
         BigDecimal owing = total;
+        BigDecimal withPoints = BigDecimal.ZERO;
         // Other methods first; cash makes up the rest, and what is over goes back as change.
         for (Tender t : r.tenders().stream().sorted(Comparator.comparing((Tender x) -> x.method().equals("Cash"))).toList()) {
             BigDecimal amount = t.amount().min(owing);
             if (amount.signum() == 0) {
                 continue;
             }
+            if (t.method().equals("Loyalty points") || t.method().equals("Gift voucher") || t.method().equals("On account")) {
+                String kind, reference = t.reference();
+                Long journal = null;
+                TradeDocument open = entities.find(TradeDocument.class, invoice.getId());
+                if (t.method().equals("Loyalty points")) {
+                    kind = "POINTS";
+                    journal = retail.usePoints(sale, open, customer, amount);
+                    withPoints = withPoints.add(amount);
+                } else if (t.method().equals("Gift voucher")) {
+                    kind = "VOUCHER";
+                    journal = retail.useVoucher(sale, open, t.reference(), amount);
+                } else {
+                    kind = "ACCOUNT";
+                    credit(r.customerId(), open, amount);
+                }
+                jdbc.sql("insert into pos_sale_payment (sale_id, method, cash, amount, payment_id, kind, reference, journal_id) values (?, ?, ?, ?, null, ?, ?, ?)")
+                        .params(Arrays.asList(sale, t.method(), false, amount, kind, reference, journal)).update();
+                owing = owing.subtract(amount);
+                continue;
+            }
             boolean isCash = t.method().equals("Cash");
+            if (!isCash && (t.reference() == null || t.reference().isBlank()) && jdbc.sql("select count(*) from payment_method where company_id = ? and tenant_id = ? and name = ? and needs_reference")
+                    .params(c.companyId(), c.tenantId(), t.method()).query(Long.class).single() > 0) {
+                throw ApiException.bad("Type the " + t.method() + " slip or transaction reference");
+            }
             long account = isCash ? account(till, currency) : jdbc.sql(
                             "select account_id from payment_method where company_id = ? and tenant_id = ? and name = ? and active and account_id is not null")
                     .params(c.companyId(), c.tenantId(), t.method()).query(Long.class).optional()
                     .orElseThrow(() -> ApiException.bad("Unknown payment method: " + t.method()));
             var receipt = payments.record(true, new PaymentService.Request(customer, account, today, currency, currency.equals(base) ? null : rate, amount,
-                    "POS " + t.method(), List.of(new PaymentService.Allocation(invoice.getId(), amount))));
+                    "POS " + t.method() + (t.reference() == null || t.reference().isBlank() ? "" : " " + t.reference().trim()), List.of(new PaymentService.Allocation(invoice.getId(), amount))));
             entities.flush();
-            jdbc.sql("insert into pos_sale_payment (sale_id, method, cash, amount, payment_id) values (?, ?, ?, ?, ?)")
-                    .params(sale, t.method(), isCash, amount, receipt.getId()).update();
+            jdbc.sql("insert into pos_sale_payment (sale_id, method, cash, amount, payment_id, reference) values (?, ?, ?, ?, ?, ?)")
+                    .params(Arrays.asList(sale, t.method(), isCash, amount, receipt.getId(), t.reference())).update();
             owing = owing.subtract(amount);
         }
-        return Map.of("id", sale, "invoiceId", invoice.getId(), "total", total, "changeGiven", change);
+        List<Map<String, Object>> handed = otherChange(r, sale, till, currency, rate, change);
+        BigDecimal points = retail.earn(sale, entities.find(TradeDocument.class, invoice.getId()), customer, withPoints);
+        return Map.of("id", sale, "invoiceId", invoice.getId(), "total", total, "changeGiven", change, "pointsEarned", points, "changeAs", handed);
+    }
+
+    /**
+     * Change that was not handed back as cash: the notes stay in the drawer, and the same value leaves as airtime, mobile money
+     * or a shop voucher. The drawer is debited and the wallet or voucher account credited.
+     */
+    private List<Map<String, Object>> otherChange(SaleRequest r, long sale, Till till, String currency, BigDecimal rate, BigDecimal change) {
+        List<Change> parts = r.changeAs() == null ? List.of() : r.changeAs();
+        if (parts.isEmpty()) {
+            return List.of();
+        }
+        RequestContext c = RequestContext.get();
+        if (parts.stream().map(Change::amount).reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(change) > 0) {
+            throw ApiException.bad("That is more than the change due");
+        }
+        String base = baseCurrency(), number = "Change";
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Change x : parts) {
+            boolean voucher = x.method().equals("Gift voucher");
+            if (voucher && !currency.equals(base)) {
+                throw ApiException.bad("Shop vouchers are in " + base + ": give this change another way");
+            }
+            long to;
+            if (voucher) {
+                to = retail.voucherLiability();
+            } else {
+                Map<String, Object> m = jdbc.sql("select account_id, needs_reference from payment_method where company_id = ? and tenant_id = ? and name = ? and active and gives_change and account_id is not null")
+                        .params(c.companyId(), c.tenantId(), x.method()).query().listOfRows().stream().findFirst()
+                        .orElseThrow(() -> ApiException.bad("Change cannot be given as " + x.method()));
+                if (Boolean.TRUE.equals(m.get("needs_reference")) && (x.reference() == null || x.reference().isBlank())) {
+                    throw ApiException.bad("Type the phone number or reference for the " + x.method() + " change");
+                }
+                to = ((Number) m.get("account_id")).longValue();
+            }
+            long drawer = account(till, currency);
+            BigDecimal inBase = x.amount().multiply(rate).setScale(posting.decimals(base), RoundingMode.HALF_UP), zero = BigDecimal.ZERO;
+            String text = "Change given as " + x.method() + " at " + till.name() + (x.reference() == null || x.reference().isBlank() ? "" : " (" + x.reference().trim() + ")");
+            long journal = journals.postSystem("CASH", till.branchId(), LocalDate.now(), currency, rate, text, number, List.of(
+                    new SystemLine(drawer, text, x.amount(), zero, inBase, zero),
+                    new SystemLine(to, text, zero, x.amount(), zero, inBase))).getId();
+            entities.flush();
+            String code = voucher ? (String) retail.newVoucher(x.amount(), currency, LocalDate.now().plusYears(1), journal).get("code") : null;
+            jdbc.sql("insert into pos_change (sale_id, method, amount, reference, voucher_code, journal_id) values (?, ?, ?, ?, ?, ?)")
+                    .params(Arrays.asList(sale, x.method(), x.amount(), x.reference(), code, journal)).update();
+            jdbc.sql("insert into pos_cash_movement (tenant_id, shift_id, currency_code, kind, amount, account_id, sale_id, reason, journal_id, created_by, created_at) values (?, ?, ?, 'CHANGE', ?, ?, ?, ?, ?, ?, utc_timestamp(6))")
+                    .params(c.tenantId(), till.shiftId(), currency, x.amount(), to, sale, "Change as " + x.method(), journal, c.actor()).update();
+            out.add(Map.of("method", x.method(), "amount", x.amount(), "code", code == null ? "" : code));
+        }
+        return out;
+    }
+
+    /** Selling on account: only to a named customer, and only within what they are allowed to owe. */
+    private void credit(Long customerId, TradeDocument invoice, BigDecimal amount) {
+        RequestContext c = RequestContext.get();
+        if (customerId == null) {
+            throw ApiException.bad("Choose the customer to sell on account");
+        }
+        BigDecimal limit = jdbc.sql("select coalesce(credit_limit, 0) from party where id = ? and company_id = ? and tenant_id = ?").params(customerId, c.companyId(), c.tenantId()).query(BigDecimal.class).single();
+        if (limit.signum() <= 0) {
+            throw ApiException.bad("That customer has no credit limit, so cannot buy on account. Set one on the customer");
+        }
+        BigDecimal before = jdbc.sql("select coalesce(sum(case when document_type = 'SALES_CREDIT' then -(total - settled) else total - settled end * exchange_rate), 0) from trade_document "
+                        + "where company_id = ? and party_id = ? and status = 'POSTED' and not is_deleted and id <> ? and document_type in ('SALES_INVOICE', 'SALES_DEBIT', 'SALES_CREDIT')")
+                .params(c.companyId(), customerId, invoice.getId()).query(BigDecimal.class).single();
+        BigDecimal after = before.add(amount.multiply(invoice.getExchangeRate()));
+        if (after.compareTo(limit) > 0) {
+            throw ApiException.bad("Over the credit limit: they may owe " + limit.setScale(2, RoundingMode.HALF_UP) + " and already owe " + before.setScale(2, RoundingMode.HALF_UP));
+        }
     }
 
     /** Everything a till slip needs, so a cashier needs no access to invoices. */
@@ -436,7 +557,10 @@ class PosController {
                           t.rate taxRate, r.hs_code hsCode
                         from trade_line l left join tax_code t on t.id = l.tax_code_id left join product r on r.id = l.product_id
                         where l.document_id = ? order by l.line_no""").param(invoice).query().listOfRows());
-        out.put("payments", jdbc.sql("select method, amount from pos_sale_payment where sale_id = ?").param(id).query().listOfRows());
+        out.put("payments", jdbc.sql("select method, amount, reference from pos_sale_payment where sale_id = ?").param(id).query().listOfRows());
+        out.put("changeAs", jdbc.sql("select method, amount, reference, voucher_code code from pos_change where sale_id = ?").param(id).query().listOfRows());
+        out.put("saved", jdbc.sql("select name, saved from pos_sale_promo where sale_id = ?").param(id).query().listOfRows());
+        out.put("pointsEarned", jdbc.sql("select coalesce(sum(points), 0) from pos_loyalty_txn where sale_id = ? and kind = 'EARNED'").param(id).query(BigDecimal.class).single());
         out.put("fiscal", jdbc.sql("""
                         select f.receipt_global_no receiptGlobalNo, f.fiscal_day_no fiscalDayNo, f.gateway_id receiptId, f.qr_url qrUrl, v.device_id deviceId
                         from fiscal_receipt f join trade_document d on d.id = f.document_id
@@ -473,10 +597,20 @@ class PosController {
                 .param(id).query(Long.class).single() == 0) {
             throw ApiException.bad("Only a sale of the open till can be voided");
         }
-        for (Long payment : jdbc.sql("select payment_id from pos_sale_payment where sale_id = ?").param(id).query(Long.class).list()) {
+        for (Long payment : jdbc.sql("select payment_id from pos_sale_payment where sale_id = ? and payment_id is not null").param(id).query(Long.class).list()) {
             payments.cancel(true, payment, LocalDate.now());
         }
         entities.flush();
+        retail.reverse(id, entities.find(TradeDocument.class, invoice));
+        // change that left another way comes back with the sale
+        for (Map<String, Object> x : jdbc.sql("select journal_id, voucher_code from pos_change where sale_id = ?").param(id).query().listOfRows()) {
+            if (x.get("voucher_code") != null && jdbc.sql("update pos_voucher set balance = 0 where code = ? and company_id = ? and balance = initial_amount")
+                    .params(x.get("voucher_code"), RequestContext.get().companyId()).update() == 0) {
+                throw ApiException.bad("The change voucher " + x.get("voucher_code") + " has been used, so the sale cannot be voided. Use a return instead");
+            }
+            journals.reverseSystem(((Number) x.get("journal_id")).longValue(), LocalDate.now());
+        }
+        jdbc.sql("delete from pos_cash_movement where sale_id = ? and kind = 'CHANGE'").param(id).update();
         trade.cancel(Kind.INVOICE, invoice, LocalDate.now());
         jdbc.sql("update pos_sale set voided = true, void_reason = ? where id = ?").params(reason.trim(), id).update();
         logs.audit("VOID", "PosSale", id, null, Map.of("reason", reason.trim()));

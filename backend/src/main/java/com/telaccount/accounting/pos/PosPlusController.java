@@ -57,9 +57,11 @@ class PosPlusController {
     private final PostingService posting;
     private final JournalService journals;
     private final LogService logs;
+    private final PosRetail retail;
 
     PosPlusController(JdbcClient jdbc, EntityManager entities, TradeService trade, PostingService posting,
-                      JournalService journals, LogService logs) {
+                      JournalService journals, LogService logs, PosRetail retail) {
+        this.retail = retail;
         this.jdbc = jdbc;
         this.entities = entities;
         this.trade = trade;
@@ -135,8 +137,11 @@ class PosPlusController {
         }
         String currency = (String) sale.get("currency");
         TradeDocument original = entities.find(TradeDocument.class, invoice);
-        boolean cash = r.method().equals("Cash");
-        long refundAccount = cash ? drawerAccount(till, currency) : jdbc.sql(
+        boolean cash = r.method().equals("Cash"), asVoucher = r.method().equals("Gift voucher"), offAccount = r.method().equals("On account");
+        if (asVoucher && !currency.equals(baseCurrency())) {
+            throw ApiException.bad("Gift vouchers are in " + baseCurrency() + ": refund this sale another way");
+        }
+        long refundAccount = offAccount ? posting.account("AR_CONTROL") : asVoucher ? retail.voucherLiability() : cash ? drawerAccount(till, currency) : jdbc.sql(
                         "select account_id from payment_method where company_id = ? and tenant_id = ? and name = ? and active and account_id is not null")
                 .params(c.companyId(), c.tenantId(), r.method()).query(Long.class).optional()
                 .orElseThrow(() -> ApiException.bad("Unknown payment method: " + r.method()));
@@ -173,6 +178,7 @@ class PosPlusController {
             }
         }
         LocalDate today = LocalDate.now();
+        BigDecimal saleTotal = original.getTotal();
         TradeDocument note = trade.create(Kind.CREDIT_NOTE, new TradeService.Draft(original.getPartyId(), today, today, currency,
                 currency.equals(baseCurrency()) ? null : original.getExchangeRate(), original.isTaxInclusive(), "POS return",
                 r.reason().trim(), invoice, lines, original.getWarehouseId()));
@@ -181,9 +187,27 @@ class PosPlusController {
 
         BigDecimal total = note.getTotal(), base = note.getBaseTotal(), zero = BigDecimal.ZERO;
         String text = "POS return " + original.getDocumentNumber() + " (" + r.reason().trim() + ")";
-        long journal = journals.postSystem("AR", branch(), today, currency, note.getExchangeRate(), text, note.getDocumentNumber(), List.of(
+        // Money only goes back to someone who paid money: points, vouchers and account sales come back as a voucher or off the account.
+        if (!asVoucher && !offAccount) {
+            BigDecimal paid = jdbc.sql("select coalesce(sum(amount), 0) from pos_sale_payment where sale_id = ? and kind = 'MONEY'").param(id).query(BigDecimal.class).single();
+            BigDecimal given = jdbc.sql("select coalesce(sum(amount), 0) from pos_return where sale_id = ? and method not in ('Gift voucher', 'On account')").param(id).query(BigDecimal.class).single();
+            if (total.compareTo(paid.subtract(given)) > 0) {
+                throw ApiException.bad("Only " + paid.subtract(given).setScale(2, RoundingMode.HALF_UP) + " was paid in money. Give the rest back as a gift voucher, or take it off the account");
+            }
+        }
+        TradeDocument sold_ = entities.find(TradeDocument.class, invoice);
+        if (offAccount) {
+            if (total.compareTo(sold_.getTotal().subtract(sold_.getSettled())) > 0) {
+                throw ApiException.bad("Less than that is still owed on this sale");
+            }
+            sold_.setSettled(sold_.getSettled().add(total));
+            sold_.setBaseSettled(sold_.getSettled().compareTo(sold_.getTotal()) == 0 ? sold_.getBaseTotal() : sold_.getBaseSettled().add(base));
+        }
+        Long journal = offAccount ? null : journals.postSystem("AR", branch(), today, currency, note.getExchangeRate(), text, note.getDocumentNumber(), List.of(
                 new SystemLine(posting.account("AR_CONTROL"), text, total, zero, base, zero),
                 new SystemLine(refundAccount, text, zero, total, zero, base))).getId();
+        Map<String, Object> voucher = asVoucher ? retail.newVoucher(total, currency, today.plusYears(1), journal) : null;
+        retail.takeBackPoints(id, total, saleTotal);
         note.setSettled(total);
         note.setBaseSettled(base);
         entities.flush();
@@ -199,7 +223,7 @@ class PosPlusController {
                 .param(invoice).query(Long.class).single() > 0;
         logs.audit("RETURN", "PosSale", id, null, Map.of("creditNote", note.getDocumentNumber(), "amount", total, "method", r.method()));
         return Map.of("creditNoteId", note.getId(), "number", note.getDocumentNumber(), "refunded", total, "method", r.method(),
-                "currency", currency, "fiscalised", fiscalised);
+                "currency", currency, "fiscalised", fiscalised, "voucherCode", voucher == null ? "" : voucher.get("code"));
     }
 
     // ---- cash in and out of the drawer

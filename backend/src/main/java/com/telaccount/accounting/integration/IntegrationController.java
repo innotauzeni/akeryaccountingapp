@@ -34,10 +34,11 @@ class IntegrationController {
     record KeyRequest(@NotBlank @Size(max = 80) String name, boolean readOnly, @Min(1) @Max(3650) Integer days) {
     }
 
-    record Method(long id, String name, Long accountId, String account, boolean active) {
+    record Method(long id, String name, Long accountId, String account, String posKind, boolean needsReference, boolean givesChange, boolean active) {
     }
 
-    record MethodRequest(@NotBlank @Size(max = 60) String name, Long accountId, Boolean active) {
+    record MethodRequest(@NotBlank @Size(max = 60) String name, Long accountId, Boolean active,
+                         @Pattern(regexp = "CARD|MOBILE|BANK|OTHER") String posKind, Boolean needsReference, Boolean givesChange) {
     }
 
     private final JdbcClient jdbc;
@@ -347,7 +348,7 @@ class IntegrationController {
             throw ApiException.forbidden("You do not have permission for this action");
         }
         List<Method> rows = jdbc.sql("""
-                        select m.id, m.name, m.account_id, concat(a.code, ' ', a.name) account, m.active
+                        select m.id, m.name, m.account_id, concat(a.code, ' ', a.name) account, m.pos_kind, m.needs_reference, m.gives_change, m.active
                         from payment_method m left join account a on a.id = m.account_id
                         where m.company_id = ? and m.tenant_id = ? order by m.name""")
                 .params(c.companyId(), c.tenantId()).query(Method.class).list();
@@ -372,13 +373,14 @@ class IntegrationController {
                 .params(r.accountId(), c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
             throw ApiException.bad("Unknown account");
         }
-        boolean active = !Boolean.FALSE.equals(r.active());
+        boolean active = !Boolean.FALSE.equals(r.active()), reference = Boolean.TRUE.equals(r.needsReference()), change = Boolean.TRUE.equals(r.givesChange());
+        String kind = r.posKind() == null || r.posKind().isBlank() ? "OTHER" : r.posKind();
         try {
             if (id == null) {
-                jdbc.sql("insert into payment_method (tenant_id, company_id, name, account_id, active) values (?, ?, ?, ?, ?)")
-                        .params(Arrays.asList(c.tenantId(), c.companyId(), r.name(), r.accountId(), active)).update();
-            } else if (jdbc.sql("update payment_method set name = ?, account_id = ?, active = ? where id = ? and company_id = ? and tenant_id = ?")
-                    .params(Arrays.asList(r.name(), r.accountId(), active, id, c.companyId(), c.tenantId())).update() == 0) {
+                jdbc.sql("insert into payment_method (tenant_id, company_id, name, account_id, active, pos_kind, needs_reference, gives_change) values (?, ?, ?, ?, ?, ?, ?, ?)")
+                        .params(Arrays.asList(c.tenantId(), c.companyId(), r.name(), r.accountId(), active, kind, reference, change)).update();
+            } else if (jdbc.sql("update payment_method set name = ?, account_id = ?, active = ?, pos_kind = ?, needs_reference = ?, gives_change = ? where id = ? and company_id = ? and tenant_id = ?")
+                    .params(Arrays.asList(r.name(), r.accountId(), active, kind, reference, change, id, c.companyId(), c.tenantId())).update() == 0) {
                 throw ApiException.notFound();
             }
         } catch (DuplicateKeyException e) {

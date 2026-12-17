@@ -153,28 +153,30 @@ export class TransportBooks implements OnInit {
   async load(): Promise<void> {
     try {
       this.checks.set((await this.get<Check[]>('/api/transport/books-check')) ?? []);
-      const o = await this.get<{ accounts: Choice[]; suppliers: Choice[]; assetAccounts: Choice[]; expenseAccounts: Choice[] }>('/api/fleet/options');
+      // A business may have only one of Fleet and Logistics: ask only the one it has.
+      const fleet = this.session.can('FLT.FUEL.VIEW'), transport = this.session.can('TRN.JOB.VIEW');
+      const o = await this.get<{ accounts: Choice[]; suppliers: Choice[]; assetAccounts: Choice[]; expenseAccounts: Choice[] }>(fleet ? '/api/fleet/options' : '/api/logistics/options');
       if (o) {
         this.accounts.set(o.accounts);
         this.suppliers.set(o.suppliers);
-        this.assetAccounts.set(o.assetAccounts);
-        this.expenseAccounts.set(o.expenseAccounts);
-        this.acc = o.assetAccounts.find(a => /depreciation/i.test(a.name))?.id ?? null;
-        this.exp = o.expenseAccounts.find(a => /depreciation/i.test(a.name))?.id ?? null;
+        this.assetAccounts.set(o.assetAccounts ?? []);
+        this.expenseAccounts.set(o.expenseAccounts ?? []);
+        this.acc = o.assetAccounts?.find(a => /depreciation/i.test(a.name))?.id ?? null;
+        this.exp = o.expenseAccounts?.find(a => /depreciation/i.test(a.name))?.id ?? null;
       }
       const costs: Cost[] = [];
-      const fuel = await this.get<{ items: { id: number; vehicle: string; fillDate: string; litres: number; amount: number; currencyCode: string; posted: boolean }[] }>('/api/fleet/fuel', { size: '200' });
+      const fuel = !fleet ? null : await this.get<{ items: { id: number; vehicle: string; fillDate: string; litres: number; amount: number; currencyCode: string; posted: boolean }[] }>('/api/fleet/fuel', { size: '200' });
       fuel?.items.filter(f => !f.posted).forEach(f => costs.push({ id: f.id, kind: 'fuel', what: `Fuel, ${f.vehicle}, ${f.litres} L`, date: f.fillDate, amount: f.amount, currencyCode: f.currencyCode, source: 'PAID', accountId: null, supplierId: null }));
-      const service = await this.get<{ items: { id: number; vehicle: string; serviceDate: string; kindName: string; description: string; cost: number; currencyCode: string; posted: boolean }[] }>('/api/fleet/services', { size: '200' });
+      const service = !fleet ? null : await this.get<{ items: { id: number; vehicle: string; serviceDate: string; kindName: string; description: string; cost: number; currencyCode: string; posted: boolean }[] }>('/api/fleet/services', { size: '200' });
       service?.items.filter(s => !s.posted && s.cost > 0).forEach(s => costs.push({ id: s.id, kind: 'service', what: `${s.kindName}, ${s.vehicle}: ${s.description}`, date: s.serviceDate, amount: s.cost, currencyCode: s.currencyCode, source: 'PAID', accountId: null, supplierId: null }));
-      const exp = await this.get<{ items: { id: number; spentOn: string; trip: string | null; job: string | null; vehicle: string | null; expenseTypeName: string; amount: number; currencyCode: string; posted: boolean }[] }>('/api/logistics/expenses', { size: '200' });
+      const exp = !transport ? null : await this.get<{ items: { id: number; spentOn: string; trip: string | null; job: string | null; vehicle: string | null; expenseTypeName: string; amount: number; currencyCode: string; posted: boolean }[] }>('/api/logistics/expenses', { size: '200' });
       exp?.items.filter(e => !e.posted).forEach(e => costs.push({ id: e.id, kind: 'expense', what: `${e.expenseTypeName} ${e.trip ?? e.job ?? e.vehicle ?? ''}`, date: e.spentOn, amount: e.amount, currencyCode: e.currencyCode, source: 'PAID', accountId: null, supplierId: null }));
       this.costs.set(costs);
-      const jobs = await this.get<{ items: Carrier[] }>('/api/logistics/jobs', { size: '200' });
+      const jobs = !transport ? null : await this.get<{ items: Carrier[] }>('/api/logistics/jobs', { size: '200' });
       this.carriers.set((jobs?.items ?? []).filter(j => j.carrierPartyId && j.carrierCost && !j.carrierBill));
-      const claims = await this.get<{ items: Claim[] }>('/api/logistics/claims', { size: '200' });
+      const claims = !transport ? null : await this.get<{ items: Claim[] }>('/api/logistics/claims', { size: '200' });
       this.claims.set((claims?.items ?? []).filter(k => k.amount && k.status !== 'REJECTED'));
-      const vehicles = await this.get<{ items: Vehicle[] }>('/api/fleet/vehicles', { size: '200' });
+      const vehicles = !fleet ? null : await this.get<{ items: Vehicle[] }>('/api/fleet/vehicles', { size: '200' });
       this.toRegister.set((vehicles?.items ?? []).filter(v => !v.assetId && v.purchaseCost && v.purchaseDate));
       await this.loadProfit();
     } catch (e) {

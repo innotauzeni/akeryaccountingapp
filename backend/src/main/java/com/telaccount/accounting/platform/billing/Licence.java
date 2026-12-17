@@ -96,17 +96,35 @@ public class Licence {
     /** Takes out the permissions of modules the organisation is not licensed for. */
     public Set<String> licensed(long tenantId, Set<String> granted, java.util.function.Function<String, String> moduleOfPermission) {
         Entitlement e = of(tenantId);
-        if (e.modules() == null) {
+        Set<String> chosen = choices(tenantId);
+        if (e.modules() == null && chosen.isEmpty()) {
             return granted;
         }
         Set<String> kept = new HashSet<>();
         for (String p : granted) {
             String module = moduleOfPermission.apply(p);
-            if (module == null || e.allows(module)) {
+            // what the plan covers, and of that what the business asked for
+            if (module == null || e.allows(module) && (chosen.isEmpty() || BusinessChoices.allows(chosen, module, p))) {
                 kept.add(p);
             }
         }
         return kept;
+    }
+
+    /** What the organisation chose to use; empty means it was never asked, so everything shows. */
+    public Set<String> choices(long tenantId) {
+        return new HashSet<>(jdbc.sql("select choice from tenant_module where tenant_id = ?").param(tenantId).query(String.class).list());
+    }
+
+    public void choose(long tenantId, Collection<String> chosen) {
+        jdbc.sql("delete from tenant_module where tenant_id = ?").param(tenantId).update();
+        for (String c : new LinkedHashSet<>(chosen)) {
+            if (!BusinessChoices.known(c)) {
+                throw ApiException.bad("Unknown module " + c);
+            }
+            jdbc.sql("insert into tenant_module (tenant_id, choice) values (?, ?)").params(tenantId, c).update();
+        }
+        evict(tenantId);
     }
 
     /** Refuses a new (or reactivated) user when the plan's users are all in use. */

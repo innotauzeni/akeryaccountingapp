@@ -14,7 +14,8 @@ class LookupController {
     record Choice(Object id, String name) {
     }
 
-    record Lookups(List<Choice> currencies, List<Choice> categories, Map<String, String> branding) {
+    record Lookups(List<Choice> currencies, List<Choice> categories, Map<String, String> branding,
+                   List<com.telaccount.accounting.platform.billing.BusinessChoices.Choice> modules) {
     }
 
     private final CurrencyRepository currencies;
@@ -40,6 +41,7 @@ class LookupController {
                 currencies.findByActiveTrueOrderByCode().stream()
                         .map(c -> new Choice(c.getCode(), c.getCode() + " - " + c.getName())).toList(),
                 categories.findByActiveTrueOrderByName().stream().map(c -> new Choice(c.getId(), c.getName())).toList(),
-                settings.effective(null, null));
+                settings.effective(null, null),
+                com.telaccount.accounting.platform.billing.BusinessChoices.ALL);
     }
 }

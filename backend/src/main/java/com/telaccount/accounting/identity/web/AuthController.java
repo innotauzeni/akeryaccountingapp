@@ -46,7 +46,8 @@ class AuthController {
     record SignupRequest(@NotBlank @Size(max = 150) String organisationName, @NotBlank @Size(max = 150) String companyName,
                          @NotBlank String baseCurrency, Long businessCategoryId,
                          @NotBlank @Size(max = 150) String fullName, @NotBlank @Email @Size(max = 190) String email,
-                         @NotBlank String password, String verificationToken) {
+                         @NotBlank String password, String verificationToken,
+                         @Size(max = 30) List<String> modules) {
     }
 
     record Profile(@NotBlank @Size(max = 150) String fullName, String username) {
@@ -115,7 +116,7 @@ class AuthController {
         verification.consume(r.email(), r.verificationToken());
         throttle.signedUp();
         signups.signup(new SignupService.Signup(r.organisationName(), r.companyName(), r.baseCurrency(),
-                r.businessCategoryId(), r.fullName(), null, r.email(), r.password(), false));
+                r.businessCategoryId(), r.fullName(), null, r.email(), r.password(), false, r.modules()));
     }
 
     @PostMapping("/public/login")

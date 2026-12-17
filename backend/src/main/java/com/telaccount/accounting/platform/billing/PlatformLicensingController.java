@@ -159,6 +159,31 @@ class PlatformLicensingController {
         logs.audit("DEFAULTS", "Licensing", 1, null, r);
     }
 
+    record Choices(boolean everything, List<String> chosen) {
+    }
+
+    /** Which parts of the system one organisation sees: the owner switches more on here. */
+    @GetMapping("/clients/{tenantId}/choices")
+    @PreAuthorize("hasAuthority('PLT.LICENSING.VIEW')")
+    Map<String, Object> choices(@PathVariable long tenantId) {
+        owner();
+        return Map.of("available", BusinessChoices.ALL, "chosen", licence.choices(tenantId));
+    }
+
+    @PutMapping("/clients/{tenantId}/choices")
+    @PreAuthorize("hasAuthority('PLT.LICENSING.EDIT')")
+    void choose(@PathVariable long tenantId, @RequestBody Choices r) {
+        owner();
+        if (jdbc.sql("select count(*) from tenant where id = ?").param(tenantId).query(Long.class).single() == 0) {
+            throw ApiException.notFound();
+        }
+        if (!r.everything() && (r.chosen() == null || r.chosen().isEmpty())) {
+            throw ApiException.bad("Choose at least one module, or give everything");
+        }
+        licence.choose(tenantId, r.everything() ? List.of() : r.chosen());
+        logs.audit("MODULES", "Organisation", tenantId, null, r);
+    }
+
     // ---- requests from organisations
 
     @GetMapping("/requests")
@@ -184,6 +209,14 @@ class PlatformLicensingController {
         long tenant = ((Number) r.get("tenant_id")).longValue();
         if (jdbc.sql("select count(*) from tenant_subscription where tenant_id = ?").param(tenant).query(Long.class).single() == 0) {
             throw ApiException.bad("Give the organisation a subscription first (Subscriptions and revenue)");
+        }
+        // a module the organisation did not choose at the start is switched on in its menu too
+        if ("MODULE".equals(r.get("kind")) && !licence.choices(tenant).isEmpty()) {
+            BusinessChoices.forModule((String) r.get("module_code")).ifPresent(choice -> {
+                Set<String> more = licence.choices(tenant);
+                more.add(choice);
+                licence.choose(tenant, more);
+            });
         }
         switch ((String) r.get("kind")) {
             case "USERS" -> addon(tenant, "USER", ((Number) r.get("quantity")).intValue(), false);

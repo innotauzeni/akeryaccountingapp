@@ -26,6 +26,23 @@ const L = '/api/platform/licensing';
         <p class="text-slate-500">Which modules each plan includes, how many users and branches each organisation may have, trials, and the requests organisations send for more.</p></div></div>
       <div class="flex flex-wrap gap-2">@for (t of tabs; track t[0]) { <button [class]="tab() === t[0] ? 'btn' : 'btn-light'" (click)="tab.set(t[0])">{{ t[1] }}@if (t[0] === 'requests' && o()?.requests?.length) { ({{ o()!.requests.length }}) }</button> }</div>
 
+      @if (choosing(); as ch) {
+        <div class="modal-backdrop"><div class="modal max-w-2xl" role="dialog" aria-modal="true" aria-label="Menu modules">
+          <div class="modal-head"><h2 class="mr-auto text-xl font-bold">What {{ ch.client.organisation }} sees</h2><button class="modal-close" aria-label="Close" (click)="choosing.set(null)">×</button></div>
+          <div class="space-y-3 overflow-y-auto px-6 py-5">
+            <label class="flex items-center gap-2"><input type="checkbox" name="everything" [(ngModel)]="everything" /> <strong>Everything the plan allows</strong></label>
+            @if (!everything) {
+              <div class="grid gap-1.5 sm:grid-cols-2">
+                @for (m of ch.available; track m.code) {
+                  <label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" [name]="'ch' + m.code" [attr.name]="'ch' + m.code" [(ngModel)]="picked[m.code]" /><span>{{ m.name }}<span class="block text-xs text-slate-500">{{ m.about }}</span></span></label>
+                }
+              </div>
+            }
+            <p class="hint">Their books are kept whether or not Accounting is ticked. The change shows at their next page load.</p>
+            <div class="flex justify-end"><button class="btn" (click)="saveChoices()">Save</button></div>
+          </div>
+        </div></div>
+      }
       @if (o(); as v) {
         @if (tab() === 'clients') {
           <section class="section overflow-x-auto">
@@ -39,7 +56,8 @@ const L = '/api/platform/licensing';
                     <td class="p-2" [class.text-red-600]="c.status === 'SUSPENDED' || c.status === 'PAST_DUE' || c.status === 'CANCELLED'">{{ c.status.toLowerCase().replace('_', ' ') }}@if (c.status === 'TRIAL' && c.trialDaysLeft !== null) { <span class="block text-xs" [class.text-red-600]="c.trialDaysLeft < 4">{{ c.trialDaysLeft < 0 ? 'ended ' + (-c.trialDaysLeft) + ' days ago' : c.trialDaysLeft + ' days left' }}</span> }</td>
                     <td class="p-2 text-right" [class.text-red-600]="c.userCap !== null && c.users >= c.userCap">{{ c.users }}{{ c.userCap === null ? '' : ' / ' + c.userCap }}</td>
                     <td class="p-2 text-right" [class.text-red-600]="c.branchCap !== null && c.branches >= c.branchCap">{{ c.branches }}{{ c.branchCap === null ? '' : ' / ' + c.branchCap }}</td>
-                    <td class="p-2 text-xs">{{ c.modules === null ? 'all' : c.modules.join(', ') || 'essentials' }}</td>
+                    <td class="p-2 text-xs">{{ c.modules === null ? 'all' : c.modules.join(', ') || 'essentials' }}
+                      <button class="btn-light !py-0.5 text-xs" (click)="openChoices(c)">Menu modules</button></td>
                     <td class="p-2 text-right">{{ c.owed | number: '1.2-2' }}</td>
                     <td class="p-2">@if (c.planId) { <label class="flex items-center gap-1 text-xs"><input type="checkbox" [name]="'e' + c.tenantId" [attr.name]="'e' + c.tenantId" [checked]="c.enforced" (change)="enforce(c, $any($event.target).checked)" /> enforced</label> } @else { <span class="text-xs text-slate-400">no plan: unlimited</span> }</td>
                   </tr>
@@ -107,6 +125,28 @@ export class PlatformLicensing implements OnInit {
   private readonly toast = inject(Toast);
   readonly tabs: [string, string][] = [['clients', 'Organisations'], ['requests', 'Requests'], ['plans', 'Plans and modules'], ['signups', 'New sign-ups']];
   readonly tab = signal('clients');
+  readonly choosing = signal<{ client: Client; available: { code: string; name: string; about: string }[] } | null>(null);
+  everything = true;
+  picked: Record<string, boolean> = {};
+
+  async openChoices(c: Client): Promise<void> {
+    try {
+      const out = await firstValueFrom(this.http.get<{ available: { code: string; name: string; about: string }[]; chosen: string[] }>(`${L}/clients/${c.tenantId}/choices`));
+      this.everything = !out.chosen.length;
+      this.picked = Object.fromEntries(out.chosen.map(x => [x, true]));
+      this.choosing.set({ client: c, available: out.available });
+    } catch (e) {
+      this.toast.error(message(e));
+    }
+  }
+
+  saveChoices(): Promise<void> {
+    const c = this.choosing()!.client;
+    return this.act(async () => {
+      await firstValueFrom(this.http.put(`${L}/clients/${c.tenantId}/choices`, { everything: this.everything, chosen: Object.keys(this.picked).filter(k => this.picked[k]) }));
+      this.choosing.set(null);
+    }, 'Saved for ' + c.organisation);
+  }
   readonly o = signal<Overview | null>(null);
 
   async ngOnInit(): Promise<void> {

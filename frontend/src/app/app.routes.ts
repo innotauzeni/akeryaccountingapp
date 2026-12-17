@@ -23,6 +23,7 @@ export const routes: Routes = [
       { path: 'documents', canActivate: [permitted], data: { permission: 'DMS.DOCUMENT.VIEW' }, loadComponent: () => import('./features/documents/library').then(m => m.Library) },
       { path: 'documents/setup', canActivate: [permitted], data: { permission: 'DMS.ADMIN.VIEW' }, loadComponent: () => import('./features/documents/setup').then(m => m.DocumentSetup) },
       { path: 'documents/audit', canActivate: [permitted], data: { permission: 'DMS.AUDIT.VIEW' }, loadComponent: () => import('./features/documents/audit').then(m => m.DocumentAudit) },
+      { path: 'pos/retail', canActivate: [permitted], data: { permission: 'POS.RETAIL.VIEW' }, loadComponent: () => import('./features/pos/retail').then(m => m.RetailSettings) },
       ...RESOURCES.map(resource => ({
         path: `m/${resource.key}`,
         canActivate: [permitted],

@@ -6,7 +6,7 @@ import { message } from '../../core/session';
 import { Icon } from '../../shared/icon';
 
 export interface Choice { id: string | number; name: string }
-export interface Lookups { currencies: Choice[]; categories: Choice[]; branding: Record<string, string> }
+export interface Lookups { currencies: Choice[]; categories: Choice[]; branding: Record<string, string>; modules?: { code: string; name: string; about: string }[] }
 
 type StepId = 'organisation' | 'you' | 'verify' | 'secure';
 
@@ -74,6 +74,16 @@ const STEPS: Record<StepId, { label: string; icon: string; title: string; help: 
                   @for (c of lookups()?.currencies; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }
                 </select></label>
             </div>
+            <fieldset>
+              <legend class="label">What do you need? Choose only what you will use; more can be switched on later.</legend>
+              <div class="grid max-h-56 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                @for (m of lookups()?.modules ?? []; track m.code) {
+                  <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700" [class.!border-[var(--primary)]]="wanted[m.code]">
+                    <input type="checkbox" class="mt-0.5" [name]="'want' + m.code" [attr.name]="'want' + m.code" [(ngModel)]="wanted[m.code]" />
+                    <span><span class="block font-medium">{{ m.name }}</span><span class="block text-xs text-slate-500">{{ m.about }}</span></span></label>
+                }
+              </div>
+            </fieldset>
           }
           @case ('you') {
             <label class="block"><span class="label">Your full name</span>
@@ -186,6 +196,12 @@ export class Signup implements OnInit, OnDestroy {
     return Math.min(4, 1 + (kinds > 1 ? 1 : 0) + (kinds > 2 ? 1 : 0) + (p.length >= 14 ? 1 : 0));
   }
 
+  wanted: Record<string, boolean> = {};
+
+  private chosen(): string[] {
+    return Object.entries(this.wanted).filter(([, on]) => on).map(([code]) => code);
+  }
+
   summary(): [string, string][] {
     return [
       ['Organisation', this.form.organisationName],
@@ -193,6 +209,7 @@ export class Signup implements OnInit, OnDestroy {
       ['Currency', this.form.baseCurrency],
       ['Administrator', this.form.fullName],
       ['Email', this.form.email],
+      ['You will use', (this.lookups()?.modules ?? []).filter(m => this.wanted[m.code]).map(m => m.name).join(', ')],
     ];
   }
 
@@ -228,6 +245,7 @@ export class Signup implements OnInit, OnDestroy {
           await firstValueFrom(this.http.post('/api/public/signup', {
             ...this.form, companyName: this.form.companyName || this.form.organisationName,
             verificationToken: this.verified.email === this.form.email ? this.verified.token : null,
+            modules: this.chosen(),
           }));
           this.created.emit({ email: this.form.email, password: this.form.password, shareLocation: this.shareLocation });
           break;
@@ -244,7 +262,7 @@ export class Signup implements OnInit, OnDestroy {
   private problem(): string {
     const f = this.form;
     switch (this.step()) {
-      case 'organisation': return f.organisationName.trim() ? '' : 'Enter the name of your organisation';
+      case 'organisation': return !f.organisationName.trim() ? 'Enter the name of your organisation' : this.lookups()?.modules?.length && !this.chosen().length ? 'Choose at least one thing you need' : '';
       case 'you':
         if (!f.fullName.trim()) return 'Enter your full name';
         return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email) ? '' : 'Enter a valid email address';
