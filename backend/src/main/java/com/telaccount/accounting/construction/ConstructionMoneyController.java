@@ -1,5 +1,6 @@
 package com.telaccount.accounting.construction;
 
+import com.telaccount.accounting.payroll.SiteWageTax;
 import com.telaccount.accounting.inventory.StockService;
 import com.telaccount.accounting.ledger.application.JournalService;
 import com.telaccount.accounting.ledger.application.JournalService.SystemLine;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.*;
 
 /**
@@ -69,9 +71,11 @@ class ConstructionMoneyController {
     private final StockService stock;
     private final EntityManager entities;
     private final LogService logs;
+    private final SiteWageTax wageTax;
 
     ConstructionMoneyController(JdbcClient jdbc, TradeService trade, PostingService posting, JournalService journals, SystemAccounts accounts,
-                                StockService stock, EntityManager entities, LogService logs) {
+                                StockService stock, EntityManager entities, LogService logs, SiteWageTax wageTax) {
+        this.wageTax = wageTax;
         this.jdbc = jdbc;
         this.trade = trade;
         this.posting = posting;
@@ -149,6 +153,34 @@ class ConstructionMoneyController {
                 .params(c.companyId(), c.tenantId(), from, to).query().listOfRows();
     }
 
+    /** What would be deducted if the wages waiting for those days were paid today. */
+    @GetMapping("/wages/preview")
+    @PreAuthorize("hasAuthority('CON.SITE.VIEW')")
+    Map<String, Object> preview(@RequestParam LocalDate from, @RequestParam LocalDate to) {
+        List<Waiting> waiting = waiting(from, to, false);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String problem = null;
+        for (Waiting w : waiting) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("workerId", w.workerId());
+            row.put("gross", w.gross());
+            try {
+                Share s = share(w, LocalDate.now());
+                row.put("nssa", s.nssa());
+                row.put("tax", s.paye().add(s.aids()));
+                row.put("net", w.gross().subtract(s.nssa()).subtract(s.paye()).subtract(s.aids()));
+            } catch (ApiException e) {
+                problem = e.getMessage();
+            }
+            rows.add(row);
+        }
+        Map<String, Object> out = new HashMap<>();
+        out.put("rows", rows);
+        out.put("problem", problem);
+        return out;
+    }
+
+    /** Pays the approved wages: PAYE and NSSA are held back for those who are employees, and the employer's share is charged to the jobs. */
     @PostMapping("/wages/pay")
     @PreAuthorize("hasAuthority('CON.SITE.EDIT')")
     Map<String, Object> pay(@Valid @RequestBody Pay r) {
@@ -157,21 +189,129 @@ class ConstructionMoneyController {
             throw ApiException.bad("Select a branch first");
         }
         moneyAccount(r.accountId());
-        List<Long> ids = jdbc.sql("select t.id from con_time t join con_worker w on w.id = t.worker_id where w.company_id = ? and w.tenant_id = ? and t.status = 'APPROVED' and t.paid_journal_id is null and t.work_date between ? and ? for update")
-                .params(c.companyId(), c.tenantId(), r.from(), r.to()).query(Long.class).list();
-        if (ids.isEmpty()) {
+        List<Waiting> waiting = waiting(r.from(), r.to(), true);
+        if (waiting.isEmpty()) {
             throw ApiException.bad("No approved wages are waiting for those days");
         }
-        BigDecimal total = jdbc.sql("select sum(cost) from con_time where id in (:ids)").param("ids", ids).query(BigDecimal.class).single();
+        LocalDate today = LocalDate.now();
+        BigDecimal none = BigDecimal.ZERO, gross = none, net = none, nssa = none, tax = none, levy = none;
+        Map<Long, BigDecimal> employer = new LinkedHashMap<>();
+        List<Share> shares = new ArrayList<>();
+        for (Waiting w : waiting) {
+            Share s = share(w, today);
+            shares.add(s);
+            BigDecimal mine = w.gross().subtract(s.nssa()).subtract(s.paye()).subtract(s.aids());
+            gross = gross.add(w.gross());
+            net = net.add(mine);
+            nssa = nssa.add(s.nssa()).add(s.nssaEmployer());
+            tax = tax.add(s.paye()).add(s.aids());
+            levy = levy.add(s.levy());
+            // the employer's share is a cost of the jobs this person worked on, in proportion
+            BigDecimal cost = s.nssaEmployer().add(s.levy()), left = cost;
+            List<Map.Entry<Long, BigDecimal>> jobs = new ArrayList<>(w.byCentre().entrySet());
+            for (int i = 0; i < jobs.size() && cost.signum() > 0; i++) {
+                BigDecimal part = i == jobs.size() - 1 ? left : cost.multiply(jobs.get(i).getValue()).divide(w.gross(), 2, RoundingMode.HALF_UP);
+                left = left.subtract(part);
+                employer.merge(jobs.get(i).getKey(), part, BigDecimal::add);
+            }
+        }
         accounts.ensureFor("CON_WAGES");
         String text = "Site wages " + r.from() + " to " + r.to();
-        BigDecimal none = BigDecimal.ZERO;
-        long journal = journals.postSystem("CASH", c.branchId(), LocalDate.now(), baseCurrency(), BigDecimal.ONE, text, "Wages", List.of(
-                new SystemLine(posting.account("CON_WAGES"), text, total, none, total, none), new SystemLine(r.accountId(), text, none, total, none, total))).getId();
+        List<SystemLine> lines = new ArrayList<>();
+        lines.add(new SystemLine(posting.account("CON_WAGES"), text, gross, none, gross, none));
+        if (!employer.isEmpty()) {
+            accounts.ensureFor("CON_LABOUR");
+            long labour = posting.account("CON_LABOUR");
+            employer.forEach((centre, amount) -> {
+                if (amount.signum() > 0) {
+                    lines.add(new SystemLine(labour, "Employer NSSA and levy, " + text, amount, none, amount, none, centre));
+                }
+            });
+        }
+        credit(lines, "PAYE_PAYABLE", "PAYE and AIDS levy, " + text, tax);
+        credit(lines, "NSSA_PAYABLE", "NSSA, " + text, nssa);
+        credit(lines, "TRAINING_PAYABLE", "Training levy, " + text, levy);
+        if (net.signum() > 0) {
+            lines.add(new SystemLine(r.accountId(), text, none, net, none, net));
+        }
+        long journal = journals.postSystem("CASH", c.branchId(), today, baseCurrency(), BigDecimal.ONE, text, "Wages", lines).getId();
         entities.flush();
-        jdbc.sql("update con_time set paid_journal_id = :journal where id in (:ids)").param("journal", journal).param("ids", ids).update();
-        logs.audit("PAY", "SiteWages", c.companyId(), null, total);
-        return Map.of("amount", total);
+        for (int i = 0; i < waiting.size(); i++) {
+            Waiting w = waiting.get(i);
+            Share s = shares.get(i);
+            jdbc.sql("""
+                            insert into con_wage_pay (tenant_id, company_id, worker_id, paid_on, pay_month, statutory, gross, nssa_employee, paye, aids_levy, net, nssa_employer, training_levy, journal_id)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    .params(c.tenantId(), c.companyId(), w.workerId(), today, YearMonth.from(today).toString(), w.statutory(), w.gross(), s.nssa(), s.paye(), s.aids(),
+                            w.gross().subtract(s.nssa()).subtract(s.paye()).subtract(s.aids()), s.nssaEmployer(), s.levy(), journal).update();
+            jdbc.sql("update con_time set paid_journal_id = :journal where id in (:ids)").param("journal", journal).param("ids", w.ids()).update();
+        }
+        logs.audit("PAY", "SiteWages", c.companyId(), null, gross);
+        return Map.of("amount", gross, "net", net, "nssa", nssa, "tax", tax);
+    }
+
+    /** The month's site wages per person, for the PAYE and NSSA returns. */
+    @GetMapping("/wages/statutory")
+    @PreAuthorize("hasAuthority('CON.SITE.VIEW')")
+    List<Map<String, Object>> statutory(@RequestParam @Pattern(regexp = "\\d{4}-\\d{2}") String month) {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select w.name, w.id_number idNumber, w.nssa_number nssaNumber, sum(p.gross) gross, sum(p.nssa_employee) nssaEmployee, sum(p.nssa_employer) nssaEmployer,
+                          sum(p.paye) paye, sum(p.aids_levy) aidsLevy, sum(p.training_levy) trainingLevy, sum(p.net) net
+                        from con_wage_pay p join con_worker w on w.id = p.worker_id
+                        where p.company_id = ? and p.tenant_id = ? and p.pay_month = ? group by w.id, w.name, w.id_number, w.nssa_number order by w.name""")
+                .params(c.companyId(), c.tenantId(), month).query().listOfRows();
+    }
+
+    private record Waiting(long workerId, boolean statutory, BigDecimal gross, List<Long> ids, Map<Long, BigDecimal> byCentre) {
+    }
+
+    private record Share(BigDecimal nssa, BigDecimal paye, BigDecimal aids, BigDecimal nssaEmployer, BigDecimal levy) {
+    }
+
+    private List<Waiting> waiting(LocalDate from, LocalDate to, boolean lock) {
+        RequestContext c = RequestContext.get();
+        Map<Long, Waiting> found = new LinkedHashMap<>();
+        jdbc.sql("""
+                        select t.id, t.worker_id, t.cost, w.deduct_statutory, p.cost_centre_id from con_time t join con_worker w on w.id = t.worker_id join project p on p.id = t.project_id
+                        where w.company_id = ? and w.tenant_id = ? and t.status = 'APPROVED' and t.paid_journal_id is null and t.work_date between ? and ? order by t.worker_id""" + (lock ? " for update" : ""))
+                .params(c.companyId(), c.tenantId(), from, to)
+                .query((rs, n) -> {
+                    long worker = rs.getLong(2);
+                    BigDecimal cost = rs.getBigDecimal(3);
+                    boolean statutory = rs.getBoolean(4);
+                    Waiting w = found.computeIfAbsent(worker, k -> new Waiting(k, statutory, BigDecimal.ZERO, new ArrayList<>(), new LinkedHashMap<>()));
+                    w.ids().add(rs.getLong(1));
+                    w.byCentre().merge(rs.getLong(5), cost, BigDecimal::add);
+                    found.put(worker, new Waiting(worker, w.statutory(), w.gross().add(cost), w.ids(), w.byCentre()));
+                    return 0;
+                }).list();
+        return found.values().stream().filter(w -> w.gross().signum() > 0).map(w -> new Waiting(w.workerId(), w.statutory(), w.gross().setScale(2, RoundingMode.HALF_UP), w.ids(), w.byCentre())).toList();
+    }
+
+    /** This payment's deductions: what the month's wages so far attract, less what was already held back this month. */
+    private Share share(Waiting w, LocalDate on) {
+        BigDecimal zero = BigDecimal.ZERO;
+        if (!w.statutory()) {
+            return new Share(zero, zero, zero, zero, zero);
+        }
+        RequestContext c = RequestContext.get();
+        Map<String, Object> before = jdbc.sql("""
+                        select coalesce(sum(gross), 0) gross, coalesce(sum(nssa_employee), 0) nssa, coalesce(sum(paye), 0) paye, coalesce(sum(aids_levy), 0) aids,
+                          coalesce(sum(nssa_employer), 0) employer, coalesce(sum(training_levy), 0) levy from con_wage_pay
+                        where company_id = ? and tenant_id = ? and worker_id = ? and pay_month = ? and statutory""")
+                .params(c.companyId(), c.tenantId(), w.workerId(), YearMonth.from(on).toString()).query().singleRow();
+        SiteWageTax.Deductions d = wageTax.forMonth(baseCurrency(), w.gross().add((BigDecimal) before.get("gross")), 2);
+        return new Share(d.nssaEmployee().subtract((BigDecimal) before.get("nssa")).max(zero), d.paye().subtract((BigDecimal) before.get("paye")).max(zero),
+                d.aidsLevy().subtract((BigDecimal) before.get("aids")).max(zero), d.nssaEmployer().subtract((BigDecimal) before.get("employer")).max(zero),
+                d.trainingLevy().subtract((BigDecimal) before.get("levy")).max(zero));
+    }
+
+    private void credit(List<SystemLine> lines, String key, String text, BigDecimal amount) {
+        if (amount.signum() > 0) {
+            accounts.ensureFor(key);
+            lines.add(new SystemLine(posting.account(key), text, BigDecimal.ZERO, amount, BigDecimal.ZERO, amount));
+        }
     }
 
     // ---- materials and plant to site
@@ -239,11 +379,16 @@ class ConstructionMoneyController {
         BigDecimal retention = r.amount().multiply((BigDecimal) s.get("retention_pct")).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         accounts.ensureFor("CON_SUBCONTRACT");
         accounts.ensureFor("CON_RETENTION_HELD");
+        accounts.ensureFor("CON_SUB_ACCRUED");
         String text = "Subcontract work, " + job.code() + ": " + s.get("scope");
         TradeDocument bill = trade.create(Kind.BILL, new TradeService.Draft(((Number) s.get("supplier_id")).longValue(), r.date(), r.date(), baseCurrency(), null, false,
-                job.code(), "Certified work less retention", null, List.of(new TradeService.Line(null, posting.account("CON_SUBCONTRACT"), text.length() > 250 ? text.substring(0, 250) : text,
+                job.code(), "Certified work less retention", null, List.of(new TradeService.Line(null, posting.account("CON_SUB_ACCRUED"), text.length() > 250 ? text.substring(0, 250) : text,
                 BigDecimal.ONE, r.amount().subtract(retention), null, null, job.centre()))));
         entities.flush();
+        // the work is a cost of the job as soon as it is certified; posting the draft bill turns this into what is owed
+        if (r.amount().compareTo(retention) > 0) {
+            post(job, "CON_SUBCONTRACT", "CON_SUB_ACCRUED", r.amount().subtract(retention), r.date(), "Work certified, " + job.code());
+        }
         if (retention.signum() > 0) {
             post(job, "CON_SUBCONTRACT", "CON_RETENTION_HELD", retention, r.date(), "Retention held, " + job.code());
         }

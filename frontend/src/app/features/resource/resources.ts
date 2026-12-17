@@ -683,7 +683,8 @@ export const RESOURCES: Resource[] = [
     create: true, edit: true, search: 'Search name or trade', optionsUrl: '/api/construction/workers/options',
     columns: [col('name', 'Name'), col('trade', 'Trade'), col('phone', 'Phone'), col('hourRate', 'Per hour'), col('overtimeRate', 'Overtime'), activeColumn],
     fields: [{ key: 'name', label: 'Name', required: true }, { key: 'tradeCode', label: 'Trade', type: 'select', options: 'trades' }, { key: 'phone', label: 'Phone' }, { key: 'idNumber', label: 'ID number' },
-      { key: 'hourRate', label: 'Pay per hour', type: 'number', required: true }, { key: 'overtimeRate', label: 'Overtime per hour (empty = 1.5 times)', type: 'number' }, active],
+      { key: 'hourRate', label: 'Pay per hour', type: 'number', required: true }, { key: 'overtimeRate', label: 'Overtime per hour (empty = 1.5 times)', type: 'number' },
+      { key: 'deductStatutory', label: 'Employee: deduct PAYE and NSSA from wages', type: 'checkbox', default: true }, { key: 'nssaNumber', label: 'NSSA number' }, active],
   },
   {
     key: 'insurers', code: 'INS.INSURER', title: 'Insurers', subtitle: 'The companies whose policies you sell, and the usual commission', url: '/api/insurance/insurers',

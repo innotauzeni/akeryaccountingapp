@@ -52,7 +52,19 @@ const ap = await call('POST', `/api/construction/${id}/timesheet/approve`, { fro
 check('approved at pay plus overtime', ap.status === 200 && ap.body.cost === 44, ap);
 check('not twice', (await call('POST', `/api/construction/${id}/timesheet/approve`, { from: day(0), to: day(0) })).status === 400);
 check('wages due', (await call('GET', `/api/construction/wages?from=${day(0)}&to=${day(0)}`)).body[0].amount === 44);
-check('wages paid once', (await call('POST', '/api/construction/wages/pay', { from: day(0), to: day(0), accountId: bank })).body.amount === 44 && (await call('GET', `/api/construction/wages?from=${day(0)}&to=${day(0)}`)).body.length === 0);
+const payIt = () => call('POST', '/api/construction/wages/pay', { from: day(-1), to: day(0), accountId: bank });
+check('employees are not paid before the tax table is confirmed', (await payIt()).status === 400);
+const table = await call('PUT', '/api/payroll/tables', { currencyCode: 'USD', name: 'Test table', aidsLevy: 3, nssaEmployee: 4.5, nssaEmployer: 4.5, nssaCeiling: 700, trainingLevy: 1, bands: '0:0:0,10:20:2', confirmed: true });
+check('a construction company can set its tax table', table.status === 200, table);
+const first = await payIt();
+check('wages paid once, with NSSA and PAYE held back', first.body.amount === 44 && first.body.nssa === 3.96 && first.body.tax === 6.59 && first.body.net === 35.43 && (await call('GET', `/api/construction/wages?from=${day(0)}&to=${day(0)}`)).body.length === 0, first);
+await call('PUT', `/api/construction/${id}/timesheet`, { cells: [{ workerId: peter, workDate: day(-1), hours: 8, overtime: 0 }] });
+await call('POST', `/api/construction/${id}/timesheet/approve`, { from: day(-1), to: day(-1) });
+const second = await payIt();
+// 76 for the month: NSSA 3.42, tax on 72.58 = 12.52 plus levy .38; less what the first payment already held
+check('a second payment in the month is taxed on the month so far', second.body.amount === 32 && second.body.tax === 6.31 && second.body.net === 24.25, second);
+const month = (await call('GET', `/api/construction/wages/statutory?month=${day(0).slice(0, 7)}`)).body;
+check('the month for the returns', month.length === 1 && month[0].gross === 76 && month[0].nssaEmployee === 3.42 && month[0].paye === 12.52, month);
 
 check('plant charged to the job', (await call('POST', `/api/construction/${id}/issues`, { kind: 'PLANT', date: day(0), description: 'Concrete mixer', quantity: 3, rate: 25 })).body.amount === 75);
 await call('POST', '/api/products', { code: 'CEM', name: 'Cement', productType: 'GOODS', salesPrice: 12, purchasePrice: 9, trackStock: true, active: true });
@@ -68,6 +80,11 @@ d = (await call('GET', `/api/construction/${id}`)).body;
 const sub = d.subs[0].id;
 const cert = await call('POST', `/api/construction/${id}/subcontracts/${sub}/certify`, { amount: 1000, date: day(0) });
 check('subcontractor bill less retention', cert.status === 200 && cert.body.payable === 900 && cert.body.retention === 100, cert);
+const before = (await call('GET', `/api/construction/${id}`)).body.costs.find(x => x.category === 'SUBCONTRACT').actual;
+check('the cost is on the job as soon as it is certified', before === 1000, before);
+await call('POST', `/api/trade/bills/${cert.body.billId}/post`);
+const after = (await call('GET', `/api/construction/${id}`)).body.costs.find(x => x.category === 'SUBCONTRACT').actual;
+check('and posting the bill does not count it twice', after === 1000, after);
 check('not beyond the agreed price', (await call('POST', `/api/construction/${id}/subcontracts/${sub}/certify`, { amount: 1500, date: day(0) })).status === 400);
 await call('POST', `/api/trade/bills/${cert.body.billId}/post`);
 
@@ -93,8 +110,8 @@ check('retention released on an invoice', rel.status === 200, rel);
 await call('POST', `/api/trade/invoices/${rel.body.invoiceId}/post`);
 d = (await call('GET', `/api/construction/${id}`)).body;
 const by = Object.fromEntries(d.costs.map(c => [c.category, c.actual]));
-check('costs in the books by kind', by.LABOUR === 44 && by.PLANT === 75 && by.MATERIAL === 360 && by.SUBCONTRACT === 1000, by);
-check('total spent', d.job.spent === 1479 && d.job.retentionHeld === 0, d.job);
+check('costs in the books by kind', by.LABOUR === 80.18 && by.PLANT === 75 && by.MATERIAL === 360 && by.SUBCONTRACT === 1000, by);
+check('total spent', d.job.spent === 1515.18 && d.job.retentionHeld === 0, d.job);
 
 check('diary entry', (await call('POST', `/api/construction/${id}/diary`, { entryDate: day(0), weather: 'Sunny', workers: 12, workDone: 'Poured the slab', safety: 'Toolbox talk' })).status === 200);
 const form = new FormData();
@@ -112,6 +129,23 @@ const next = await call('POST', `/api/construction/${old}/claims`, { date: day(0
 check('and not claimed again', next.body.claimed === 200 && next.body.retention === 20, next);
 const shown = (await call('GET', '/api/construction/lists?size=100')).body.items;
 check('the lists screen shows the usual choices', shown.some(x => x.name === 'House') && shown.some(x => x.name === 'Carpenter'), shown);
+const sheet = await call('POST', `/api/construction/${old}/boq/import`, { rows: [{ description: 'Fence', quantity: 10, rate: 5, costRate: 3, category: 'MATERIAL' }, { description: 'Gate', quantity: 1, rate: 80, category: 'OTHER' }] });
+check('many items imported', sheet.body.added === 2, sheet);
+check('one bad line and nothing is imported', (await call('POST', `/api/construction/${old}/boq/import`, { rows: [{ description: 'ok', quantity: 1, rate: 1, category: 'OTHER' }, { description: '', quantity: 1, rate: 1, category: 'OTHER' }] })).status === 400 && (await call('GET', `/api/construction/${old}`)).body.boq.length === 3);
+const act = (name, a, b, waits) => call('POST', `/api/construction/${old}/tasks`, { name, startOn: day(a), endOn: day(b), after: waits });
+const tasks = async () => (await call('GET', `/api/construction/${old}`)).body.tasks;
+await act('Footings', 0, 4, []);
+const footings = (await tasks())[0].id;
+await act('Walls', 0, 9, [footings]);
+await act('Fence posts', 0, 2, []);
+let plan = await tasks();
+const named = n => plan.find(t => t.name === n);
+check('an activity starts after the one it waits for', named('Walls').startOn === day(5) && named('Walls').endOn === day(14), plan);
+check('the chain that sets the finish is critical', named('Footings').critical && named('Walls').critical && !named('Fence posts').critical, plan);
+await call('PUT', `/api/construction/${old}/tasks/${footings}`, { name: 'Footings', startOn: day(0), endOn: day(7) });
+plan = await tasks();
+check('a delay moves what follows', named('Walls').startOn === day(8), plan);
+check('activities cannot wait for each other', (await call('PUT', `/api/construction/${old}/tasks/${footings}`, { name: 'Footings', startOn: day(0), endOn: day(7), after: [named('Walls').id] })).status === 400);
 check('portfolio and claims list', (await call('GET', '/api/construction')).body.length === 2 && (await call('GET', '/api/construction/claims')).body.length >= 2);
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');

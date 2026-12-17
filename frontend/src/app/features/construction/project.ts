@@ -8,8 +8,40 @@ import { message, Session } from '../../core/session';
 import { Toast } from '../../shared/toast';
 import { Options, STATUS } from './portfolio';
 import { printQuote } from './print';
+import { downloadExcel } from '../../shared/export';
+import { readXlsx } from '../../shared/xlsx-read';
 
 const today = () => new Date().toLocaleDateString('en-CA');
+
+/** The items in a spreadsheet: columns found by their headings; a line with words but no quantity or price is a section heading. */
+function boqRows(sheet: string[][]): unknown[] {
+  const head = sheet.findIndex(r => r.some(c => /description/i.test(c)));
+  if (head < 0) throw new Error('The first sheet needs a heading row with a Description column');
+  const column = (pattern: RegExp) => sheet[head].findIndex(c => pattern.test(c ?? ''));
+  const at = { section: column(/section/i), description: column(/description/i), unit: column(/^unit$/i), quantity: column(/quantity|qty/i), rate: column(/price|^rate/i), cost: column(/^(?!.*(kind|type|category)).*cost/i), kind: column(/kind|type|category/i) };
+  if (at.quantity < 0 || at.rate < 0) throw new Error('The sheet needs Quantity and Your price columns');
+  const number = (v: string | undefined, line: number) => {
+    const n = Number((v ?? '').replace(/[,\s$]/g, '') || 0);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`Row ${line}: "${v}" is not a number`);
+    return Math.round(n * 10000) / 10000;
+  };
+  const kinds: [RegExp, string][] = [[/^lab/i, 'LABOUR'], [/^(plant|equip)/i, 'PLANT'], [/^sub/i, 'SUBCONTRACT'], [/^oth/i, 'OTHER']];
+  let section = '';
+  const out: unknown[] = [];
+  sheet.slice(head + 1).forEach((r, i) => {
+    const description = (r[at.description] ?? '').trim();
+    if (!description) return;
+    if (!r[at.quantity] && !r[at.rate]) {
+      section = description;
+      return;
+    }
+    const line = head + i + 2;
+    out.push({ section: (at.section >= 0 && r[at.section]) || section, description, unit: at.unit >= 0 ? r[at.unit] ?? '' : '', quantity: number(r[at.quantity], line), rate: number(r[at.rate], line),
+      costRate: at.cost >= 0 ? number(r[at.cost], line) : 0, category: kinds.find(k => k[0].test(at.kind >= 0 ? r[at.kind] ?? '' : ''))?.[1] ?? 'MATERIAL' });
+  });
+  if (!out.length) throw new Error('No items found in the sheet');
+  return out;
+}
 type Tab = 'overview' | 'boq' | 'programme' | 'materials' | 'subs' | 'claims' | 'diary' | 'files';
 
 /** One construction job, from the tender to the last retention. */
@@ -41,7 +73,9 @@ type Tab = 'overview' | 'boq' | 'programme' | 'materials' | 'subs' | 'claims' | 
       }
 
       @if (tab() === 'boq') {
-        <div class="mb-2 flex gap-2"><button class="btn-light" (click)="quote()">Print quotation</button></div>
+        <div class="mb-2 flex flex-wrap gap-2"><button class="btn-light" (click)="quote()">Print quotation</button>
+          @if (can('CON.PROJECT.EDIT')) { <button class="btn-light" (click)="template()">Excel template</button>
+            <label class="btn-light cursor-pointer">Import from Excel<input type="file" class="sr-only" accept=".xlsx" aria-label="Import from Excel" (change)="importBoq($event)" /></label> }</div>
         <div class="card overflow-x-auto !p-0"><table class="w-full text-left text-sm"><thead class="text-slate-500"><tr><th class="px-2 py-2">Item</th><th class="px-2">Unit</th><th class="px-2 text-right">Qty</th><th class="px-2 text-right">Rate</th><th class="px-2 text-right">Amount</th><th class="px-2 text-right">Cost rate</th><th class="px-2">% done</th><th></th></tr></thead>
           <tbody>@for (b of d.boq; track b.id) { <tr class="border-t border-slate-100 dark:border-slate-800"><td class="px-2 py-1">{{ b.description }}<div class="text-xs text-slate-500">{{ b.section }} · {{ b.category.toLowerCase() }}</div></td><td class="px-2">{{ b.unit }}</td><td class="px-2 text-right">{{ b.quantity | number: '1.0-2' }}</td><td class="px-2 text-right">{{ b.rate | number: '1.2-2' }}</td><td class="px-2 text-right tabular-nums">{{ b.quantity * b.rate | number: '1.2-2' }}</td><td class="px-2 text-right">{{ b.costRate | number: '1.2-2' }}</td>
             <td class="px-2"><input type="number" min="0" max="100" class="input !w-20 !py-1" [attr.aria-label]="'Percent done: ' + b.description" [ngModel]="b.percentDone" (change)="progress(b.id, $any($event.target).value)" [disabled]="!can('CON.PROJECT.EDIT')" /></td>
@@ -62,16 +96,21 @@ type Tab = 'overview' | 'boq' | 'programme' | 'materials' | 'subs' | 'claims' | 
       @if (tab() === 'programme') {
         <div class="card overflow-x-auto"><div class="min-w-[720px]">
           @for (t of d.tasks; track t.id) {
-            <div class="flex items-center gap-2 border-b border-slate-100 py-1.5 dark:border-slate-800"><div class="w-52"><div class="font-medium">{{ t.name }}</div><div class="text-xs text-slate-500">{{ t.startOn }} to {{ t.endOn }} {{ t.responsible }}</div></div>
+            <div class="flex items-center gap-2 border-b border-slate-100 py-1.5 dark:border-slate-800"><div class="w-60"><div class="font-medium">{{ t.name }} @if (t.critical && t.progress < 100) { <span class="badge badge-red" title="A day's delay here delays the whole job">critical</span> }</div><div class="text-xs text-slate-500">{{ t.startOn }} to {{ t.endOn }} {{ t.responsible }}</div>
+                @if (t.after.length) { <div class="text-xs text-slate-400">after {{ names(t.after) }}</div> }</div>
               <div class="relative h-6 flex-1 rounded bg-slate-50 dark:bg-slate-800/40"><div class="absolute h-6 overflow-hidden rounded" [style.left.%]="left(t)" [style.width.%]="width(t)" [style.background]="late(t) ? '#fecaca' : '#c7d2fe'"><div class="h-6" [style.width.%]="t.progress" [style.background]="late(t) ? '#ef4444' : '#4f46e5'"></div></div>
                 <div class="absolute top-0 h-6 w-px bg-amber-500" [style.left.%]="todayAt()" title="Today"></div></div>
-              <input type="number" min="0" max="100" class="input !w-20 !py-1" [attr.aria-label]="'Progress: ' + t.name" [ngModel]="t.progress" (change)="taskProgress(t, $any($event.target).value)" [disabled]="!can('CON.PROJECT.EDIT')" /></div>
+              <input type="number" min="0" max="100" class="input !w-20 !py-1" [attr.aria-label]="'Progress: ' + t.name" [ngModel]="t.progress" (change)="taskProgress(t, $any($event.target).value)" [disabled]="!can('CON.PROJECT.EDIT')" />
+              @if (can('CON.PROJECT.EDIT')) { <button class="btn-light !py-1" [attr.aria-label]="'Change ' + t.name" (click)="editTask(t)">Change</button> }</div>
           } @empty { <p class="py-6 text-center text-slate-400">No activities yet. Add the stages of the work.</p> }
         </div></div>
         @if (can('CON.PROJECT.EDIT')) {
           <form class="card mt-3 flex flex-wrap items-end gap-2" (ngSubmit)="addTask()"><label class="flex-1"><span class="label">Activity</span><input class="input" name="tname" [(ngModel)]="task.name" required placeholder="Roofing" /></label>
             <label><span class="label">From</span><input type="date" class="input" name="tfrom" [(ngModel)]="task.startOn" required /></label><label><span class="label">To</span><input type="date" class="input" name="tto" [(ngModel)]="task.endOn" required /></label>
-            <label><span class="label">Who</span><input class="input !w-40" name="twho" [(ngModel)]="task.responsible" /></label><button class="btn">Add activity</button></form>
+            <label><span class="label">Who</span><input class="input !w-40" name="twho" [(ngModel)]="task.responsible" /></label><button class="btn">{{ task.id ? 'Save activity' : 'Add activity' }}</button>
+            @if (task.id) { <button type="button" class="btn-light" (click)="clearTask()">Cancel</button> }
+            @if (d.tasks.length) { <fieldset class="w-full"><legend class="label">Starts after these are finished (dates move by themselves)</legend><div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              @for (o of d.tasks; track o.id) { @if (o.id !== task.id) { <label class="flex items-center gap-1.5"><input type="checkbox" [checked]="task.after.includes(o.id)" (change)="follow(o.id, $any($event.target).checked)" /> {{ o.name }}</label> } }</div></fieldset> }</form>
         }
       }
 
@@ -163,7 +202,7 @@ export class ProjectPage implements OnInit {
   readonly statusKeys = Object.keys(STATUS);
   private id = 0;
   item: any = this.blankItem();
-  task: any = { name: '', startOn: today(), endOn: today(), responsible: '' };
+  task: any = { name: '', startOn: today(), endOn: today(), responsible: '', after: [] };
   send: any = { kind: 'MATERIAL', date: today(), productId: null, description: '', quantity: null, rate: null };
   sub: any = { supplierId: null, scope: '', amount: null, retentionPct: 5 };
   variation: any = { description: '', amount: null, cost: null, days: 0 };
@@ -229,6 +268,23 @@ export class ProjectPage implements OnInit {
     void this.run(async () => printQuote(this.data(), company));
   }
 
+  template(): void {
+    downloadExcel('bill-of-quantities', [{ style: 'head', cells: ['Section', 'Description', 'Unit', 'Quantity', 'Your price', 'Your cost', 'Kind of cost'] },
+      { cells: ['Foundations', 'Excavate and pour footings', 'm3', 90, 160, 105, 'Plant'] }, { cells: ['Superstructure', 'Brickwork to walls', 'm2', 1100, 24, 15, 'Materials'] }], [18, 40, 8, 10, 12, 12, 14]);
+  }
+
+  importBoq(e: Event): void {
+    const input = e.target as HTMLInputElement, file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    let count = 0;
+    void this.change(async () => {
+      const rows = boqRows(await readXlsx(file));
+      count = rows.length;
+      await this.post('/boq/import', { rows });
+    }, 'Imported').then(ok => { if (ok) this.toast.success(`${count} items added`); });
+  }
+
   addItem(): void {
     void this.change(() => this.post('/boq', this.item), 'Added').then(ok => { if (ok) this.item = { ...this.blankItem(), section: this.item.section, category: this.item.category }; });
   }
@@ -267,7 +323,25 @@ export class ProjectPage implements OnInit {
   }
 
   addTask(): void {
-    void this.change(() => this.post('/tasks', this.task), 'Added').then(ok => { if (ok) this.task = { name: '', startOn: this.task.endOn, endOn: this.task.endOn, responsible: '' }; });
+    const t = this.task;
+    void this.change(() => (t.id ? firstValueFrom(this.http.put(`/api/construction/${this.id}/tasks/${t.id}`, t)) : this.post('/tasks', t)), t.id ? 'Saved' : 'Added')
+      .then(ok => { if (ok) this.clearTask(t.endOn); });
+  }
+
+  editTask(t: any): void {
+    this.task = { ...t, after: [...t.after] };
+  }
+
+  clearTask(from = today()): void {
+    this.task = { name: '', startOn: from, endOn: from, responsible: '', after: [] };
+  }
+
+  follow(id: number, on: boolean): void {
+    this.task.after = on ? [...this.task.after, id] : this.task.after.filter((x: number) => x !== id);
+  }
+
+  names(ids: number[]): string {
+    return this.data().tasks.filter((t: any) => ids.includes(t.id)).map((t: any) => t.name).join(', ');
   }
 
   taskProgress(t: any, progress: string): void {

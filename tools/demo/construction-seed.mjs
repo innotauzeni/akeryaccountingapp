@@ -46,9 +46,18 @@ const house = await job('T-018', 'Double storey residence (tender)', 'Khumalo Fa
 for (const x of [['Substructure', 'Foundations and slab', 'sum', 1, 14500, 10800, 'MATERIAL'], ['Superstructure', 'Walls, floor and roof', 'sum', 1, 38000, 29000, 'MATERIAL'], ['Finishes', 'Plaster, tiling and paint', 'sum', 1, 17500, 12600, 'LABOUR']]) await item(house, ...x);
 
 for (const [name, a, b, p, who] of [['Site setup and setting out', -45, -40, 100, 'Foreman'], ['Foundations', -40, -22, 100, 'Team A'], ['Walls', -21, 10, 65, 'Team A'], ['Roofing', 5, 30, 0, 'Team B'], ['Electrical and plumbing', 20, 50, 0, 'Spark Electricals'], ['Finishes and handover', 45, 75, 0, 'All']]) await call('POST', `/api/construction/${houses}/tasks`, { name, startOn: day(a), endOn: day(b), progress: p, responsible: who });
+const plan = (await call('GET', `/api/construction/${houses}`)).tasks;
+const named = n => plan.find(t => t.name === n);
+for (const [name, ...after] of [['Foundations', 'Site setup and setting out'], ['Walls', 'Foundations'], ['Roofing', 'Walls'], ['Electrical and plumbing', 'Walls'], ['Finishes and handover', 'Roofing', 'Electrical and plumbing']]) {
+  const t = named(name);
+  await call('PUT', `/api/construction/${houses}/tasks/${t.id}`, { name: t.name, startOn: t.startOn, endOn: t.endOn, progress: t.progress, responsible: t.responsible, after: after.map(a => named(a).id) });
+}
 
 for (const [name, tradeCode, hourRate] of [['Peter Sibanda', 'FOREMAN', 5], ['John Ncube', 'BUILDER', 4], ['Sam Dube', 'CARPENTER', 3.8], ['Mary Moyo', 'GENERAL', 2.2], ['Blessing Zhou', 'GENERAL', 2.2]]) await call('POST', '/api/construction/workers', { name, tradeCode, hourRate });
 o = await call('GET', '/api/construction/options');
+// the demonstration accepts the suggested tax table; a real company checks it first
+const template = (await call('GET', '/api/payroll/setup'))?.templates?.find(t => t.currencyCode === 'USD');
+if (template) await call('PUT', '/api/payroll/tables', { ...template, source: undefined, confirmed: true });
 const monday = new Date(Date.now() - ((new Date().getDay() + 6) % 7) * 86400000);
 const lastMonday = n => new Date(monday.getTime() - 7 * 86400000 + n * 86400000).toISOString().slice(0, 10);
 await call('PUT', `/api/construction/${houses}/timesheet`, { cells: o.workers.flatMap(w => [0, 1, 2, 3, 4].map(i => ({ workerId: w.id, workDate: lastMonday(i), hours: 8, overtime: i === 4 ? 2 : 0 }))) });

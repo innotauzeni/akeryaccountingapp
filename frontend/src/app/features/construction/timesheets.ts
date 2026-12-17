@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { message, Session } from '../../core/session';
 import { Toast } from '../../shared/toast';
 import { Options } from './portfolio';
+import { downloadExcel } from '../../shared/export';
 
 const iso = (d: Date) => d.toLocaleDateString('en-CA');
 const monday = (d: Date) => new Date(d.getTime() - ((d.getDay() + 6) % 7) * 86400000);
@@ -38,11 +39,22 @@ const monday = (d: Date) => new Date(d.getTime() - ((d.getDay() + 6) % 7) * 8640
     </div>
 
     <div class="card mt-4"><h2 class="mb-1 font-bold">Wages to pay this week (all jobs)</h2>
-      @for (w of wages(); track w.workerId) { <div class="flex gap-2 border-t border-slate-100 py-1 dark:border-slate-800"><span class="mr-auto">{{ w.name }} <span class="text-slate-500">{{ w.phone }}</span></span><span>{{ w.hours }} h@if (w.overtime > 0) { + {{ w.overtime }} OT }</span><span class="w-28 text-right tabular-nums">{{ w.amount | number: '1.2-2' }}</span></div> }
-      @empty { <p class="text-slate-400">Nothing approved and unpaid.</p> }
+      @if (wages().length) { <div class="overflow-x-auto"><table class="w-full min-w-[620px] text-sm"><thead class="text-slate-500"><tr><th class="py-1 text-left">Worker</th><th class="text-right">Hours</th><th class="text-right">Wages</th><th class="text-right">NSSA</th><th class="text-right">PAYE and AIDS levy</th><th class="text-right">To pay</th></tr></thead>
+        <tbody>@for (w of wages(); track w.workerId) { <tr class="border-t border-slate-100 dark:border-slate-800"><td class="py-1">{{ w.name }} <span class="text-slate-500">{{ w.phone }}</span></td><td class="text-right">{{ w.hours }}@if (w.overtime > 0) { + {{ w.overtime }} OT }</td><td class="text-right tabular-nums">{{ w.amount | number: '1.2-2' }}</td>
+          <td class="text-right tabular-nums">{{ deduction(w.workerId)?.nssa | number: '1.2-2' }}</td><td class="text-right tabular-nums">{{ deduction(w.workerId)?.tax | number: '1.2-2' }}</td><td class="text-right font-semibold tabular-nums">{{ deduction(w.workerId)?.net | number: '1.2-2' }}</td></tr> }</tbody></table></div> }
+      @else { <p class="text-slate-400">Nothing approved and unpaid.</p> }
+      @if (problem()) { <p class="error mt-2">{{ problem() }}</p> }
       @if (wages().length && session.can('CON.SITE.EDIT')) {
-        <div class="mt-2 flex flex-wrap items-end gap-2"><strong class="mr-auto">Total {{ total() | number: '1.2-2' }}</strong><label><span class="label">Paid from</span><select class="input !w-56" name="from" [(ngModel)]="account">@for (a of options()?.accounts ?? []; track a.id) { <option [ngValue]="a.id">{{ a.name }}</option> }</select></label><button class="btn" [disabled]="!account" (click)="pay()">Record wages paid</button></div>
+        <div class="mt-2 flex flex-wrap items-end gap-2"><strong class="mr-auto">Wages {{ total() | number: '1.2-2' }} · to pay {{ net() | number: '1.2-2' }}</strong><label><span class="label">Paid from</span><select class="input !w-56" name="from" [(ngModel)]="account">@for (a of options()?.accounts ?? []; track a.id) { <option [ngValue]="a.id">{{ a.name }}</option> }</select></label><button class="btn" [disabled]="!account || !!problem()" (click)="pay()">Record wages paid</button></div>
       }
+    </div>
+
+    <div class="card mt-4"><div class="mb-2 flex flex-wrap items-end gap-2"><h2 class="mr-auto font-bold">PAYE and NSSA on site wages</h2>
+        <label><span class="label">Month paid</span><input type="month" class="input" name="month" [(ngModel)]="month" (change)="returns()" /></label>
+        <button class="btn-light" [disabled]="!statutory().length" (click)="exportReturns()">Download Excel</button></div>
+      @if (statutory().length) { <div class="overflow-x-auto"><table class="w-full min-w-[700px] text-sm"><thead class="text-slate-500"><tr><th class="py-1 text-left">Worker</th><th class="text-right">Wages</th><th class="text-right">NSSA worker</th><th class="text-right">NSSA employer</th><th class="text-right">PAYE</th><th class="text-right">AIDS levy</th><th class="text-right">Net paid</th></tr></thead>
+        <tbody>@for (s of statutory(); track s.name) { <tr class="border-t border-slate-100 dark:border-slate-800"><td class="py-1">{{ s.name }}</td><td class="text-right tabular-nums">{{ s.gross | number: '1.2-2' }}</td><td class="text-right tabular-nums">{{ s.nssaEmployee | number: '1.2-2' }}</td><td class="text-right tabular-nums">{{ s.nssaEmployer | number: '1.2-2' }}</td><td class="text-right tabular-nums">{{ s.paye | number: '1.2-2' }}</td><td class="text-right tabular-nums">{{ s.aidsLevy | number: '1.2-2' }}</td><td class="text-right tabular-nums">{{ s.net | number: '1.2-2' }}</td></tr> }</tbody></table></div> }
+      @else { <p class="text-slate-400">No site wages paid in that month.</p> }
     </div>
   `,
 })
@@ -53,6 +65,10 @@ export class Timesheets implements OnInit {
   readonly options = signal<Options | null>(null);
   readonly days = signal<string[]>([]);
   readonly wages = signal<any[]>([]);
+  readonly preview = signal<any[]>([]);
+  readonly problem = signal<string | null>(null);
+  readonly statutory = signal<any[]>([]);
+  month = iso(new Date()).slice(0, 7);
   readonly names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   private readonly approved = signal<Set<string>>(new Set());
   private start = monday(new Date());
@@ -95,8 +111,30 @@ export class Timesheets implements OnInit {
         }
       }
       this.approved.set(done);
-      this.wages.set(await firstValueFrom(this.http.get<any[]>('/api/construction/wages', { params: { from: this.days()[0], to: this.days()[6] } })));
+      const params = { from: this.days()[0], to: this.days()[6] };
+      const preview = await firstValueFrom(this.http.get<{ rows: any[]; problem: string | null }>('/api/construction/wages/preview', { params }));
+      this.preview.set(preview.rows);
+      this.problem.set(preview.problem);
+      this.wages.set(await firstValueFrom(this.http.get<any[]>('/api/construction/wages', { params })));
+      await this.returns();
     });
+  }
+
+  deduction(worker: number): any {
+    return this.preview().find(p => p.workerId === worker);
+  }
+
+  net(): number {
+    return this.preview().reduce((t, p) => t + (p.net ?? 0), 0);
+  }
+
+  async returns(): Promise<void> {
+    await this.run(async () => this.statutory.set(await firstValueFrom(this.http.get<any[]>('/api/construction/wages/statutory', { params: { month: this.month } }))));
+  }
+
+  exportReturns(): void {
+    downloadExcel(`site-wages-${this.month}`, [{ style: 'head', cells: ['Worker', 'ID number', 'NSSA number', 'Wages', 'NSSA worker', 'NSSA employer', 'PAYE', 'AIDS levy', 'Training levy', 'Net paid'] },
+      ...this.statutory().map(s => ({ cells: [s.name, s.idNumber ?? '', s.nssaNumber ?? '', +s.gross, +s.nssaEmployee, +s.nssaEmployer, +s.paye, +s.aidsLevy, +s.trainingLevy, +s.net] }))], [24, 16, 14, 12, 12, 14, 10, 10, 12, 12]);
   }
 
   locked(worker: number, day: string): boolean {

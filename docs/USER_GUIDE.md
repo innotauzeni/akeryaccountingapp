@@ -1723,16 +1723,20 @@ For builders and contractors. Choose the **Construction** module for the organis
 
 On a job:
 
-- **Bill of quantities:** items with unit, quantity, your price, your cost and kind of cost. The cost is the budget. **Print quotation** shows prices only. Enter *% done* as work proceeds. Items cannot be removed once a claim exists.
-- **Programme:** activities with dates, who does them and progress.
+- **Bill of quantities:** items with unit, quantity, your price, your cost and kind of cost. The cost is the budget. **Print quotation** shows prices only. **Import from Excel** adds many items at once (**Excel template** gives the headings). Enter *% done* as work proceeds. Items cannot be removed once a claim exists.
+- **Programme:** activities with dates, who does them and progress. Tick what each one **starts after**: when an earlier one finishes later, the ones waiting move too. **Critical** marks those that cannot slip without delaying the finish.
 - **Materials and plant:** materials from stock come off stock onto the job; plant is charged at a rate per hour or day. Materials bought straight for the site go on the supplier's bill with the job as cost centre.
-- **Subcontractors:** an agreed price and retention. **Certify work** makes a draft supplier bill net of retention; **Release retention** bills it later. The job cost for the billed part shows when the bill is posted.
+- **Subcontractors:** an agreed price and retention. **Certify work** makes a draft supplier bill net of retention; **Release retention** bills it later. The job carries the cost as soon as the work is certified; posting the bill does not count it again.
 - **Variations and claims:** an approved variation adds to the contract, budget and end date. **Claim for work done** makes a draft invoice for the work to date plus approved variations, less earlier claims, holding retention. **Release retention** invoices it at handover.
 - **A job already running:** before its first claim, enter what was claimed before and the retention still held, so it is not billed again. Nothing is posted; put the balances in your opening balances.
 - **Site diary** and **Drawings and files.**
 
-**Timesheets:** choose the job and week, type hours and overtime, **Save the week**, then **Approve and charge to the job**. Approved days are locked. **Record wages paid** pays what is approved and unpaid.
+**Timesheets:** choose the job and week, type hours and overtime, **Save the week**, then **Approve and charge to the job**. Approved days are locked. **Record wages paid** pays what is approved and unpaid, holding back NSSA and PAYE for employees (worked on everything paid that month) and charging the employer's share to the jobs. The month's figures for the returns download to Excel.
 
 **Site Workers** holds names, trades and rates. **Claims and Certificates** lists every claim and what is owed. **Construction Lists** holds project types and trades.
 
-PAYE and NSSA on site wages are not calculated by this module.
+The tax table under **Payroll > Tax Tables** must be checked and confirmed first. Tax credits and benefits are not applied to site wages.
+
+## 123. Searching long lists
+
+Any drop-down with more than a few choices opens with a search box. Type part of the name, then click it or press Enter. Arrow keys move through the list and Escape closes it.

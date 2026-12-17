@@ -4,6 +4,7 @@
 // Needs the backend, the screens (ng serve), a freshly seeded builder from tools/demo/construction-seed.mjs, and Playwright: run from a folder with playwright-core.
 //
 //   node tools/demo/record-construction-video.mjs --app http://localhost:4200 --email owner@build-demo.example --password ... --out ...\Akery-Construction-Video
+import { crc32 } from 'node:zlib';
 import { arg, startKit } from './video-kit.mjs';
 
 const email = arg('email'), password = arg('password');
@@ -24,6 +25,24 @@ const open = async path => { await page.goto(APP + path); await wait(2400); };
 const top = () => page.evaluate(() => { scrollTo(0, 0); document.querySelectorAll('*').forEach(e => { if (e.scrollTop > 0 && !e.closest('aside, nav')) e.scrollTop = 0; }); });
 const tab = async name => { await top(); await click(`[role=tablist] button:text-is("${name}")`); await wait(1600); };
 const job = async code => { await open('/construction'); await click(`a.card:has-text("${code}")`); await wait(2200); };
+/** A long drop-down: open it, type a few letters, choose. */
+async function search(selector, letters) {
+  await click(selector); await wait(700);
+  await page.locator('.ss-search').pressSequentially(letters, { delay: 160 }); await wait(900);
+  await click('.ss-item >> nth=0'); await wait(600);
+}
+/** A one-sheet workbook, made here so that the demonstration needs no file of its own. */
+function xlsx(rows) {
+  const esc = v => String(v).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  const sheet = '<worksheet><sheetData>' + rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => `<c r="${String.fromCharCode(65 + j)}${i + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`).join('')}</row>`).join('') + '</sheetData></worksheet>';
+  const name = Buffer.from('xl/worksheets/sheet1.xml'), data = Buffer.from(sheet);
+  const head = (sig, size, extra) => { const b = Buffer.alloc(size); b.writeUInt32LE(sig, 0); extra(b); return b; };
+  const sizes = (b, at) => { b.writeUInt32LE(crc32(data), at); b.writeUInt32LE(data.length, at + 4); b.writeUInt32LE(data.length, at + 8); b.writeUInt16LE(name.length, at + 12); };
+  const local = Buffer.concat([head(0x04034b50, 30, b => sizes(b, 14)), name, data]);
+  const central = Buffer.concat([head(0x02014b50, 46, b => sizes(b, 16)), name]);
+  const end = head(0x06054b50, 22, b => { b.writeUInt16LE(1, 8); b.writeUInt16LE(1, 10); b.writeUInt32LE(central.length, 12); b.writeUInt32LE(local.length, 16); });
+  return Buffer.concat([local, central, end]);
+}
 const day = n => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA');
 
 await page.goto(APP + '/login'); await wait(800);
@@ -40,7 +59,8 @@ await say('A new enquiry starts as a tender.', 3000);
 await type('input[name=code]', 'T-019', 60);
 await type('input[name=jobname]', 'Borehole and tank stand', 30);
 await pick('select[name=client]', 'Mazoe Estates');
-await pick('select[name=jobtype]', 1);
+await say('Long lists are searchable: type a few letters instead of scrolling.', 4000);
+await search('select[name=jobtype]', 'comm');
 await type('input[name=site]', 'Mazoe Citrus Estate', 25);
 await type('input[name=manager]', 'Tapiwa Banda', 25);
 await date('input[name=start]', day(14));
@@ -58,6 +78,11 @@ for (const [section, what, unit, qty, rate, cost, kind] of [['Water', 'Drill and
   await pick('select[name=category]', kind);
   await click('button:has-text("Add item")'); await wait(2000);
 }
+await say('Already have the bill in Excel? Import it. There is a template with the right headings.', 5200);
+await point('button:has-text("Excel template")'); await wait(700);
+await point('label:has-text("Import from Excel")');
+await page.locator('input[aria-label="Import from Excel"]').setInputFiles({ name: 'pump.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx([['Description', 'Unit', 'Quantity', 'Your price', 'Your cost', 'Kind of cost'], ['Pumping'], ['Submersible pump and pipework', 'sum', 1, 1650, 1180, 'Materials'], ['Electrical connection and controls', 'sum', 1, 620, 430, 'Subcontract'], ['Test pumping', 'day', 2, 150, 90, 'Plant']]) });
+await wait(2800);
 await click('button:has-text("Print quotation")'); await wait(2200);
 await say('The quotation prints in sections with a place to sign. Cost rates are never shown.', 5200);
 await closeDoc();
@@ -65,7 +90,8 @@ await closeDoc();
 await job('J-101');
 await say('Now a job on site: six staff houses. The overview compares budget with actual cost, taken from the books.', 6600);
 await tab('Programme');
-await say('The programme shows each stage, how far it is and who does it. The orange line is today; red is overdue.', 6000);
+await say('The programme shows each stage, how far it is and who does it. Stages are linked: each one starts after what it waits for.', 6800);
+await say('Critical marks the chain that decides the finish date. A day lost there is a day lost on the job.', 5800);
 const walls = page.locator('input[aria-label="Progress: Walls"]');
 await point(walls); await walls.fill('80'); await walls.press('Tab'); await wait(2200);
 
@@ -84,8 +110,10 @@ await click('button:has-text("Approve and charge to the job")'); await wait(2800
 await say('Approving locks the days and charges the wages to this job. No separate journal to write.', 5600);
 await scroll(500); await wait(800);
 await pick('select[name=from]', /1110/);
-await click('button:has-text("Record wages paid")'); await wait(2400);
-await say('Then record the wages as paid, from the bank or from cash.', 4000);
+await click('button:has-text("Record wages paid")'); await wait(2800);
+await scroll(600); await wait(900);
+await say('The month\'s PAYE and NSSA per worker, ready to download for your returns.', 4800);
+await say('For employees, NSSA and PAYE are worked out from your payroll tax tables and held back. Casual workers can be left out.', 6800);
 
 await job('J-101');
 await tab('Materials and plant');
@@ -100,7 +128,7 @@ await type('input[name=irate]', '45', 90);
 await click('button:has-text("Charge to the job")'); await wait(2600);
 
 await tab('Subcontractors');
-await say('Subcontractors: certify the work done and a draft supplier bill is made, with retention held back. The job cost follows when you post the bill.', 6000);
+await say('Subcontractors: certify the work done and a draft supplier bill is made, with retention held back. The cost is on the job at once.', 6000);
 await type('input[aria-label="Amount for Spark Electricals"]', '1500', 80);
 await click('button:has-text("Certify work")'); await wait(2800);
 

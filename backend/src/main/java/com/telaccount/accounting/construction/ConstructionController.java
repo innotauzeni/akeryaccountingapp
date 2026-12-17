@@ -44,7 +44,7 @@ class ConstructionController {
                    @NotBlank @Pattern(regexp = "MATERIAL|LABOUR|PLANT|SUBCONTRACT|OTHER") String category) {
     }
 
-    record TaskRow(@NotBlank @Size(max = 150) String name, @NotNull LocalDate startOn, @NotNull LocalDate endOn, @Min(0) @Max(100) Integer progress, @Size(max = 150) String responsible) {
+    record TaskRow(@NotBlank @Size(max = 150) String name, @NotNull LocalDate startOn, @NotNull LocalDate endOn, @Min(0) @Max(100) Integer progress, @Size(max = 150) String responsible, @Size(max = 30) List<@NotNull Long> after) {
     }
 
     record Variation(@NotBlank @Size(max = 300) String description, @NotNull BigDecimal amount, @PositiveOrZero BigDecimal cost, Integer days) {
@@ -164,6 +164,15 @@ class ConstructionController {
         out.put("job", job);
         out.put("boq", jdbc.sql("select id, section, description, unit, quantity, rate, cost_rate costRate, category, percent_done percentDone from con_boq where project_id = ? order by coalesce(section, ''), id").param(id).query().listOfRows());
         out.put("tasks", jdbc.sql("select id, name, cast(start_on as char) startOn, cast(end_on as char) endOn, progress, responsible from con_task where project_id = ? order by start_on, id").param(id).query().listOfRows());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> tasks = (List<Map<String, Object>>) out.get("tasks");
+        Map<Long, Set<Long>> waits = links(id);
+        Set<Long> tight = critical(id);
+        tasks.forEach(t -> {
+            long task = ((Number) t.get("id")).longValue();
+            t.put("after", waits.getOrDefault(task, Set.of()));
+            t.put("critical", tight.contains(task) && !waits.isEmpty());
+        });
         out.put("variations", jdbc.sql("select id, number, description, amount, cost, days, status from con_variation where project_id = ? order by number").param(id).query().listOfRows());
         out.put("claims", jdbc.sql("""
                         select k.id, k.number, cast(k.claim_date as char) claimDate, k.kind, k.work_to_date workToDate, k.this_claim thisClaim, k.retention, k.invoice_id invoiceId, d.document_number invoice, d.status,
@@ -252,6 +261,19 @@ class ConstructionController {
                 .params(Arrays.asList(id, blank(r.section()), r.description().trim(), r.unit(), r.quantity(), r.rate(), zero(r.costRate()), r.category())).update();
     }
 
+    record Import(@NotEmpty @Size(max = 2000) List<@Valid @NotNull BoqItem> rows) {
+    }
+
+    /** Many items at once, read from a spreadsheet by the screen. All are added or none. */
+    @PostMapping("/{id}/boq/import")
+    @PreAuthorize("hasAuthority('CON.PROJECT.EDIT')")
+    Map<String, Object> importItems(@PathVariable long id, @Valid @RequestBody Import r) {
+        job(id);
+        r.rows().forEach(row -> addItem(id, row));
+        logs.audit("IMPORT", "ConstructionBoq", id, null, Map.of("rows", r.rows().size()));
+        return Map.of("added", r.rows().size());
+    }
+
     @PostMapping("/{id}/boq/{item}/progress")
     @PreAuthorize("hasAuthority('CON.PROJECT.EDIT')")
     void progress(@PathVariable long id, @PathVariable long item, @RequestParam @Min(0) @Max(100) BigDecimal percent) {
@@ -279,16 +301,139 @@ class ConstructionController {
         if (r.endOn().isBefore(r.startOn())) {
             throw ApiException.bad("An activity cannot end before it starts");
         }
+        var key = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.sql("insert into con_task (project_id, name, start_on, end_on, progress, responsible) values (?, ?, ?, ?, ?, ?)")
-                .params(Arrays.asList(id, r.name().trim(), r.startOn(), r.endOn(), r.progress() == null ? 0 : r.progress(), r.responsible())).update();
+                .params(Arrays.asList(id, r.name().trim(), r.startOn(), r.endOn(), r.progress() == null ? 0 : r.progress(), r.responsible())).update(key);
+        link(id, key.getKey().longValue(), r.after());
+        reschedule(id);
     }
 
     @PutMapping("/{id}/tasks/{task}")
     @PreAuthorize("hasAuthority('CON.PROJECT.EDIT')")
     void editTask(@PathVariable long id, @PathVariable long task, @Valid @RequestBody TaskRow r) {
         job(id);
-        jdbc.sql("update con_task set name = ?, start_on = ?, end_on = ?, progress = ?, responsible = ? where id = ? and project_id = ?")
-                .params(Arrays.asList(r.name().trim(), r.startOn(), r.endOn(), r.progress() == null ? 0 : r.progress(), r.responsible(), task, id)).update();
+        if (r.endOn().isBefore(r.startOn())) {
+            throw ApiException.bad("An activity cannot end before it starts");
+        }
+        if (jdbc.sql("update con_task set name = ?, start_on = ?, end_on = ?, progress = ?, responsible = ? where id = ? and project_id = ?")
+                .params(Arrays.asList(r.name().trim(), r.startOn(), r.endOn(), r.progress() == null ? 0 : r.progress(), r.responsible(), task, id)).update() == 0) {
+            throw ApiException.notFound();
+        }
+        link(id, task, r.after());
+        reschedule(id);
+    }
+
+    /** Which activities must finish before this one starts. None given leaves the links as they were. */
+    private void link(long project, long task, List<Long> after) {
+        if (after == null) {
+            return;
+        }
+        Map<Long, Set<Long>> links = links(project);
+        links.put(task, new LinkedHashSet<>(after));
+        Set<Long> known = new HashSet<>(jdbc.sql("select id from con_task where project_id = ?").param(project).query(Long.class).list());
+        if (!known.containsAll(after)) {
+            throw ApiException.bad("An activity can only follow others on the same job");
+        }
+        Deque<Long> next = new ArrayDeque<>(after);
+        Set<Long> seen = new HashSet<>();
+        while (!next.isEmpty()) {
+            long t = next.pop();
+            if (t == task) {
+                throw ApiException.bad("That would make activities wait for each other");
+            }
+            if (seen.add(t)) {
+                next.addAll(links.getOrDefault(t, Set.of()));
+            }
+        }
+        jdbc.sql("delete from con_task_link where task_id = ?").param(task).update();
+        for (Long a : links.get(task)) {
+            jdbc.sql("insert into con_task_link (task_id, after_task_id) values (?, ?)").params(task, a).update();
+        }
+    }
+
+    private Map<Long, Set<Long>> links(long project) {
+        Map<Long, Set<Long>> links = new HashMap<>();
+        jdbc.sql("select l.task_id, l.after_task_id from con_task_link l join con_task t on t.id = l.task_id where t.project_id = ?").param(project)
+                .query((rs, n) -> links.computeIfAbsent(rs.getLong(1), k -> new LinkedHashSet<>()).add(rs.getLong(2))).list();
+        return links;
+    }
+
+    private static final class Activity {
+        long id;
+        LocalDate start;
+        LocalDate end;
+        LocalDate latest;
+    }
+
+    private Map<Long, Activity> activities(long project) {
+        Map<Long, Activity> all = new LinkedHashMap<>();
+        jdbc.sql("select id, start_on, end_on from con_task where project_id = ?").param(project).query((rs, n) -> {
+            Activity a = new Activity();
+            a.id = rs.getLong(1);
+            a.start = rs.getDate(2).toLocalDate();
+            a.end = rs.getDate(3).toLocalDate();
+            all.put(a.id, a);
+            return a;
+        }).list();
+        return all;
+    }
+
+    /** Each activity after the ones it waits for. */
+    private static List<Activity> inOrder(Map<Long, Activity> all, Map<Long, Set<Long>> links) {
+        List<Activity> order = new ArrayList<>();
+        Set<Long> placed = new HashSet<>();
+        while (order.size() < all.size()) {
+            int before = order.size();
+            for (Activity a : all.values()) {
+                if (!placed.contains(a.id) && placed.containsAll(links.getOrDefault(a.id, Set.of()))) {
+                    order.add(a);
+                    placed.add(a.id);
+                }
+            }
+            if (order.size() == before) {
+                break;
+            }
+        }
+        return order;
+    }
+
+    /** Pushes activities later when what they wait for now finishes later; their length stays the same. */
+    private void reschedule(long project) {
+        Map<Long, Activity> all = activities(project);
+        Map<Long, Set<Long>> links = links(project);
+        for (Activity a : inOrder(all, links)) {
+            LocalDate earliest = links.getOrDefault(a.id, Set.of()).stream().map(p -> all.get(p).end.plusDays(1)).max(LocalDate::compareTo).orElse(null);
+            if (earliest != null && a.start.isBefore(earliest)) {
+                long by = java.time.temporal.ChronoUnit.DAYS.between(a.start, earliest);
+                a.start = a.start.plusDays(by);
+                a.end = a.end.plusDays(by);
+                jdbc.sql("update con_task set start_on = ?, end_on = ? where id = ?").params(a.start, a.end, a.id).update();
+            }
+        }
+    }
+
+    /** The activities that cannot slip a day without the whole programme finishing later. */
+    private Set<Long> critical(long project) {
+        Map<Long, Activity> all = activities(project);
+        Map<Long, Set<Long>> links = links(project);
+        LocalDate finish = all.values().stream().map(a -> a.end).max(LocalDate::compareTo).orElse(null);
+        List<Activity> order = inOrder(all, links);
+        Collections.reverse(order);
+        all.values().forEach(a -> a.latest = finish);
+        Set<Long> critical = new HashSet<>();
+        for (Activity a : order) {
+            if (!a.latest.isAfter(a.end)) {
+                critical.add(a.id);
+            }
+            LocalDate latestStart = a.latest.minusDays(java.time.temporal.ChronoUnit.DAYS.between(a.start, a.end));
+            for (Long p : links.getOrDefault(a.id, Set.of())) {
+                Activity before = all.get(p);
+                if (latestStart.minusDays(1).isBefore(before.latest)) {
+                    before.latest = latestStart.minusDays(1);
+                }
+            }
+        }
+        return critical;
     }
 
     @PostMapping("/{id}/variations")
@@ -352,7 +497,8 @@ class ConstructionController {
     // ---- site workers
 
     record Worker(@NotBlank @Size(max = 150) String name, @Size(max = 40) String tradeCode, @Size(max = 40) String phone, @Size(max = 40) String idNumber,
-                  @NotNull @PositiveOrZero BigDecimal hourRate, @PositiveOrZero BigDecimal overtimeRate, Boolean active) {
+                  @NotNull @PositiveOrZero BigDecimal hourRate, @PositiveOrZero BigDecimal overtimeRate, Boolean active,
+                  Boolean deductStatutory, @Size(max = 40) String nssaNumber) {
     }
 
     @GetMapping("/workers")
@@ -361,7 +507,7 @@ class ConstructionController {
         RequestContext c = RequestContext.get();
         lists.seed("CON_TRADE");
         return Listing.inMemory(jdbc.sql("""
-                        select w.id, w.name, w.trade_code tradeCode, coalesce(l.name, w.trade_code) trade, w.phone, w.id_number idNumber, w.hour_rate hourRate, w.overtime_rate overtimeRate, w.active
+                        select w.id, w.name, w.trade_code tradeCode, coalesce(l.name, w.trade_code) trade, w.phone, w.id_number idNumber, w.hour_rate hourRate, w.overtime_rate overtimeRate, w.active, w.deduct_statutory deductStatutory, w.nssa_number nssaNumber
                         from con_worker w left join transport_list l on l.company_id = w.company_id and l.list_key = 'CON_TRADE' and l.code = w.trade_code
                         where w.company_id = ? and w.tenant_id = ? order by w.name""").params(c.companyId(), c.tenantId()).query().listOfRows(), params, r -> r.get("name") + " " + r.get("trade"));
     }
@@ -377,9 +523,9 @@ class ConstructionController {
     void addWorker(@Valid @RequestBody Worker r) {
         RequestContext c = RequestContext.get();
         lists.require("CON_TRADE", r.tradeCode());
-        jdbc.sql("insert into con_worker (tenant_id, company_id, name, trade_code, phone, id_number, hour_rate, overtime_rate, active) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        jdbc.sql("insert into con_worker (tenant_id, company_id, name, trade_code, phone, id_number, hour_rate, overtime_rate, active, deduct_statutory, nssa_number) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .params(Arrays.asList(c.tenantId(), c.companyId(), r.name().trim(), blank(r.tradeCode()), r.phone(), r.idNumber(), r.hourRate(),
-                        r.overtimeRate() == null ? r.hourRate().multiply(new BigDecimal("1.5")) : r.overtimeRate(), !Boolean.FALSE.equals(r.active()))).update();
+                        r.overtimeRate() == null ? r.hourRate().multiply(new BigDecimal("1.5")) : r.overtimeRate(), !Boolean.FALSE.equals(r.active()), !Boolean.FALSE.equals(r.deductStatutory()), blank(r.nssaNumber()))).update();
     }
 
     @PutMapping("/workers/{id}")
@@ -387,9 +533,9 @@ class ConstructionController {
     void editWorker(@PathVariable long id, @Valid @RequestBody Worker r) {
         RequestContext c = RequestContext.get();
         lists.require("CON_TRADE", r.tradeCode());
-        if (jdbc.sql("update con_worker set name = ?, trade_code = ?, phone = ?, id_number = ?, hour_rate = ?, overtime_rate = ?, active = ? where id = ? and company_id = ? and tenant_id = ?")
+        if (jdbc.sql("update con_worker set name = ?, trade_code = ?, phone = ?, id_number = ?, hour_rate = ?, overtime_rate = ?, active = ?, deduct_statutory = ?, nssa_number = ? where id = ? and company_id = ? and tenant_id = ?")
                 .params(Arrays.asList(r.name().trim(), blank(r.tradeCode()), r.phone(), r.idNumber(), r.hourRate(),
-                        r.overtimeRate() == null ? r.hourRate().multiply(new BigDecimal("1.5")) : r.overtimeRate(), !Boolean.FALSE.equals(r.active()), id, c.companyId(), c.tenantId())).update() == 0) {
+                        r.overtimeRate() == null ? r.hourRate().multiply(new BigDecimal("1.5")) : r.overtimeRate(), !Boolean.FALSE.equals(r.active()), !Boolean.FALSE.equals(r.deductStatutory()), blank(r.nssaNumber()), id, c.companyId(), c.tenantId())).update() == 0) {
             throw ApiException.notFound();
         }
     }
