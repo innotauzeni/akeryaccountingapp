@@ -45,6 +45,13 @@ public class Throttle {
         record("SIGNUP");
     }
 
+    /** Suggestions on the sign-up page are asked for by people with no account yet, so they are limited by address. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void suggestion() {
+        check("SUGGEST", 10, 60, "Too many suggestions from this computer. Tick the boxes yourself, or try again later");
+        record("SUGGEST");
+    }
+
     private void check(String kind, int limit, int minutes, String message) {
         if (jdbc.sql("select count(*) from throttle_event where kind = ? and ip_address = ? and created_at > utc_timestamp(6) - interval ? minute")
                 .params(kind, ip(), minutes).query(Long.class).single() >= limit) {

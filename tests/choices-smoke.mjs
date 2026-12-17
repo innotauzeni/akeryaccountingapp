@@ -28,6 +28,12 @@ async function join(tag, modules) {
 }
 const business = me => me.menu.find(s => s.code === 'FINANCE')?.modules ?? [];
 
+const about = d => call('POST', '/api/public/signup/suggest', { description: d });
+let s = await about('We are a supermarket with three tills and twelve staff');
+check('a description suggests modules without signing in', s.status === 200 && ['POS', 'PAYROLL'].every(c => s.body.modules.some(m => m.code === c)) && s.body.modules.every(m => m.why), s);
+s = await about('A microfinance that lends to traders');
+check('a lender is offered loans only', s.body.source === 'AI' || s.body.modules.map(m => m.code).join() === 'LOANS', s);
+check('too little to go on is refused', (await about('shop')).status === 400);
 check('signup offers the modules', (await call('GET', '/api/public/lookups')).body.modules.length > 10);
 let { me } = await join('loans', ['LOANS']);
 check('a loans-only client sees only loans', business(me).map(m => m.code).join() === 'LON', business(me).map(m => m.code));

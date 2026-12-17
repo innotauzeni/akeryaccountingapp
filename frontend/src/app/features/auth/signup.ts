@@ -74,13 +74,21 @@ const STEPS: Record<StepId, { label: string; icon: string; title: string; help: 
                   @for (c of lookups()?.currencies; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }
                 </select></label>
             </div>
+            <div>
+              <label class="block"><span class="label">What does your business do? (optional: we will tick the boxes for you)</span>
+                <textarea class="input !h-16" name="about" [(ngModel)]="about" maxlength="1000" placeholder="For example: a supermarket with three tills and 12 staff"></textarea></label>
+              <div class="mt-1 flex flex-wrap items-center gap-2">
+                <button type="button" class="btn-light" (click)="suggest()" [disabled]="about.trim().length < 10 || suggesting()">{{ suggesting() ? 'Thinking…' : 'Suggest for me' }}</button>
+                <span class="text-xs text-slate-500">{{ suggestedBy() === 'AI' ? 'Suggested by AI: change anything you like.' : suggestedBy() === 'RULES' ? 'Suggested from your words: change anything you like.' : 'Leave out names and numbers: the text may be sent to an AI service.' }}</span>
+              </div>
+            </div>
             <fieldset>
               <legend class="label">What do you need? Choose only what you will use; more can be switched on later.</legend>
               <div class="grid max-h-56 gap-1.5 overflow-y-auto sm:grid-cols-2">
                 @for (m of lookups()?.modules ?? []; track m.code) {
                   <label class="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700" [class.!border-[var(--primary)]]="wanted[m.code]">
                     <input type="checkbox" class="mt-0.5" [name]="'want' + m.code" [attr.name]="'want' + m.code" [(ngModel)]="wanted[m.code]" />
-                    <span><span class="block font-medium">{{ m.name }}</span><span class="block text-xs text-slate-500">{{ m.about }}</span></span></label>
+                    <span><span class="block font-medium">{{ m.name }}</span><span class="block text-xs text-slate-500">{{ m.about }}</span>@if (why()[m.code]; as reason) { <span class="block text-xs text-emerald-700">{{ reason }}</span> }</span></label>
                 }
               </div>
             </fieldset>
@@ -197,6 +205,25 @@ export class Signup implements OnInit, OnDestroy {
   }
 
   wanted: Record<string, boolean> = {};
+  about = '';
+  readonly suggesting = signal(false);
+  readonly suggestedBy = signal('');
+  readonly why = signal<Record<string, string>>({});
+
+  /** Ticks what fits the description; the person still decides. */
+  async suggest(): Promise<void> {
+    this.suggesting.set(true);
+    this.error.set('');
+    try {
+      const out = await firstValueFrom(this.http.post<{ source: string; modules: { code: string; why: string }[] }>('/api/public/signup/suggest', { description: this.about.trim() }));
+      this.wanted = Object.fromEntries(out.modules.map(m => [m.code, true]));
+      this.why.set(Object.fromEntries(out.modules.map(m => [m.code, m.why])));
+      this.suggestedBy.set(out.source);
+    } catch (e) {
+      this.error.set(message(e));
+    }
+    this.suggesting.set(false);
+  }
 
   private chosen(): string[] {
     return Object.entries(this.wanted).filter(([, on]) => on).map(([code]) => code);

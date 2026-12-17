@@ -77,17 +77,20 @@ public class GeminiService {
     }
 
     public String ask(String kind, int perHour, String system, String user, Map<String, Object> schema) {
-        String key = stored().map(Stored::cipher).filter(Objects::nonNull).map(this::decrypt).orElse(propertyKey);
-        if (key.isBlank()) {
-            throw ApiException.bad("Gemini is not set up on this system");
-        }
         long tenant = RequestContext.get().tenantId();
         if (jdbc.sql("select count(*) from ai_usage where tenant_id = ? and kind = ? and created_at > utc_timestamp(6) - interval 1 hour")
                 .params(tenant, kind).query(Long.class).single() >= perHour) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Your organisation has used the AI assistant a lot this hour. Try again later");
         }
         jdbc.sql("insert into ai_usage (tenant_id, kind, created_at) values (?, ?, utc_timestamp(6))").params(tenant, kind).update();
+        return send(system, user, schema);
+    }
 
+    private String send(String system, String user, Map<String, Object> schema) {
+        String key = stored().map(Stored::cipher).filter(Objects::nonNull).map(this::decrypt).orElse(propertyKey);
+        if (key.isBlank()) {
+            throw ApiException.bad("Gemini is not set up on this system");
+        }
         Map<String, Object> body = Map.of(
                 "systemInstruction", Map.of("parts", List.of(Map.of("text", system))),
                 "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", user)))),
@@ -117,6 +120,19 @@ public class GeminiService {
             logs.serverError(e, "Gemini");
             throw ApiException.bad("The AI service could not be reached");
         }
+    }
+
+    /**
+     * For a visitor who has no organisation yet (the sign-up page). Counted against the platform itself, with one ceiling for
+     * everyone, so strangers cannot run up the owner's bill.
+     */
+    public String askPublic(int perHour, String system, String user, Map<String, Object> schema) {
+        long platform = jdbc.sql("select coalesce(min(id), 0) from tenant where platform").query(Long.class).single();
+        if (jdbc.sql("select count(*) from ai_usage where tenant_id = ? and kind = 'SIGNUP' and created_at > utc_timestamp(6) - interval 1 hour").param(platform).query(Long.class).single() >= perHour) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "The assistant is busy");
+        }
+        jdbc.sql("insert into ai_usage (tenant_id, kind, created_at) values (?, 'SIGNUP', utc_timestamp(6))").param(platform).update();
+        return send(system, user, schema);
     }
 
     private String decrypt(String cipher) {
