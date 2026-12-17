@@ -27,6 +27,10 @@ export const routes: Routes = [
       { path: 'car-hire', canActivate: [permitted], data: { permission: 'CAR.BOOKING.VIEW' }, loadComponent: () => import('./features/carhire/bookings').then(m => m.CarBookings) },
       { path: 'insurance', canActivate: [permitted], data: { permission: 'INS.POLICY.VIEW' }, loadComponent: () => import('./features/insurance/policies').then(m => m.Policies) },
       { path: 'insurance/claims', canActivate: [permitted], data: { permission: 'INS.CLAIM.VIEW', tab: 'claims' }, loadComponent: () => import('./features/insurance/policies').then(m => m.Policies) },
+      { path: 'construction', canActivate: [permitted], data: { permission: 'CON.PROJECT.VIEW' }, loadComponent: () => import('./features/construction/portfolio').then(m => m.Portfolio) },
+      { path: 'construction/timesheets', canActivate: [permitted], data: { permission: 'CON.SITE.VIEW' }, loadComponent: () => import('./features/construction/timesheets').then(m => m.Timesheets) },
+      { path: 'construction/claims', canActivate: [permitted], data: { permission: 'CON.CLAIM.VIEW' }, loadComponent: () => import('./features/construction/claims').then(m => m.ClaimsList) },
+      { path: 'construction/:id', canActivate: [permitted], data: { permission: 'CON.PROJECT.VIEW' }, loadComponent: () => import('./features/construction/project').then(m => m.ProjectPage) },
       ...RESOURCES.map(resource => ({
         path: `m/${resource.key}`,
         canActivate: [permitted],

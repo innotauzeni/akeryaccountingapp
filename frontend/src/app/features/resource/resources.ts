@@ -669,6 +669,23 @@ export const RESOURCES: Resource[] = [
       { key: 'startsOn', label: 'First day of the season', type: 'date' }, { key: 'endsOn', label: 'Last day', type: 'date' }, { key: 'daily', label: 'Price per day', type: 'number', required: true }, { key: 'weekly', label: 'Price per week', type: 'number' }, active],
   },
   {
+    key: 'document-lists', code: 'DMS.LIST', title: 'Document lists', subtitle: 'Project types and trades', url: '/api/documents/lists',
+    create: true, edit: true, search: 'Search lists', optionsUrl: '/api/documents/lists/options', defaultSort: 'list,asc',
+    columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
+    fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  },  {
+    key: 'construction-lists', code: 'CON.LIST', title: 'Construction lists', subtitle: 'Your types of project and the trades of your site workers', url: '/api/construction/lists',
+    create: true, edit: true, search: 'Search lists', optionsUrl: '/api/construction/lists/options', defaultSort: 'list,asc',
+    columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
+    fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  },  {
+    key: 'con-workers', code: 'CON.WORKER', title: 'Site workers', subtitle: 'Who works on your sites, their trade and rates', url: '/api/construction/workers',
+    create: true, edit: true, search: 'Search name or trade', optionsUrl: '/api/construction/workers/options',
+    columns: [col('name', 'Name'), col('trade', 'Trade'), col('phone', 'Phone'), col('hourRate', 'Per hour'), col('overtimeRate', 'Overtime'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'tradeCode', label: 'Trade', type: 'select', options: 'trades' }, { key: 'phone', label: 'Phone' }, { key: 'idNumber', label: 'ID number' },
+      { key: 'hourRate', label: 'Pay per hour', type: 'number', required: true }, { key: 'overtimeRate', label: 'Overtime per hour (empty = 1.5 times)', type: 'number' }, active],
+  },
+  {
     key: 'insurers', code: 'INS.INSURER', title: 'Insurers', subtitle: 'The companies whose policies you sell, and the usual commission', url: '/api/insurance/insurers',
     create: true, edit: true, search: 'Search insurer',
     columns: [col('name', 'Insurer'), col('commissionPct', 'Commission %'), col('contact', 'Contact'), activeColumn],

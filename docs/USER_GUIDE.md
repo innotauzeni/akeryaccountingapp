@@ -1714,3 +1714,25 @@ For brokers and agents selling insurers' policies (not for underwriters).
 ## 121. Backups
 
 **Database Backups** (system owner). A backup runs every night, and catches up if the computer was off. It saves the database and, when files are kept on this server, the uploaded files. Set **Second copy to** to another drive or a synced folder: a backup on the same disk is lost with the disk. A warning shows on the page and on the bell when a backup fails or none has succeeded for a day. Copies are kept 30 days. Test a restore from time to time.
+
+## 122. Construction
+
+For builders and contractors. Choose the **Construction** module for the organisation, and choose a branch at the top before anything that posts to the accounts.
+
+**Projects and Job Costing** lists every tender and job with its progress, spend against budget and certified value. A job turns red when it is past its end date or over budget, amber when spending runs ahead of the work. **New project or tender** takes a code, client, type, site, manager, dates and retention percentage. Each job gets its own cost centre.
+
+On a job:
+
+- **Bill of quantities:** items with unit, quantity, your price, your cost and kind of cost. The cost is the budget. **Print quotation** shows prices only. Enter *% done* as work proceeds. Items cannot be removed once a claim exists.
+- **Programme:** activities with dates, who does them and progress.
+- **Materials and plant:** materials from stock come off stock onto the job; plant is charged at a rate per hour or day. Materials bought straight for the site go on the supplier's bill with the job as cost centre.
+- **Subcontractors:** an agreed price and retention. **Certify work** makes a draft supplier bill net of retention; **Release retention** bills it later. The job cost for the billed part shows when the bill is posted.
+- **Variations and claims:** an approved variation adds to the contract, budget and end date. **Claim for work done** makes a draft invoice for the work to date plus approved variations, less earlier claims, holding retention. **Release retention** invoices it at handover.
+- **A job already running:** before its first claim, enter what was claimed before and the retention still held, so it is not billed again. Nothing is posted; put the balances in your opening balances.
+- **Site diary** and **Drawings and files.**
+
+**Timesheets:** choose the job and week, type hours and overtime, **Save the week**, then **Approve and charge to the job**. Approved days are locked. **Record wages paid** pays what is approved and unpaid.
+
+**Site Workers** holds names, trades and rates. **Claims and Certificates** lists every claim and what is owed. **Construction Lists** holds project types and trades.
+
+PAYE and NSSA on site wages are not calculated by this module.

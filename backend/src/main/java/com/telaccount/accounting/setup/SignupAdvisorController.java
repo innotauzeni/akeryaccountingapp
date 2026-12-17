@@ -33,12 +33,13 @@ class SignupAdvisorController {
         WORDS.put("FLEET", List.of("truck", "vehicle", "fleet", "bus", "lorr", "car hire"));
         WORDS.put("CARHIRE", List.of("car hire", "car rental", "vehicle hire", "rent out cars", "rental car"));
         WORDS.put("INSURANCE", List.of("insurance", "insurer", "broker", "premium", "funeral polic"));
+        WORDS.put("CONSTRUCTION", List.of("construction", "builder", "building contractor", "contractor", "civil works", "roadworks", "renovation"));
         WORDS.put("PAYROLL", List.of("employ", "staff", "salar", "wage", "worker"));
         WORDS.put("STOCK", List.of("stock", "warehouse", "wholesale", "inventory"));
         WORDS.put("SALES", List.of("invoice", "quotation", "consult", "services", "sell"));
         WORDS.put("PURCHASES", List.of("supplier", "purchas", "procure"));
         WORDS.put("MANUFACTURING", List.of("manufactur", "factory", "production"));
-        WORDS.put("PROJECTS", List.of("project", "construction", "contractor"));
+        WORDS.put("PROJECTS", List.of("project", "consultancy"));
         WORDS.put("DOCUMENTS", List.of("document", "paperwork", "records", "filing"));
         WORDS.put("BUREAU", List.of("bureau de change", "forex", "currency exchange"));
         WORDS.put("CRM", List.of("lead", "marketing", "follow up", "follow-up", "pipeline"));
