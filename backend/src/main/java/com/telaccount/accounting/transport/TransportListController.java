@@ -22,7 +22,7 @@ import java.util.*;
  * the same when the name is changed.
  */
 @RestController
-@RequestMapping({"/api/fleet/lists", "/api/logistics/lists", "/api/rentals/lists", "/api/school/lists", "/api/documents/lists"})
+@RequestMapping({"/api/fleet/lists", "/api/logistics/lists", "/api/rentals/lists", "/api/school/lists", "/api/documents/lists", "/api/car-hire/lists", "/api/insurance/lists"})
 @Transactional
 class TransportListController {
     record Row(long id, String listKey, String list, String code, String name, int sortOrder, boolean active) {
@@ -42,14 +42,14 @@ class TransportListController {
     }
 
     @GetMapping("/options")
-    @PreAuthorize("hasAnyAuthority('FLT.LIST.VIEW','TRN.LIST.VIEW','REN.LIST.VIEW','SCH.LIST.VIEW','DMS.LIST.VIEW')")
+    @PreAuthorize("hasAnyAuthority('FLT.LIST.VIEW','TRN.LIST.VIEW','REN.LIST.VIEW','SCH.LIST.VIEW','DMS.LIST.VIEW','CAR.LIST.VIEW','INS.LIST.VIEW')")
     Map<String, Object> options(HttpServletRequest http) {
         String group = group(http, "VIEW");
         return Map.of("keys", TransportLists.LISTS.stream().filter(d -> d.group().equals(group)).map(d -> Map.of("id", d.key(), "name", d.label())).toList());
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('FLT.LIST.VIEW','TRN.LIST.VIEW','REN.LIST.VIEW','SCH.LIST.VIEW','DMS.LIST.VIEW')")
+    @PreAuthorize("hasAnyAuthority('FLT.LIST.VIEW','TRN.LIST.VIEW','REN.LIST.VIEW','SCH.LIST.VIEW','DMS.LIST.VIEW','CAR.LIST.VIEW','INS.LIST.VIEW')")
     PageResult<Row> list(HttpServletRequest http, @RequestParam Map<String, String> params) {
         String group = group(http, "VIEW");
         RequestContext c = RequestContext.get();
@@ -71,7 +71,7 @@ class TransportListController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('FLT.LIST.CREATE','TRN.LIST.CREATE','REN.LIST.CREATE','SCH.LIST.CREATE','DMS.LIST.CREATE')")
+    @PreAuthorize("hasAnyAuthority('FLT.LIST.CREATE','TRN.LIST.CREATE','REN.LIST.CREATE','SCH.LIST.CREATE','DMS.LIST.CREATE','CAR.LIST.CREATE','INS.LIST.CREATE')")
     void add(HttpServletRequest http, @Valid @RequestBody Request r) {
         String group = group(http, "CREATE");
         TransportLists.Def d = own(r.listKey(), group);
@@ -91,7 +91,7 @@ class TransportListController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('FLT.LIST.EDIT','TRN.LIST.EDIT','REN.LIST.EDIT','SCH.LIST.EDIT','DMS.LIST.EDIT')")
+    @PreAuthorize("hasAnyAuthority('FLT.LIST.EDIT','TRN.LIST.EDIT','REN.LIST.EDIT','SCH.LIST.EDIT','DMS.LIST.EDIT','CAR.LIST.EDIT','INS.LIST.EDIT')")
     void update(HttpServletRequest http, @PathVariable long id, @Valid @RequestBody Request r) {
         String group = group(http, "EDIT");
         RequestContext c = RequestContext.get();
@@ -106,8 +106,8 @@ class TransportListController {
     /** Which module's lists the request is for, and whether the user may do this to them. */
     private String group(HttpServletRequest http, String action) {
         String uri = http.getRequestURI();
-        String group = uri.startsWith("/api/fleet/") ? "FLEET" : uri.startsWith("/api/logistics/") ? "LOGISTICS" : uri.startsWith("/api/school/") ? "SCHOOL" : uri.startsWith("/api/documents/") ? "DMS" : "RENTAL";
-        String permission = (group.equals("FLEET") ? "FLT" : group.equals("LOGISTICS") ? "TRN" : group.equals("SCHOOL") ? "SCH" : group.equals("DMS") ? "DMS" : "REN") + ".LIST." + action;
+        String group = uri.startsWith("/api/fleet/") ? "FLEET" : uri.startsWith("/api/logistics/") ? "LOGISTICS" : uri.startsWith("/api/school/") ? "SCHOOL" : uri.startsWith("/api/documents/") ? "DMS" : uri.startsWith("/api/car-hire/") ? "CARHIRE" : uri.startsWith("/api/insurance/") ? "INSURANCE" : "RENTAL";
+        String permission = (group.equals("FLEET") ? "FLT" : group.equals("LOGISTICS") ? "TRN" : group.equals("SCHOOL") ? "SCH" : group.equals("DMS") ? "DMS" : group.equals("CARHIRE") ? "CAR" : group.equals("INSURANCE") ? "INS" : "REN") + ".LIST." + action;
         if (!RequestContext.get().permissions().contains(permission)) {
             throw ApiException.forbidden("You do not have the right to do this");
         }

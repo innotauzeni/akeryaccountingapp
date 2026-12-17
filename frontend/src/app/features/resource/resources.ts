@@ -639,7 +639,52 @@ export const RESOURCES: Resource[] = [
     create: true, edit: true, search: 'Search lists', optionsUrl: '/api/documents/lists/options', defaultSort: 'list,asc',
     columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
     fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  },  {
+    key: 'car-lists', code: 'CAR.LIST', title: 'Car rental lists', subtitle: 'Car categories and the extras offered with a hire', url: '/api/car-hire/lists',
+    create: true, edit: true, search: 'Search lists', optionsUrl: '/api/car-hire/lists/options', defaultSort: 'list,asc',
+    columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
+    fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  },  {
+    key: 'insurance-lists', code: 'INS.LIST', title: 'Insurance lists', subtitle: 'The classes of insurance you sell', url: '/api/insurance/lists',
+    create: true, edit: true, search: 'Search lists', optionsUrl: '/api/insurance/lists/options', defaultSort: 'list,asc',
+    columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
+    fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  },  {
+    key: 'car-rates', code: 'CAR.RATE', title: 'Cars and rates', subtitle: 'Which vehicles are hired out and at what price. Add the car itself under Vehicles first.', url: '/api/car-hire/rates',
+    create: true, edit: true, search: 'Search registration or category', optionsUrl: '/api/car-hire/rates/options',
+    columns: [col('regNumber', 'Registration'), col('car', 'Car'), col('category', 'Category'), col('daily', 'Per day'), col('weekly', 'Per week'), col('deposit', 'Deposit'), col('position', 'Now')],
+    fields: [
+      { key: 'vehicleId', label: 'Vehicle', type: 'select', options: 'vehicles', required: true, createOnly: true }, { key: 'category', label: 'Category', type: 'select', options: 'categories' },
+      { key: 'daily', label: 'Price per day', type: 'number', required: true }, { key: 'weekly', label: 'Price per week (optional)', type: 'number' },
+      { key: 'freeKm', label: 'Free kilometres per day (0 = unlimited)', type: 'number' }, { key: 'extraKm', label: 'Price per extra kilometre', type: 'number' },
+      { key: 'fuelEighth', label: 'Charge per missing eighth of a tank', type: 'number' }, { key: 'deposit', label: 'Deposit to hold', type: 'number' },
+      { key: 'forHire', label: 'Offered for hire', type: 'checkbox', default: true }],
   },
+  {
+    key: 'car-price-rules', code: 'CAR.PRICE', title: 'Season and company rates', subtitle: 'A price for a season, a category, one car or one customer. A customer\'s own price wins, then a season, then the car\'s usual price.', url: '/api/car-hire/price-rules',
+    create: true, edit: true, search: 'Search name, customer or car', optionsUrl: '/api/car-hire/price-rules/options',
+    columns: [col('name', 'Rate'), col('customer', 'For'), col('appliesTo', 'Applies to'), col('startsOn', 'From'), col('endsOn', 'To'), col('daily', 'Per day'), col('weekly', 'Per week'), activeColumn],
+    fields: [{ key: 'name', label: 'Name (shown on the agreement)', required: true }, { key: 'customerId', label: 'Only this customer (empty = everyone)', type: 'select', options: 'customers' },
+      { key: 'category', label: 'Only this category', type: 'select', options: 'categories' }, { key: 'vehicleId', label: 'Only this car', type: 'select', options: 'vehicles' },
+      { key: 'startsOn', label: 'First day of the season', type: 'date' }, { key: 'endsOn', label: 'Last day', type: 'date' }, { key: 'daily', label: 'Price per day', type: 'number', required: true }, { key: 'weekly', label: 'Price per week', type: 'number' }, active],
+  },
+  {
+    key: 'insurers', code: 'INS.INSURER', title: 'Insurers', subtitle: 'The companies whose policies you sell, and the usual commission', url: '/api/insurance/insurers',
+    create: true, edit: true, search: 'Search insurer',
+    columns: [col('name', 'Insurer'), col('commissionPct', 'Commission %'), col('contact', 'Contact'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'commissionPct', label: 'Usual commission %', type: 'number', required: true }, { key: 'contact', label: 'Contact person, phone, email' }, active],
+  },
+  {
+    key: 'insurance-claims', code: 'INS.CLAIM', title: 'Insurance claims', subtitle: 'Claims you follow up for clients', url: '/api/insurance/claims',
+    create: true, edit: true, search: 'Search claim, client or policy', optionsUrl: '/api/insurance/claims/options',
+    columns: [col('number', 'Claim'), col('client', 'Client'), col('policy', 'Policy'), col('insurer', 'Insurer'), col('incidentOn', 'Happened'), col('claimed', 'Claimed'), col('paid', 'Paid'), col('status', 'Status')],
+    fields: [
+      { key: 'policyId', label: 'Policy', type: 'select', options: 'policies', required: true }, { key: 'incidentOn', label: 'When it happened', type: 'date', required: true },
+      { key: 'reportedOn', label: 'When it was reported', type: 'date', required: true }, { key: 'description', label: 'What happened', required: true },
+      { key: 'claimed', label: 'Amount claimed', type: 'number' }, { key: 'paid', label: 'Amount paid', type: 'number' },
+      { key: 'status', label: 'Status', type: 'select', options: ['OPEN', 'SUBMITTED', 'APPROVED', 'PAID', 'REJECTED'] }, { key: 'notes', label: 'Notes' }],
+  },
+
   {
     key: 'school-exam-sessions', code: 'SCH.EXAMSESSION', title: 'Examinations', subtitle: 'ZIMSEC, Cambridge and other sittings: the fee for each subject (or one fee), the late fee and the entry deadline. Enter the candidates under Exam Entries', url: '/api/school/exams/sessions',
     create: true, edit: true, search: 'Search session or board', optionsUrl: '/api/school/options',

@@ -1677,3 +1677,32 @@ Shows the plan and its status (with the trial end date), **users and branches us
 **Switching on more** (system owner): **Licensing → Organisations → Menu modules** on the client's row, tick what they should see, or **Everything the plan allows**. Approving a client's module request under Licensing also switches it on. A plan's limits still apply. Organisations that existed before this keep everything.
 
 **Change at the till.** On each payment method that may be used to hand back change (**Settings → Payment Methods**: EcoCash, InnBucks, Airtime…), tick **The till may give change this way**. Make Airtime a method whose account holds your airtime stock. When change is due, open **No small change? Give it another way**, enter how much goes each way (**Gift voucher** keeps it as a shop voucher) and the phone number where asked. The system does **not** send the money or airtime: send it from your phone or agent line first, then record it. The notes stay in the drawer, the wallet or airtime account is reduced, and the slip shows it.
+
+## 119. Car rental
+
+The cars are Fleet vehicles: add each under **Fleet → Vehicles**, then give it a price under **Car Rental → Cars and Rates** (per day, per week, free kilometres a day and the price of extra ones, the charge for each missing eighth of a tank, and the deposit). Categories and extras are yours to edit under **Car Rental Lists**.
+
+**Bookings and Returns:**
+1. **New booking:** car, customer, driver and licence, when it goes out and is due back, extras. Two bookings cannot overlap, and the licence must outlast the hire.
+2. **Deposit:** take it into a cash or bank account. It is money you owe back, not income. The car cannot leave without it.
+3. **Hand over:** odometer and fuel.
+4. **Take back:** odometer, fuel, time and any damage. The system works out days or weeks, extra kilometres, fuel, extras and damage, and makes a **draft invoice**. Check it and post it under **Sales → Invoices**.
+5. **Use deposit** pays the posted invoice from the deposit; **Refund** gives back the rest.
+
+**More at the desk.** **Find a free car** lists what is available for any dates with the price. Tick **Quotation only** to price without holding the car, then **Confirm**. Click a booking number for its page: print the quotation or agreement, take the signature on screen, attach the ID, licence and damage photos, **extend** the hire, **swap** the car after a breakdown (kilometres add up), or **block** a customer. **Calendar** shows the fleet by day. **Fines and tolls** finds who had the car and invoices them with your fee. **Season and company rates**: a customer's own price wins, then a season, then the usual price. **Earnings and terms** shows days out, how busy, income, fuel, repairs and profit for each car, and holds the agreement terms, excess and youngest age.
+
+Amounts are in your base currency.
+
+## 120. Insurance brokerage
+
+For brokers and agents selling insurers' policies (not for underwriters).
+- **Insurers:** each with its usual commission. **Insurance Lists** holds the classes of cover.
+- **Policies and Premiums → New policy:** client, insurer, class, what is insured, premium, how often, commission and the dates.
+- **Bill premiums due** makes and posts an invoice for every premium that has fallen due. Your commission is income; the rest is recorded as owed to the insurer.
+- Record what clients pay as normal receipts. **Owed to insurers** then lists, per insurer, the premiums fully paid, less commission; **Record payment** when you pay them over.
+- A policy ending within 30 days shows **renewal due**. **Renew** adds a year at the new premium.
+- **Claims** records each claim and its progress. Claim money paid by the insurer straight to the client is noted, not posted.
+
+## 121. Backups
+
+**Database Backups** (system owner). A backup runs every night, and catches up if the computer was off. It saves the database and, when files are kept on this server, the uploaded files. Set **Second copy to** to another drive or a synced folder: a backup on the same disk is lost with the disk. A warning shows on the page and on the bell when a backup fails or none has succeeded for a day. Copies are kept 30 days. Test a restore from time to time.

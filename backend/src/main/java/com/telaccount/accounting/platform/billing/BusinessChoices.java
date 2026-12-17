@@ -29,6 +29,8 @@ public final class BusinessChoices {
             of("RENTAL", "Rentals", "Properties, leases, rent and landlords", List.of("REN"), BILLING),
             of("FLEET", "Fleet", "Vehicles, fuel, repairs, licences", List.of("FLT"), List.of()),
             of("LOGISTICS", "Logistics", "Transport jobs, trips, freight invoices", List.of("TRN"), BILLING),
+            of("CARHIRE", "Car rental", "Bookings, deposits, returns and invoices", List.of("CAR"), with(BILLING, "FLT.VEHICLE.", "FLT.SERVICE.", "FLT.DOCUMENT.", "FLT.FUEL.")),
+            of("INSURANCE", "Insurance brokerage", "Policies, premiums, commission and claims", List.of("INS"), BILLING),
             of("PAYROLL", "Payroll", "Employees, payslips, PAYE and NSSA", List.of("PAY"), List.of()),
             of("ASSETS", "Fixed assets", "Register, depreciation, disposals", List.of("FAS"), List.of()),
             of("BUREAU", "Bureau de change", "Currency dealing and cash-ups", List.of("BDC"), List.of()),
@@ -37,6 +39,12 @@ public final class BusinessChoices {
             of("DOCUMENTS", "Document management", "Folders, approvals, signing, search", List.of("DMS"), List.of()),
             of("APPROVALS", "Approvals", "Who must approve what", List.of("APR"), List.of()),
             of("FISCAL", "ZIMRA fiscalisation", "Fiscal devices and receipts", List.of("FIS"), List.of()));
+
+    private static List<String> with(List<String> base, String... more) {
+        List<String> out = new ArrayList<>(base);
+        out.addAll(List.of(more));
+        return out;
+    }
 
     private BusinessChoices() {
     }

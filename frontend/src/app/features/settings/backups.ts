@@ -1,15 +1,16 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { message } from '../../core/session';
 import { Icon } from '../../shared/icon';
 import { Screen } from '../operations/base';
 
 interface Backup { id: number; fileName: string; sizeBytes: number; kind: string; status: string; message: string | null; seconds: number; createdBy: string; createdAt: string }
-interface Settings { folder: string; program: string; programFound: boolean; scheduled: boolean; schedule: string; keepDays: number; running: boolean }
+interface Settings { folder: string; program: string; programFound: boolean; scheduled: boolean; schedule: string; keepDays: number; running: boolean; copyDir: string | null; includeFiles: boolean; problem: string | null }
 
 @Component({
-  imports: [DatePipe, DecimalPipe, Icon],
+  imports: [DatePipe, DecimalPipe, Icon, FormsModule],
   template: `
     <div class="page-head">
       <div class="mr-auto">
@@ -22,6 +23,15 @@ interface Settings { folder: string; program: string; programFound: boolean; sch
     </div>
 
     @if (settings(); as s) {
+      @if (s.problem) { <div class="card mb-3 !border-amber-400 bg-amber-50 text-amber-900" role="alert">{{ s.problem }}.</div> }
+      @if (can('LOG.BACKUP.CREATE')) {
+        <form class="card mb-3 flex flex-wrap items-end gap-3" (ngSubmit)="saveSettings()">
+          <label class="min-w-64 flex-1"><span class="label">Second copy to (another drive or a synced folder, for example D:\\AkeryBackups)</span>
+            <input class="input" name="copyDir" [(ngModel)]="copyDir" maxlength="300" placeholder="No second copy" /></label>
+          <label class="flex items-center gap-2 pb-2"><input type="checkbox" name="includeFiles" [(ngModel)]="includeFiles" /> Also back up uploaded files</label>
+          <button class="btn-light">Save</button>
+        </form>
+      }
       @if (!s.programFound) {
         <div class="card mb-3 !border-red-400 text-red-700" role="alert">
           The backup program <b>{{ s.program }}</b> was not found on the server. Install MySQL's client tools, or set BACKUP_MYSQLDUMP to the full path of mysqldump, then restart.
@@ -75,7 +85,17 @@ export class Backups extends Screen implements OnInit {
   async load(): Promise<void> {
     const r = await this.get<{ settings: Settings; items: Backup[] }>('/api/backups');
     this.settings.set(r.settings);
+    this.copyDir = r.settings.copyDir ?? '';
+    this.includeFiles = r.settings.includeFiles;
     this.items.set(r.items);
+  }
+
+  copyDir = '';
+  includeFiles = true;
+
+  async saveSettings(): Promise<void> {
+    await this.send('put', '/api/backups/settings', { copyDir: this.copyDir, includeFiles: this.includeFiles }, 'Saved');
+    await this.run(() => this.load());
   }
 
   lastGood(): Backup | undefined {

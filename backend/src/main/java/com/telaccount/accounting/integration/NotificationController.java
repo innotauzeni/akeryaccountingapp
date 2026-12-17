@@ -19,9 +19,11 @@ class NotificationController {
     }
 
     private final JdbcClient jdbc;
+    private final com.telaccount.accounting.platform.backup.BackupService backups;
 
-    NotificationController(JdbcClient jdbc) {
+    NotificationController(JdbcClient jdbc, com.telaccount.accounting.platform.backup.BackupService backups) {
         this.jdbc = jdbc;
+        this.backups = backups;
     }
 
     @GetMapping("/api/notifications")
@@ -81,6 +83,11 @@ class NotificationController {
                 notices.add(new Notice("Documents waiting for you to review, approve or sign", tasks, "/documents", "amber"));
             }
         }
+        if (c.owner() && c.permissions().contains("LOG.BACKUP.VIEW") && backups.problem() != null) {
+            notices.add(new Notice("Backups need attention", 1, "/m/backups", "red"));
+        }
+        add(notices, "CAR.BOOKING.VIEW", "Hire cars due back today or overdue", "/car-hire", "red",
+                "select count(*) from car_booking where status = 'OUT' and return_due < curdate() + interval 1 day and tenant_id = :tenant and company_id = :company %s", "branch_id");
         if (c.permissions().contains("CRM.PIPELINE.APPROVE")) {
             long waiting = jdbc.sql("select count(*) from crm_opportunity where tenant_id = ? and company_id = ? and approval_status = 'PENDING'").params(c.tenantId(), c.companyId()).query(Long.class).single();
             if (waiting > 0) {

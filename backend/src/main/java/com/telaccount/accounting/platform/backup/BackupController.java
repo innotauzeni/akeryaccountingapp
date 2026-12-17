@@ -63,6 +63,22 @@ class BackupController {
         return Map.of("id", id, "fileName", row.fileName(), "sizeBytes", row.sizeBytes());
     }
 
+    record Change(String copyDir, boolean includeFiles) {
+    }
+
+    /** Where the second copy goes and whether uploaded files are saved too. */
+    @org.springframework.web.bind.annotation.PutMapping("/settings")
+    @PreAuthorize("hasAuthority('LOG.BACKUP.CREATE')")
+    void settings(@org.springframework.web.bind.annotation.RequestBody Change r) {
+        owner();
+        try {
+            backups.configure(r.copyDir(), r.includeFiles());
+        } catch (IllegalStateException | java.nio.file.InvalidPathException e) {
+            throw ApiException.bad(e.getMessage());
+        }
+        logs.audit("UPDATE", "DatabaseBackup", 1L, null, r);
+    }
+
     @GetMapping("/{id}/download")
     @PreAuthorize("hasAuthority('LOG.BACKUP.EXPORT')")
     ResponseEntity<Resource> download(@PathVariable long id) {
