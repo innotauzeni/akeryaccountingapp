@@ -72,6 +72,15 @@ class NotificationController {
                 notices.add(new Notice("Your sales follow-ups that are overdue", mine, "/crm/activities", "red"));
             }
         }
+        if (c.permissions().contains("DMS.DOCUMENT.VIEW") && c.userId() != null) {
+            long tasks = jdbc.sql("""
+                    select count(*) from dms_task t join dms_document d on d.id = t.document_id where t.status = 'OPEN' and d.deleted_at is null and d.tenant_id = ? and d.company_id = ?
+                    and (lower(t.assignee_email) = lower(?) or t.role_id in (select role_id from user_branch_access where user_id = ? and company_id = ? and not is_deleted))""")
+                    .params(c.tenantId(), c.companyId(), c.email(), c.userId(), c.companyId()).query(Long.class).single();
+            if (tasks > 0) {
+                notices.add(new Notice("Documents waiting for you to review, approve or sign", tasks, "/documents", "amber"));
+            }
+        }
         if (c.permissions().contains("CRM.PIPELINE.APPROVE")) {
             long waiting = jdbc.sql("select count(*) from crm_opportunity where tenant_id = ? and company_id = ? and approval_status = 'PENDING'").params(c.tenantId(), c.companyId()).query(Long.class).single();
             if (waiting > 0) {

@@ -1638,3 +1638,17 @@ Shows the plan and its status (with the trial end date), **users and branches us
 
 **Front page.** People who are not signed in see a front page about the system, with **Sign in** and **Start free**.
 
+## 116. Document Management
+
+**Document Library** (**Document → Document Library**). Folders on the left, search on top. Search looks at titles, references, tags, file names, customer or supplier names and the words inside PDF, Word, Excel, PowerPoint and text files (not scanned pictures).
+
+- **Upload:** choose the file, title, folder and type; optionally tags, a customer or supplier, and an expiry or review date. Each document gets a reference (DOC-00001).
+- **Open** a document to download or preview it, see its versions, approvals and history.
+- **Check out** stops others changing it while you work. **New version** keeps the old file and sends the document back to Draft.
+- **Send for approval** on a route. Each step is a review, approval or signature, by a role or a named person, in order. Rejecting needs a reason. You cannot approve or sign what you sent yourself. Signing needs your name and password, and records the file's fingerprint.
+- **Archive** keeps it but marks it finished. **Delete** hides it and keeps the history, and is refused while the folder's retention period runs.
+
+**Folders and Approval Routes** (administrators). Make folders (a department each, with sub-folders), limit a folder to certain roles (read, or read and change), set how long to keep, and build approval routes.
+
+**Document Lists** holds the document types. **Document Audit Trail** shows who did what, when and from where. The bell shows documents waiting for you, and the library shows those expiring within 60 days.
+

@@ -52,6 +52,8 @@ public class TransportLists {
                     "ROAD=Road closed or impassable", "WEATHER=Weather", "DOCUMENTS=Documents missing", "OTHER=Other")),
             new Def("CLAIM_KIND", "LOGISTICS", "Kinds of claim", pairs("DAMAGE=Damaged goods", "LOSS=Lost or short goods", "DELAY=Late delivery", "OTHER=Other")),
             new Def("BORDER_POST", "LOGISTICS", "Border posts", pairs("BEITBRIDGE=Beitbridge", "PLUMTREE=Plumtree", "CHIRUNDU=Chirundu", "KAZUNGULA=Kazungula", "FORBES=Forbes", "NYAMAPANDA=Nyamapanda", "VICTORIA_FALLS=Victoria Falls")),
+            new Def("DOC_TYPE", "DMS", "Document types", pairs("CONTRACT=Contract", "POLICY=Policy", "LETTER=Letter", "INVOICE=Invoice", "REPORT=Report", "MINUTES=Minutes", "HR=HR record",
+                    "FORM=Form", "CERTIFICATE=Certificate or licence", "DRAWING=Drawing", "OTHER=Other")),
             new Def("METER_KIND", "RENTAL", "Kinds of meter", pairs("WATER=Water", "ELECTRICITY=Electricity", "GAS=Gas", "OTHER=Other")),
             new Def("GRADE", "SCHOOL", "Grades and forms", pairs("ECD_A=ECD A", "ECD_B=ECD B", "GRADE1=Grade 1", "GRADE2=Grade 2", "GRADE3=Grade 3", "GRADE4=Grade 4", "GRADE5=Grade 5", "GRADE6=Grade 6", "GRADE7=Grade 7",
                     "FORM1=Form 1", "FORM2=Form 2", "FORM3=Form 3", "FORM4=Form 4", "FORM5=Form 5 (Lower sixth)", "FORM6=Form 6 (Upper sixth)")),

@@ -609,6 +609,12 @@ export const RESOURCES: Resource[] = [
     fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
   },
   {
+    key: 'document-lists', code: 'DMS.LIST', title: 'Document lists', subtitle: 'The kinds of document offered when uploading', url: '/api/documents/lists',
+    create: true, edit: true, search: 'Search lists', optionsUrl: '/api/documents/lists/options', defaultSort: 'list,asc',
+    columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
+    fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  },
+  {
     key: 'school-exam-sessions', code: 'SCH.EXAMSESSION', title: 'Examinations', subtitle: 'ZIMSEC, Cambridge and other sittings: the fee for each subject (or one fee), the late fee and the entry deadline. Enter the candidates under Exam Entries', url: '/api/school/exams/sessions',
     create: true, edit: true, search: 'Search session or board', optionsUrl: '/api/school/options',
     columns: [sorted('name', 'Session'), col('boardName', 'Board'), col('levelName', 'Level'), col('examYear', 'Year'), col('feePerSubject', 'Per subject'), col('flatFee', 'Flat fee'), col('lateFee', 'Late fee'), col('currencyCode', 'Currency'), col('entryDeadline', 'Entries close'), col('entries', 'Candidates'), col('status', 'Status')],

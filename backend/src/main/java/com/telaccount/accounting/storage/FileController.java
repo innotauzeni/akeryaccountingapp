@@ -38,7 +38,7 @@ class FileController {
     @PreAuthorize("hasAuthority('SET.FILE.CREATE')")
     public Map<String, Object> upload(@RequestParam MultipartFile file, @RequestParam(defaultValue = "DOCUMENT") String purpose,
                                       @RequestParam(required = false) String entityType, @RequestParam(required = false) Long entityId) throws IOException {
-        if (!KIND.matcher(purpose).matches() || entityType != null && !KIND.matcher(entityType).matches()) {
+        if (purpose.equals("DMS") || !KIND.matcher(purpose).matches() || entityType != null && !KIND.matcher(entityType).matches()) {
             throw ApiException.bad("Unknown kind of file");
         }
         if (entityType != null && entityId == null || entityType == null && entityId != null) {
@@ -59,7 +59,7 @@ class FileController {
         int limit = Math.max(1, Math.min(size, 200)), offset = Math.max(0, page) * limit;
         String where = """
                  from stored_file f left join branch b on b.id = f.branch_id
-                 where f.tenant_id = :tenant and f.company_id = :company and f.deleted_at is null
+                 where f.tenant_id = :tenant and f.company_id = :company and f.deleted_at is null and f.purpose <> 'DMS'
                    and (:wide or f.branch_id is null or f.branch_id = :myBranch)
                    and (:entityType is null or f.entity_type = :entityType) and (:entityId is null or f.entity_id = :entityId)
                    and (:branch is null or f.branch_id = :branch) and (:purpose is null or f.purpose = :purpose)
@@ -97,9 +97,17 @@ class FileController {
         return out;
     }
 
+    /** Files of the document library are only reached through it, where folder access is checked and every download is recorded. */
+    private void notManaged(long id) {
+        if (jdbc.sql("select count(*) from stored_file where id = ? and purpose = 'DMS'").param(id).query(Long.class).single() > 0) {
+            throw ApiException.notFound();
+        }
+    }
+
     @GetMapping("/{id}/download")
     @PreAuthorize("hasAuthority('SET.FILE.VIEW')")
     public ResponseEntity<InputStreamResource> download(@PathVariable long id) {
+        notManaged(id);
         StorageService.Download d = storage.open(id);
         return ResponseEntity.ok()
                 .header("Content-Type", d.contentType())
@@ -112,6 +120,7 @@ class FileController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('SET.FILE.DELETE')")
     public void delete(@PathVariable long id) {
+        notManaged(id);
         storage.remove(id);
         logs.audit("DELETE", "File", id, null, null);
     }

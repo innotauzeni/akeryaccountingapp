@@ -20,6 +20,9 @@ export const routes: Routes = [
       { path: 'dashboard', loadComponent: () => import('./features/dashboard/dashboard').then(m => m.Dashboard) },
       { path: 'setup', canActivate: [permitted], data: { permission: 'FIN.SETUP.VIEW' }, loadComponent: () => import('./features/setup/setup-assistant').then(m => m.SetupAssistant) },
       { path: 'module-accounts', canActivate: [permitted], data: { permission: 'FIN.MODACC.VIEW' }, loadComponent: () => import('./features/setup/module-accounts').then(m => m.ModuleAccounts) },
+      { path: 'documents', canActivate: [permitted], data: { permission: 'DMS.DOCUMENT.VIEW' }, loadComponent: () => import('./features/documents/library').then(m => m.Library) },
+      { path: 'documents/setup', canActivate: [permitted], data: { permission: 'DMS.ADMIN.VIEW' }, loadComponent: () => import('./features/documents/setup').then(m => m.DocumentSetup) },
+      { path: 'documents/audit', canActivate: [permitted], data: { permission: 'DMS.AUDIT.VIEW' }, loadComponent: () => import('./features/documents/audit').then(m => m.DocumentAudit) },
       ...RESOURCES.map(resource => ({
         path: `m/${resource.key}`,
         canActivate: [permitted],
