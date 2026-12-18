@@ -1740,3 +1740,23 @@ The tax table under **Payroll > Tax Tables** must be checked and confirmed first
 ## 123. Searching long lists
 
 Any drop-down with more than a few choices opens with a search box. Type part of the name, then click it or press Enter. Arrow keys move through the list and Escape closes it.
+
+## 124. Farming
+
+For crop and livestock farmers. Choose the **Farming** module for the organisation, and choose a branch at the top before anything that posts to the accounts.
+
+**Fields** holds your land: area in hectares, where it is and how you hold it. **Rainfall** is rain by day, for the whole farm or one field.
+
+**Crops and Costs** lists each crop in a field for a season, with spend against budget, cost per hectare and what has been harvested. **New crop** takes a code, the crop, variety, season, field, hectares, planting and expected harvest dates, the expected yield per hectare and price, and three budgets: seed, fertiliser and chemicals; labour; and other costs. A crop turns red when it is over budget, and amber while a spray waiting period is running.
+
+On a crop:
+
+- **Overview:** budget against actual by kind of cost, cost per hectare, yield per hectare, the expected income and the margin so far.
+- **Work and costs:** record what was done. Choose **Seed, fertiliser or chemical from stock** to take it out of stock at cost, with the **waiting days before harvest** for a chemical. Choose **Labour paid** or **Other cost paid** with the bank or cash account it was paid from. A supplier's bill can also be charged to the crop by choosing the crop as the cost centre on the line.
+- **Harvests:** record the quantity, grade and value per unit. Harvesting inside a waiting period is stopped until you confirm. A harvest put into stock is valued at the price you give and counted as the value of the crop. Sell it from stock on an invoice as usual.
+
+**Livestock** keeps animals by tag, or a flock or herd as a group with a count. **Open** a record to weigh, vaccinate, treat, record births and deaths, with drugs and feed taken from stock and charged to the livestock cost centre. Give a **next due** date and it appears under *Coming up*. **Make the invoice** sells some or all of a record to a customer as a draft invoice. Buying an animal, and losing one, are not posted to the accounts.
+
+**Farm Lists** holds your crops, activities, grades, units of produce, kinds of livestock, livestock events and kinds of land tenure.
+
+Births and deaths are handled by the events named *Birth* and *Death*; keep those two in the list.

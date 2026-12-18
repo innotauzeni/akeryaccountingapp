@@ -31,6 +31,7 @@ public final class BusinessChoices {
             of("LOGISTICS", "Logistics", "Transport jobs, trips, freight invoices", List.of("TRN"), BILLING),
             of("CARHIRE", "Car rental", "Bookings, deposits, returns and invoices", List.of("CAR"), with(BILLING, "FLT.VEHICLE.", "FLT.SERVICE.", "FLT.DOCUMENT.", "FLT.FUEL.")),
             of("INSURANCE", "Insurance brokerage", "Policies, premiums, commission and claims", List.of("INS"), BILLING),
+            of("FARMING", "Farming", "Crops by season, spraying records, harvests into stock, rainfall, livestock and cost per hectare", List.of("AGR", "PRD"), with(BILLING, "AP.SUPPLIER.", "AP.BILL.", "AP.PAYMENT.", "AP.AGEING.")),
             of("CONSTRUCTION", "Construction", "Projects, timesheets, materials, subcontractors, claims and job costing", List.of("CON", "PRD"), with(BILLING, "AP.SUPPLIER.", "AP.BILL.", "AP.PAYMENT.", "AP.AGEING.", "PAY.SETUP.")),
             of("PAYROLL", "Payroll", "Employees, payslips, PAYE and NSSA", List.of("PAY"), List.of()),
             of("ASSETS", "Fixed assets", "Register, depreciation, disposals", List.of("FAS"), List.of()),

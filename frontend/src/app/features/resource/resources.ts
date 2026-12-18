@@ -679,6 +679,22 @@ export const RESOURCES: Resource[] = [
     columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
     fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
   },  {
+    key: 'farm-lists', code: 'AGR.LIST', title: 'Farm lists', subtitle: 'Your crops, activities, grades, units, kinds of livestock and land tenure', url: '/api/farm/lists',
+    create: true, edit: true, search: 'Search lists', optionsUrl: '/api/farm/lists/options', defaultSort: 'list,asc',
+    columns: [col('list', 'List'), sorted('name', 'Choice'), col('code', 'Code'), col('sortOrder', 'Order'), activeColumn], filters: [choice('listKey', 'List', 'keys')],
+    fields: [{ key: 'listKey', label: 'List', type: 'select', options: 'keys', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number' }, active],
+  }, {
+    key: 'agr-fields', code: 'AGR.FIELD', title: 'Fields', subtitle: 'Your land: area, where it is and how you hold it', url: '/api/farm/fields',
+    create: true, edit: true, search: 'Search field, place or tenure', optionsUrl: '/api/farm/fields/options',
+    columns: [col('name', 'Field'), col('areaHa', 'Hectares'), col('location', 'Where'), col('tenure', 'Tenure'), col('soil', 'Soil'), col('crops', 'Crops now'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'areaHa', label: 'Area (hectares)', type: 'number', required: true }, { key: 'location', label: 'Where it is' },
+      { key: 'tenureCode', label: 'Tenure (add more under Farm Lists)', type: 'select', options: 'tenures' }, { key: 'soil', label: 'Soil' }, { key: 'notes', label: 'Notes' }, active],
+  }, {
+    key: 'agr-rain', code: 'AGR.RAIN', title: 'Rainfall', subtitle: 'Daily rain in millimetres, for the farm or one field', url: '/api/farm/rain',
+    create: true, edit: true, search: 'Search date or field', optionsUrl: '/api/farm/rain/options',
+    columns: [col('rainDate', 'Date'), col('mm', 'Millimetres'), col('field', 'Where'), col('notes', 'Notes')],
+    fields: [{ key: 'rainDate', label: 'Date', type: 'date', required: true }, { key: 'mm', label: 'Rain (mm)', type: 'number', required: true }, { key: 'fieldId', label: 'Field (empty = whole farm)', type: 'select', options: 'fields' }, { key: 'notes', label: 'Notes' }],
+  }, {
     key: 'con-workers', code: 'CON.WORKER', title: 'Site workers', subtitle: 'Who works on your sites, their trade and rates', url: '/api/construction/workers',
     create: true, edit: true, search: 'Search name or trade', optionsUrl: '/api/construction/workers/options',
     columns: [col('name', 'Name'), col('trade', 'Trade'), col('phone', 'Phone'), col('hourRate', 'Per hour'), col('overtimeRate', 'Overtime'), activeColumn],
