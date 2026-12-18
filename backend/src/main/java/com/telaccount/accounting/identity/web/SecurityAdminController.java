@@ -177,7 +177,7 @@ class SecurityAdminController {
                 .filter(a -> c.companyWide() || Objects.equals(c.branchId(), a.getBranchId())).toList();
         Map<Long, String> userNames = users.findAllById(rows.stream().map(UserBranchAccess::getUserId).toList()).stream()
                 .filter(u -> c.owner() || !u.isSystemOwner())
-                .collect(Collectors.toMap(AppUser::getId, AppUser::getEmail));
+                .collect(Collectors.toMap(AppUser::getId, SecurityAdminController::who));
         Map<Long, String> roleNames = roles.findAllByOrderByName().stream().collect(Collectors.toMap(Role::getId, Role::getName));
         Map<Long, String> branchNames = branches.findByCompanyIdOrderByName(c.companyId()).stream()
                 .collect(Collectors.toMap(Branch::getId, Branch::getName));
@@ -188,13 +188,20 @@ class SecurityAdminController {
         return Listing.inMemory(views, params, v -> v.user() + " " + v.branch() + " " + v.role());
     }
 
+    /** A person as a human can tell them apart: full name, e-mail and username. */
+    private static String who(AppUser u) {
+        String name = u.getFullName() == null ? "" : u.getFullName().trim();
+        String login = u.getUsername() == null || u.getUsername().isBlank() || u.getUsername().equalsIgnoreCase(u.getEmail()) ? "" : " (" + u.getUsername().trim() + ")";
+        return (name.isEmpty() ? "" : name + " · ") + u.getEmail() + login;
+    }
+
     @GetMapping("/access/options")
     @PreAuthorize("hasAuthority('SEC.ACCESS.CREATE')")
     Map<String, List<Option>> accessOptions() {
         RequestContext c = RequestContext.get();
         return Map.of(
                 "users", users.findAll(members(), Sort.by("email")).stream()
-                        .map(u -> new Option(u.getId(), u.getEmail())).toList(),
+                        .map(u -> new Option(u.getId(), who(u))).toList(),
                 "roles", roles.findAllByOrderByName().stream().filter(SecurityAdminController::ofThisCompany).map(r -> new Option(r.getId(), r.getName())).toList(),
                 "branches", branches.findByCompanyIdOrderByName(c.companyId()).stream()
                         .map(b -> new Option(b.getId(), b.getName())).toList());
@@ -220,7 +227,7 @@ class SecurityAdminController {
                 c.tenantId(), Instant.now()).stream().filter(s -> c.owner() || s.getImpersonatorId() == null).toList();
         Map<Long, String> names = users.findAllById(rows.stream().map(UserSession::getUserId).distinct().toList()).stream()
                 .filter(u -> c.owner() || !u.isSystemOwner())
-                .collect(Collectors.toMap(AppUser::getId, AppUser::getEmail));
+                .collect(Collectors.toMap(AppUser::getId, SecurityAdminController::who));
         List<SessionView> views = rows.stream().filter(s -> names.containsKey(s.getUserId()))
                 .map(s -> new SessionView(s.getId(), names.get(s.getUserId()), s.getIpAddress(), s.getUserAgent(),
                         s.getCreatedAt(), s.getLastSeenAt())).toList();
