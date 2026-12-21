@@ -63,7 +63,7 @@ public class TransportLists {
             new Def("AGR_TENURE", "FARMING", "Land tenure", pairs("OWN=Own title", "LEASE=Leased", "LEASE99=99-year lease", "OFFER=Offer letter or permit", "COMMUNAL=Communal", "CONTRACT=Contract land")),
             new Def("AGR_SPECIES", "FARMING", "Kinds of livestock", pairs("CATTLE=Cattle", "GOATS=Goats", "SHEEP=Sheep", "PIGS=Pigs", "BROILERS=Broilers", "LAYERS=Layers", "RABBITS=Rabbits", "FISH=Fish")),
             new Def("AGR_ANIMAL_EVENT", "FARMING", "Livestock events", pairs("WEIGHT=Weighed", "VACCINATION=Vaccinated", "TREATMENT=Treated", "DIPPING=Dipped or dosed", "FEED=Feed given", "BIRTH=Birth", "DEATH=Death", "SERVICE=Served (breeding)",
-                    "PREGNANCY=Pregnancy check", "MOVED=Moved")),
+                    "PREGNANCY=Pregnancy check", "MOVED=Moved", "EGGS=Eggs collected", "MILK=Milk collected (litres)")),
             new Def("CAR_CATEGORY", "CARHIRE", "Car categories", pairs("ECONOMY=Economy", "SEDAN=Sedan", "SUV=SUV", "PICKUP=Pick-up", "MINIBUS=Minibus", "LUXURY=Luxury")),
             new Def("CAR_FINE_KIND", "CARHIRE", "Fines and charges after a hire", pairs("SPEEDING=Speeding fine", "PARKING=Parking fine", "TOLL=Toll fees", "TRAFFIC=Other traffic offence", "TOWING=Towing and impound", "CLEANING=Extra cleaning", "OTHER=Other")),
             new Def("CAR_EXTRA", "CARHIRE", "Hire extras", pairs("DRIVER=Driver", "ADDITIONAL_DRIVER=Additional driver", "CHILD_SEAT=Child seat", "GPS=GPS", "WAIVER=Damage waiver", "CROSS_BORDER=Cross-border papers", "DELIVERY=Delivery and collection")),

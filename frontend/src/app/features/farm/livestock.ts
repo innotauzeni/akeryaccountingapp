@@ -54,12 +54,22 @@ const today = () => new Date().toLocaleDateString('en-CA');
 
     @if (record(); as a) {
       <div class="modal-backdrop"><div class="modal max-w-4xl" role="dialog" aria-modal="true" aria-label="Animal record">
-        <div class="modal-head"><h2 class="mr-auto text-xl font-bold">{{ a.tag }} · {{ a.species }} ({{ a.quantity }})</h2><button type="button" class="modal-close" aria-label="Close" (click)="record.set(null)">×</button></div>
+        <div class="modal-head"><h2 class="mr-auto text-xl font-bold">{{ a.tag }} · {{ a.species }} ({{ a.quantity }})@if (a.dam) { <span class="text-base font-normal"> · dam {{ a.dam }}</span> }</h2><button type="button" class="modal-close" aria-label="Close" (click)="record.set(null)">×</button></div>
         <div class="overflow-y-auto px-6 py-5">
+          <div class="mb-3 grid gap-2 text-sm sm:grid-cols-4">
+            <div class="card !p-2"><div class="text-slate-500">Losses</div><div class="font-bold">{{ a.performance.deaths }} ({{ a.performance.mortalityPct }}%)</div></div>
+            @if (a.performance.dailyGainG !== undefined && a.performance.dailyGainG !== null) { <div class="card !p-2"><div class="text-slate-500">Weight gain</div><div class="font-bold">{{ a.performance.gainKg }} kg, {{ a.performance.dailyGainG }} g a day</div></div> }
+            @if (a.performance.layingRatePct) { <div class="card !p-2"><div class="text-slate-500">Laying rate, last 7 days</div><div class="font-bold">{{ a.performance.layingRatePct }}%</div></div> }
+            @if (a.performance.milk30) { <div class="card !p-2"><div class="text-slate-500">Milk, last 30 days</div><div class="font-bold">{{ a.performance.milk30 }} litres</div></div> }
+            <div class="card !p-2"><div class="text-slate-500">Feed and health cost</div><div class="font-bold">{{ a.performance.healthAndFeedCost | number: '1.2-2' }}</div></div>
+            @if (a.offspring.length) { <div class="card !p-2 sm:col-span-2"><div class="text-slate-500">Offspring</div><div class="font-bold">@for (o of a.offspring; track o.id) { <button class="underline" (click)="open(o.id)">{{ o.tag }}</button> }</div></div> }
+          </div>
           @if (session.can('AGR.LIVESTOCK.EDIT') && a.status === 'ACTIVE') {
             <form class="mb-3 flex flex-wrap items-end gap-2" (ngSubmit)="addEvent()">
               <label><span class="label">Date</span><input type="date" class="input !w-40" name="edate" [(ngModel)]="event.date" required /></label>
-              <label><span class="label">What happened</span><select class="input !w-44" name="ekind" [(ngModel)]="event.kindCode">@for (k of options()?.events ?? []; track k.id) { <option [value]="k.id">{{ k.name }}</option> }</select></label>
+              <label><span class="label">What happened</span><select class="input !w-44" name="ekind" [(ngModel)]="event.kindCode" (ngModelChange)="kindChosen()">@for (k of options()?.events ?? []; track k.id) { <option [value]="k.id">{{ k.name }}</option> }</select></label>
+              @if (event.kindCode === 'BIRTH' && a.quantity === 1) { <label><span class="label">Offspring tag</span><input class="input !w-32" name="eoff" [(ngModel)]="event.offspringTag" placeholder="ZW-0188" /></label>
+                <label><span class="label">Sex</span><select class="input !w-28" name="eoffsex" [(ngModel)]="event.offspringSex"><option [ngValue]="null">Not set</option><option value="FEMALE">Female</option><option value="MALE">Male</option></select></label> }
               <label><span class="label">Weight (kg)</span><input type="number" step="any" min="0" class="input !w-24" name="eweight" [(ngModel)]="event.weightKg" /></label>
               <label><span class="label">How many</span><input type="number" min="0" class="input !w-24" name="eqty" [(ngModel)]="event.quantity" /></label>
               <label><span class="label">Drug or feed from stock</span><select class="input !w-44" name="eproduct" [(ngModel)]="event.productId"><option [ngValue]="null">None</option>@for (p of options()?.products ?? []; track p.id) { <option [ngValue]="p.id">{{ p.name }}</option> }</select></label>
@@ -94,6 +104,8 @@ export class Livestock implements OnInit {
   status = 'ACTIVE';
   form: any = {};
   event: any = this.blankEvent();
+  /** Days of pregnancy, offered as the date to expect the birth; the date can be changed. */
+  private readonly gestation: Record<string, number> = { CATTLE: 283, GOATS: 150, SHEEP: 150, PIGS: 114, RABBITS: 31 };
   sale: any = { date: today(), quantity: 1, pricePerHead: null, customerId: null };
 
   ngOnInit(): void {
@@ -104,7 +116,7 @@ export class Livestock implements OnInit {
   }
 
   private blankEvent() {
-    return { date: today(), kindCode: 'WEIGHT', weightKg: null, quantity: null, productId: null, productQuantity: null, nextDue: null, notes: '' };
+    return { date: today(), kindCode: 'WEIGHT', weightKg: null, quantity: null, productId: null, productQuantity: null, nextDue: null, notes: '', offspringTag: null, offspringSex: null };
   }
 
   async load(): Promise<void> {
@@ -133,6 +145,15 @@ export class Livestock implements OnInit {
       this.record.set(await firstValueFrom(this.http.get<any>(`/api/farm/livestock/${id}`)));
       this.sale = { date: today(), quantity: 1, pricePerHead: null, customerId: this.options()?.customers[0]?.id ?? null };
     });
+  }
+
+  kindChosen(): void {
+    const a = this.record();
+    const days = this.gestation[a?.speciesCode];
+    if (this.event.kindCode === 'SERVICE' && days) {
+      this.event.nextDue = new Date(Date.parse(this.event.date) + days * 86400000).toLocaleDateString('en-CA');
+      this.event.notes = this.event.notes || 'Expected birth';
+    }
   }
 
   addEvent(): void {

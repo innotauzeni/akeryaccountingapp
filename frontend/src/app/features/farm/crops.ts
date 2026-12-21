@@ -10,6 +10,7 @@ import { Toast } from '../../shared/toast';
 export interface FarmOptions {
   crops: { id: string; name: string }[]; activities: { id: string; name: string }[]; grades: { id: string; name: string }[]; units: { id: string; name: string }[];
   fields: { id: number; name: string; areaHa: number }[]; products: { id: number; name: string }[]; accounts: { id: number; name: string }[];
+  customers: { id: number; name: string }[]; taxes: { id: number; name: string }[];
 }
 export const CROP_STATUS: Record<string, string> = { PLANNED: 'Planned', GROWING: 'Growing', HARVESTED: 'Harvested', CLOSED: 'Closed' };
 
@@ -18,6 +19,8 @@ export const CROP_STATUS: Record<string, string> = { PLANNED: 'Planned', GROWING
   imports: [FormsModule, DecimalPipe, RouterLink],
   template: `
     <div class="page-head"><div class="mr-auto"><h1 class="text-2xl font-bold">Crops and costs</h1><p class="text-slate-500">Each crop in each field, season by season</p></div>
+      @if (session.can('AGR.REPORT.VIEW')) { <a class="btn-light" routerLink="/farm/reports">Reports</a> }
+      @if (session.can('AGR.LABOUR.VIEW')) { <a class="btn-light" routerLink="/farm/labour">Labour</a> }
       @if (session.can('AGR.LIVESTOCK.VIEW')) { <a class="btn-light" routerLink="/farm/livestock">Livestock</a> }
       @if (session.can('AGR.CROP.CREATE')) { <button class="btn" (click)="startNew()">+ New crop</button> }</div>
     <div class="mb-3 grid gap-3 sm:grid-cols-4">
@@ -26,6 +29,11 @@ export const CROP_STATUS: Record<string, string> = { PLANNED: 'Planned', GROWING
       <div class="card"><div class="text-slate-500">Rain since 1 October (mm)</div><div class="text-2xl font-bold">{{ summary()?.rainSeason | number: '1.0-1' }}</div></div>
       <div class="card !border-red-300"><div class="text-slate-500">Need attention</div><div class="text-2xl font-bold">{{ attention() }}</div></div>
     </div>
+    @if (coming().length) {
+      <div class="card mb-3"><h2 class="mb-1 font-bold">Planned work: late or due in two weeks</h2>
+        @for (t of coming(); track t.id) { <div class="flex gap-2 border-t border-slate-100 py-1 text-sm dark:border-slate-800"><span class="w-28" [class.text-red-600]="t.days < 0">{{ t.dueOn }}</span><span class="mr-auto"><a class="underline" [routerLink]="['/farm', t.cropId]">{{ t.code }}</a>: {{ t.kind }} {{ t.note }}</span><span [class.text-red-600]="t.days < 0">{{ t.days < 0 ? -t.days + ' days late' : t.days === 0 ? 'today' : 'in ' + t.days + ' days' }}</span></div> }
+      </div>
+    }
     <div class="mb-3 flex flex-wrap gap-2">
       <select class="input !w-44" name="season" [(ngModel)]="season" aria-label="Season"><option value="">All seasons</option>@for (s of summary()?.seasons ?? []; track s) { <option [value]="s">{{ s }}</option> }</select>
       <select class="input !w-44" name="status" [(ngModel)]="status" aria-label="Status"><option value="">All statuses</option>@for (s of statusKeys; track s) { <option [value]="s">{{ labels[s] }}</option> }</select>
@@ -61,7 +69,7 @@ export const CROP_STATUS: Record<string, string> = { PLANNED: 'Planned', GROWING
           <label><span class="label">Unit of produce</span><select class="input" name="unit" [(ngModel)]="form.unit">@for (u of options()?.units ?? []; track u.id) { <option [value]="u.name">{{ u.name }}</option> }</select></label>
           <label><span class="label">Expected yield per hectare</span><input type="number" step="any" min="0" class="input" name="expectedYield" [(ngModel)]="form.expectedYield" /></label>
           <label><span class="label">Expected price per unit</span><input type="number" step="any" min="0" class="input" name="expectedPrice" [(ngModel)]="form.expectedPrice" /></label>
-          <span></span>
+          <label><span class="label">Start from an earlier crop</span><select class="input" name="copyFromId" [(ngModel)]="form.copyFromId"><option [ngValue]="null">Start empty</option>@for (k of crops(); track k.id) { <option [ngValue]="k.id">{{ k.code }} {{ k.crop }} {{ k.season }}</option> }</select></label>
           <label><span class="label">Budget: seed, fertiliser, chemicals</span><input type="number" step="any" min="0" class="input" name="budgetInputs" [(ngModel)]="form.budgetInputs" /></label>
           <label><span class="label">Budget: labour</span><input type="number" step="any" min="0" class="input" name="budgetLabour" [(ngModel)]="form.budgetLabour" /></label>
           <label><span class="label">Budget: other (fuel, transport, hire)</span><input type="number" step="any" min="0" class="input" name="budgetOther" [(ngModel)]="form.budgetOther" /></label>
@@ -79,6 +87,7 @@ export class Crops implements OnInit {
   readonly crops = signal<any[]>([]);
   readonly options = signal<FarmOptions | null>(null);
   readonly summary = signal<any>(null);
+  readonly coming = signal<any[]>([]);
   readonly adding = signal(false);
   readonly labels = CROP_STATUS;
   readonly statusKeys = Object.keys(CROP_STATUS);
@@ -91,6 +100,7 @@ export class Crops implements OnInit {
       this.options.set(await firstValueFrom(this.http.get<FarmOptions>('/api/farm/options')));
       this.summary.set(await firstValueFrom(this.http.get<any>('/api/farm/summary')));
       this.crops.set(await firstValueFrom(this.http.get<any[]>('/api/farm')));
+      this.coming.set(await firstValueFrom(this.http.get<any[]>('/api/farm/tasks/coming')));
     });
   }
 
@@ -109,11 +119,12 @@ export class Crops implements OnInit {
   startNew(): void {
     const year = new Date().getFullYear();
     this.form = { code: '', cropCode: this.options()?.crops[0]?.id, variety: '', season: `${year}/${String(year + 1).slice(2)}`, fieldId: null, areaHa: null, plantedOn: null, expectedHarvest: null,
-      unit: this.options()?.units[0]?.name ?? 'kg', expectedYield: null, expectedPrice: null, budgetInputs: null, budgetLabour: null, budgetOther: null };
+      unit: this.options()?.units[0]?.name ?? 'kg', expectedYield: null, expectedPrice: null, budgetInputs: null, budgetLabour: null, budgetOther: null, copyFromId: null };
     this.adding.set(true);
   }
 
   fieldChosen(id: number | null): void {
+    if (!this.form) return;
     const f = this.options()?.fields.find(x => x.id === id);
     if (f && !this.form.areaHa) this.form.areaHa = f.areaHa;
   }

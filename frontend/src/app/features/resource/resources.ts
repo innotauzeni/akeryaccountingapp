@@ -690,6 +690,22 @@ export const RESOURCES: Resource[] = [
     fields: [{ key: 'name', label: 'Name', required: true }, { key: 'areaHa', label: 'Area (hectares)', type: 'number', required: true }, { key: 'location', label: 'Where it is' },
       { key: 'tenureCode', label: 'Tenure (add more under Farm Lists)', type: 'select', options: 'tenures' }, { key: 'soil', label: 'Soil' }, { key: 'notes', label: 'Notes' }, active],
   }, {
+    key: 'bill-services', code: 'BIL.SERVICE', title: 'Bill services and fees', subtitle: 'What you sell, the fee you charge and the commission your provider gives you', url: '/api/bills/services',
+    create: true, edit: true, search: 'Search service',
+    columns: [col('code', 'Code'), col('name', 'Name'), col('merchant', 'Provider merchant'), col('commissionPct', 'Commission %'), col('feeFixed', 'Fee'), col('feePct', 'Fee %'), activeColumn],
+    fields: [{ key: 'code', label: 'Code', required: true, createOnly: true }, { key: 'name', label: 'Name', required: true }, { key: 'merchant', label: 'Merchant name at the provider', required: true }, { key: 'product', label: 'Product name at the provider', required: true },
+      { key: 'accountLabel', label: 'What the customer gives (meter number, smartcard)' }, { key: 'needsValidation', label: 'Check the account before selling', type: 'checkbox', default: true }, { key: 'isAirtime', label: 'Airtime: the number is a phone number', type: 'checkbox' },
+      { key: 'needsProduct', label: 'Needs the provider\'s product name at the till', type: 'checkbox' }, { key: 'vendorNumber', label: 'Vendor number for this service (empty = the one in Provider Settings)' },
+      { key: 'commissionPct', label: 'Commission your provider gives (%)', type: 'number' }, { key: 'feeFixed', label: 'Fee you charge the customer', type: 'number' }, { key: 'feePct', label: 'Fee as % of the amount', type: 'number' },
+      { key: 'minAmount', label: 'Smallest amount (0 = none)', type: 'number' }, { key: 'maxAmount', label: 'Largest amount (0 = none)', type: 'number' }, active],
+  }, {
+    key: 'agr-workers', code: 'AGR.WORKER', title: 'Farm workers', subtitle: 'Casual workers and their day or piece rates', url: '/api/farm/labour/workers',
+    create: true, edit: true, search: 'Search name, phone or ID',
+    columns: [col('name', 'Name'), col('phone', 'Phone'), col('idNumber', 'ID number'), col('dayRate', 'Per day'), col('pieceUnit', 'Piece work in'), col('pieceRate', 'Per piece'), activeColumn],
+    fields: [{ key: 'name', label: 'Name', required: true }, { key: 'phone', label: 'Phone' }, { key: 'idNumber', label: 'ID number' }, { key: 'dayRate', label: 'Pay per day', type: 'number' },
+      { key: 'pieceUnit', label: 'Piece work counted in (kg, bale, crate)' }, { key: 'pieceRate', label: 'Pay per piece', type: 'number' },
+      { key: 'deductStatutory', label: 'Employee: deduct PAYE and NSSA from wages', type: 'checkbox', default: true }, { key: 'nssaNumber', label: 'NSSA number' }, active],
+  }, {
     key: 'agr-rain', code: 'AGR.RAIN', title: 'Rainfall', subtitle: 'Daily rain in millimetres, for the farm or one field', url: '/api/farm/rain',
     create: true, edit: true, search: 'Search date or field', optionsUrl: '/api/farm/rain/options',
     columns: [col('rainDate', 'Date'), col('mm', 'Millimetres'), col('field', 'Where'), col('notes', 'Notes')],

@@ -114,7 +114,68 @@ check('the livestock screen lists customers and kinds', (await call('GET', '/api
 check('selling more than there are is refused', (await call('POST', `/api/farm/livestock/${fid}/sell`, { date: day(0), quantity: 1000, pricePerHead: 6, customerId: customer })).status === 400);
 check('selling the last one marks it sold', (await call('POST', `/api/farm/livestock/${cow}/sell`, { date: day(0), quantity: 1, pricePerHead: 700, customerId: customer })).status === 200 && (await call('GET', `/api/farm/livestock/${cow}`)).body.status === 'SOLD');
 
-check('fields list', (await call('GET', '/api/farm/fields')).body.items[0].crops === 0);
+// casual labour
+check('a worker with day and piece rates', (await call('POST', '/api/farm/labour/workers', { name: 'Tendai Moyo', dayRate: 10, pieceUnit: 'kg', pieceRate: 0.05 })).status === 200);
+const lopt = (await call('GET', '/api/farm/labour/options')).body;
+const worker = lopt.workers[0].id;
+check('a day of work', (await call('POST', '/api/farm/labour', { cropId: id, workerId: worker, workDate: day(-2), kindCode: 'WEEDING', days: 1 })).status === 200);
+check('more than a day on one date is refused', (await call('POST', '/api/farm/labour', { cropId: id, workerId: worker, workDate: day(-2), days: 0.5 })).status === 400);
+check('piece work uses the piece rate', (await call('POST', '/api/farm/labour', { cropId: id, workerId: worker, workDate: day(-1), pieces: 200 })).status === 200);
+check('days or pieces must be given', (await call('POST', '/api/farm/labour', { cropId: id, workerId: worker, workDate: day(-1) })).status === 400);
+let week = (await call('GET', `/api/farm/labour?from=${day(-7)}&to=${day(0)}`)).body;
+check('amounts come from the rates', week.entries.length === 2 && week.entries.map(e => e.amount).sort().join() === '10,10', week.entries);
+const labourBefore = (await call('GET', `/api/farm/${id}`)).body.crop.spentLabour;
+const approved = await call('POST', '/api/farm/labour/approve', { from: day(-7), to: day(0) });
+check('approving puts the wages on the crop', approved.status === 200 && approved.body.amount === 20 && (await call('GET', `/api/farm/${id}`)).body.crop.spentLabour === labourBefore + 20, approved);
+check('an approved line cannot be removed', (await call('DELETE', `/api/farm/labour/${week.entries[0].id}`)).status === 400);
+week = (await call('GET', `/api/farm/labour?from=${day(-7)}&to=${day(0)}`)).body;
+check('what is owed', week.owed.length === 1 && week.owed[0].amount === 20, week.owed);
+check('an employee is not paid before the tax table is confirmed', (await call('POST', '/api/farm/labour/pay', { from: day(-7), to: day(0), accountId: bank })).status === 400);
+check('the screen says what is wrong', /tax table/.test((await call('GET', `/api/farm/labour/preview?from=${day(-7)}&to=${day(0)}`)).body.problem), 'no message');
+check('the tax table is set', (await call('PUT', '/api/payroll/tables', { currencyCode: 'USD', name: 'Test table', aidsLevy: 3, nssaEmployee: 4.5, nssaEmployer: 4.5, nssaCeiling: 700, trainingLevy: 1, bands: '0:0:0,10:20:2', confirmed: true })).status === 200);
+const wagePreview = (await call('GET', `/api/farm/labour/preview?from=${day(-7)}&to=${day(0)}`)).body;
+check('what will be held back is shown before paying', wagePreview.rows[0].gross === 20 && wagePreview.rows[0].nssa === 0.9 && wagePreview.rows[0].net === 17.23, wagePreview);
+const paid = await call('POST', '/api/farm/labour/pay', { from: day(-7), to: day(0), accountId: bank });
+check('paying holds back NSSA and PAYE', paid.body.amount === 20 && paid.body.net === 17.23 && paid.body.nssa === 1.8 && paid.body.tax === 1.87 && (await call('GET', `/api/farm/labour?from=${day(-7)}&to=${day(0)}`)).body.owed.length === 0, paid);
+check('the employer\'s share is a cost of the crop', (await call('GET', `/api/farm/${id}`)).body.crop.spentLabour === labourBefore + 20 + 1.1, (await call('GET', `/api/farm/${id}`)).body.crop.spentLabour);
+const farmMonth = (await call('GET', `/api/farm/labour/statutory?month=${day(0).slice(0, 7)}`)).body;
+check('the month for the returns', farmMonth.length === 1 && farmMonth[0].gross === 20 && farmMonth[0].paye === 1.82 && farmMonth[0].nssaEmployee === 0.9, farmMonth);
+check('nothing is paid twice', (await call('POST', '/api/farm/labour/pay', { from: day(-7), to: day(0), accountId: bank })).status === 400);
+
+// planned work, and starting a new season from an old one
+check('plan work', (await call('POST', `/api/farm/${id}/tasks`, { dueOn: day(3), kindCode: 'TOP_DRESSING', note: 'AN 4 bags a hectare' })).status === 200 && (await call('POST', `/api/farm/${id}/tasks`, { dueOn: day(-2), kindCode: 'SPRAYING', note: 'Scouting says armyworm' })).status === 200);
+check('an invented kind of work is refused', (await call('POST', `/api/farm/${id}/tasks`, { dueOn: day(3), kindCode: 'DANCING' })).status === 400);
+const coming = (await call('GET', '/api/farm/tasks/coming')).body;
+check('late and coming work is listed', coming.length === 0 || coming.every(x => x.code), coming);
+const taskList = (await call('GET', `/api/farm/${id}`)).body.tasks;
+check('the crop shows its tasks, soonest first', taskList.length === 2 && taskList[0].kindCode === 'SPRAYING', taskList);
+check('mark one done', (await call('POST', `/api/farm/tasks/${taskList[0].id}/done`, {})).status === 200 && (await call('GET', `/api/farm/${id}`)).body.tasks.at(-1).doneOn === day(0));
+const next = await call('POST', '/api/farm', { code: 'M-2728-A', cropCode: 'MAIZE', season: '2027/28', fieldId: field, areaHa: 10, plantedOn: day(0), copyFromId: id });
+const nextCrop = (await call('GET', `/api/farm/${next.body.id}`)).body;
+check('the next season starts with the budget and yield', nextCrop.crop.budgetInputs === 1000 && nextCrop.crop.expectedYield === 5 && nextCrop.crop.expectedPrice === 300, nextCrop.crop);
+check('and the plan, moved to the new planting date', nextCrop.tasks.length === 2 && nextCrop.tasks.some(x => x.dueOn === day(23) && x.kindCode === 'TOP_DRESSING'), nextCrop.tasks);
+
+// selling the harvest against the crop
+const cropSale = await call('POST', `/api/farm/${id}/sell`, { date: day(1), customerId: (await call('GET', '/api/farm/options')).body.customers[0].id, productId: product('Maize grain'), quantity: 10000, price: 0.35 });
+check('selling makes the invoice', cropSale.status === 200 && cropSale.body.invoiceId > 0, cropSale);
+await call('POST', `/api/trade/invoices/${cropSale.body.invoiceId}/post`);
+check('the sale belongs to the crop', (await call('GET', `/api/farm/${id}`)).body.crop.sold === 3500, (await call('GET', `/api/farm/${id}`)).body.crop.sold);
+
+// livestock: offspring, production and performance
+const dam = (await call('POST', '/api/farm/livestock', { tag: 'ZW-0200', speciesCode: 'CATTLE', sex: 'FEMALE', quantity: 1 })).body.id;
+const born = await call('POST', `/api/farm/livestock/${dam}/events`, { date: day(0), kindCode: 'BIRTH', offspringTag: 'ZW-0201', offspringSex: 'FEMALE', notes: 'Easy birth' });
+check('a birth gives the calf its own record', born.status === 200, born);
+const mother = (await call('GET', `/api/farm/livestock/${dam}`)).body;
+const calf = (await call('GET', `/api/farm/livestock/${mother.offspring[0]?.id}`)).body;
+check('with its dam shown, and the dam still one animal', mother.quantity === 1 && mother.offspring.length === 1 && calf.dam === 'ZW-0200' && calf.tag === 'ZW-0201', { mother, calf });
+check('a tag already used is refused', (await call('POST', `/api/farm/livestock/${dam}/events`, { date: day(0), kindCode: 'BIRTH', offspringTag: 'ZW-0201' })).status === 400);
+await call('POST', `/api/farm/livestock/${fid}/events`, { date: day(-10), kindCode: 'WEIGHT', weightKg: 1.8 });
+await call('POST', `/api/farm/livestock/${fid}/events`, { date: day(0), kindCode: 'WEIGHT', weightKg: 2.0 });
+await call('POST', `/api/farm/livestock/${fid}/events`, { date: day(-1), kindCode: 'EGGS', quantity: 350 });
+const perf = (await call('GET', `/api/farm/livestock/${fid}`)).body.performance;
+check('performance: losses, growth and laying rate', perf.deaths === 5 && perf.mortalityPct === 1 && perf.dailyGainG === 20 && perf.layingRatePct === 12.7 && perf.healthAndFeedCost === 50, perf);
+
+check('fields list shows the crops now on each field', (await call('GET', '/api/farm/fields')).body.items[0].crops === 1);
 check('rain list', (await call('GET', '/api/farm/rain')).body.items.length === 2);
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

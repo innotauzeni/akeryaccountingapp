@@ -41,7 +41,7 @@ class FarmLivestockController {
     }
 
     record Event(@NotNull LocalDate date, @NotBlank String kindCode, @PositiveOrZero BigDecimal weightKg, @Min(0) Integer quantity, Long productId, @PositiveOrZero BigDecimal productQuantity,
-                 LocalDate nextDue, @Size(max = 300) String notes) {
+                 LocalDate nextDue, @Size(max = 300) String notes, @Size(max = 40) String offspringTag, @Pattern(regexp = "MALE|FEMALE") String offspringSex) {
     }
 
     record Sale(@NotNull LocalDate date, @NotNull @Min(1) Integer quantity, @NotNull @Positive BigDecimal pricePerHead, @NotNull Long customerId, Long taxCodeId) {
@@ -127,6 +127,9 @@ class FarmLivestockController {
     Map<String, Object> one(@PathVariable long id) {
         RequestContext c = RequestContext.get();
         Map<String, Object> out = new LinkedHashMap<>(animal(id));
+        out.put("dam", out.get("damId") == null ? null : jdbc.sql("select tag from agr_animal where id = ?").param(out.get("damId")).query(String.class).optional().orElse(null));
+        out.put("offspring", jdbc.sql("select id, tag, sex, cast(born_on as char) bornOn, status from agr_animal where dam_id = ? order by born_on desc, id desc").param(id).query().listOfRows());
+        out.put("performance", performance(id, ((Number) out.get("quantity")).intValue()));
         out.put("events", jdbc.sql("""
                         select e.id, cast(e.event_date as char) eventDate, e.kind_code kindCode, coalesce(l.name, e.kind_code) kind, e.weight_kg weightKg, e.quantity, p.name product, e.amount,
                           cast(e.next_due as char) nextDue, e.notes from agr_animal_event e left join product p on p.id = e.product_id
@@ -135,11 +138,41 @@ class FarmLivestockController {
         return out;
     }
 
+    /** How the record is doing: losses, growth, and what it produces. Worked out only from the events recorded. */
+    private Map<String, Object> performance(long id, int now) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        long deaths = count("select coalesce(sum(quantity), 0) from agr_animal_event where animal_id = ? and kind_code = 'DEATH'", id);
+        long sold = count("select coalesce(sum(quantity), 0) from agr_animal_event where animal_id = ? and kind_code = 'SOLD'", id);
+        long births = count("select coalesce(sum(quantity), 0) from agr_animal_event where animal_id = ? and kind_code = 'BIRTH'", id);
+        long start = Math.max(now + deaths + sold - births, 1);
+        p.put("deaths", deaths);
+        p.put("mortalityPct", BigDecimal.valueOf(deaths * 100.0 / start).setScale(1, java.math.RoundingMode.HALF_UP));
+        List<Map<String, Object>> weights = jdbc.sql("select cast(event_date as char) d, weight_kg w from agr_animal_event where animal_id = ? and weight_kg is not null order by event_date, id").param(id).query().listOfRows();
+        if (weights.size() >= 2) {
+            Map<String, Object> first = weights.getFirst(), last = weights.getLast();
+            long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse((String) first.get("d")), LocalDate.parse((String) last.get("d")));
+            BigDecimal gain = ((BigDecimal) last.get("w")).subtract((BigDecimal) first.get("w"));
+            p.put("gainKg", gain);
+            p.put("dailyGainG", days <= 0 ? null : gain.multiply(BigDecimal.valueOf(1000)).divide(BigDecimal.valueOf(days), 0, java.math.RoundingMode.HALF_UP));
+        }
+        long eggs = count("select coalesce(sum(quantity), 0) from agr_animal_event where animal_id = ? and kind_code = 'EGGS' and event_date > curdate() - interval 7 day", id);
+        if (eggs > 0 && now > 0) {
+            p.put("layingRatePct", BigDecimal.valueOf(eggs * 100.0 / (7.0 * now)).setScale(1, java.math.RoundingMode.HALF_UP));
+        }
+        p.put("milk30", count("select coalesce(sum(quantity), 0) from agr_animal_event where animal_id = ? and kind_code = 'MILK' and event_date > curdate() - interval 30 day", id));
+        p.put("healthAndFeedCost", jdbc.sql("select coalesce(sum(amount), 0) from agr_animal_event where animal_id = ? and kind_code <> 'SOLD' and journal_id is not null").param(id).query(BigDecimal.class).single());
+        return p;
+    }
+
+    private long count(String sql, long id) {
+        return jdbc.sql(sql).param(id).query(Long.class).single();
+    }
+
     private Map<String, Object> animal(long id) {
         RequestContext c = RequestContext.get();
         return jdbc.sql("""
                         select a.id, a.tag, a.species_code speciesCode, coalesce(l.name, a.species_code) species, a.breed, a.sex, cast(a.born_on as char) bornOn, a.quantity, a.field_id fieldId, a.status,
-                          cast(a.acquired_on as char) acquiredOn, a.source, a.notes from agr_animal a
+                          cast(a.acquired_on as char) acquiredOn, a.source, a.notes, a.dam_id damId from agr_animal a
                           left join transport_list l on l.company_id = a.company_id and l.list_key = 'AGR_SPECIES' and l.code = a.species_code
                         where a.id = ? and a.company_id = ? and a.tenant_id = ?""").params(id, c.companyId(), c.tenantId()).query().listOfRows().stream().findFirst().orElseThrow(ApiException::notFound);
     }
@@ -208,9 +241,17 @@ class FarmLivestockController {
                 entities.flush();
             }
         }
-        jdbc.sql("insert into agr_animal_event (animal_id, event_date, kind_code, weight_kg, quantity, product_id, amount, next_due, notes, journal_id, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                .params(Arrays.asList(id, r.date(), r.kindCode(), r.weightKg(), count, r.productId(), cost, r.nextDue(), blank(r.notes()), journal, c.actor())).update();
-        if (r.kindCode().equals("BIRTH") && count > 0) {
+        jdbc.sql("insert into agr_animal_event (animal_id, event_date, kind_code, weight_kg, quantity, product_id, product_qty, amount, next_due, notes, journal_id, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .params(Arrays.asList(id, r.date(), r.kindCode(), r.weightKg(), count, r.productId(), r.productId() == null ? null : r.productQuantity(), cost, r.nextDue(), blank(r.notes()), journal, c.actor())).update();
+        if (r.kindCode().equals("BIRTH") && r.offspringTag() != null && !r.offspringTag().isBlank() && now == 1) {
+            // one animal gave birth to one that gets its own record
+            try {
+                jdbc.sql("insert into agr_animal (tenant_id, company_id, tag, species_code, breed, sex, born_on, quantity, field_id, dam_id, source) select tenant_id, company_id, ?, species_code, breed, ?, ?, 1, field_id, id, 'Born on the farm' from agr_animal where id = ?")
+                        .params(r.offspringTag().trim(), blank(r.offspringSex()), r.date(), id).update();
+            } catch (DuplicateKeyException e) {
+                throw ApiException.bad("That tag is already used");
+            }
+        } else if (r.kindCode().equals("BIRTH") && count > 0) {
             jdbc.sql("update agr_animal set quantity = quantity + ? where id = ?").params(count, id).update();
         } else if (r.kindCode().equals("DEATH")) {
             jdbc.sql("update agr_animal set quantity = quantity - ?, status = if(quantity - ? <= 0, 'DIED', status) where id = ?").params(count, count, id).update();

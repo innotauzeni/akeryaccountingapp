@@ -9,7 +9,10 @@ import com.telaccount.accounting.platform.query.Listing;
 import com.telaccount.accounting.platform.web.ApiException;
 import com.telaccount.accounting.platform.web.PageResult;
 import com.telaccount.accounting.setup.SystemAccounts;
+import com.telaccount.accounting.trade.application.Kind;
 import com.telaccount.accounting.trade.application.PostingService;
+import com.telaccount.accounting.trade.application.TradeService;
+import com.telaccount.accounting.trade.domain.TradeDocument;
 import com.telaccount.accounting.transport.TransportLists;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
@@ -37,7 +40,16 @@ class FarmController {
     record Crop(@NotBlank @Size(max = 20) String code, @NotBlank String cropCode, @Size(max = 100) String variety, @NotBlank @Size(max = 20) String season, Long fieldId,
                 @NotNull @Positive BigDecimal areaHa, LocalDate plantedOn, LocalDate expectedHarvest, @PositiveOrZero BigDecimal expectedYield, @PositiveOrZero BigDecimal expectedPrice,
                 @Size(max = 40) String unit, @Pattern(regexp = "PLANNED|GROWING|HARVESTED|CLOSED") String status, @PositiveOrZero BigDecimal budgetInputs,
-                @PositiveOrZero BigDecimal budgetLabour, @PositiveOrZero BigDecimal budgetOther, @Size(max = 500) String notes) {
+                @PositiveOrZero BigDecimal budgetLabour, @PositiveOrZero BigDecimal budgetOther, @Size(max = 500) String notes, Long copyFromId) {
+    }
+
+    record Task(@NotNull LocalDate dueOn, @NotBlank String kindCode, @Size(max = 300) String note) {
+    }
+
+    record Done(LocalDate date) {
+    }
+
+    record Sale(@NotNull LocalDate date, @NotNull Long customerId, @NotNull Long productId, @NotNull @Positive BigDecimal quantity, @NotNull @Positive BigDecimal price, Long taxCodeId) {
     }
 
     record Activity(@NotNull LocalDate date, @NotBlank String kindCode, @Size(max = 300) String description, @NotBlank @Pattern(regexp = "INPUT|LABOUR|OTHER|NOTE") String category,
@@ -58,16 +70,18 @@ class FarmController {
     private final JdbcClient jdbc;
     private final TransportLists lists;
     private final StockService stock;
+    private final TradeService trade;
     private final JournalService journals;
     private final PostingService posting;
     private final SystemAccounts accounts;
     private final EntityManager entities;
     private final LogService logs;
 
-    FarmController(JdbcClient jdbc, TransportLists lists, StockService stock, JournalService journals, PostingService posting, SystemAccounts accounts, EntityManager entities, LogService logs) {
+    FarmController(JdbcClient jdbc, TransportLists lists, StockService stock, TradeService trade, JournalService journals, PostingService posting, SystemAccounts accounts, EntityManager entities, LogService logs) {
         this.jdbc = jdbc;
         this.lists = lists;
         this.stock = stock;
+        this.trade = trade;
         this.journals = journals;
         this.posting = posting;
         this.accounts = accounts;
@@ -88,6 +102,8 @@ class FarmController {
         out.put("units", lists.options("AGR_UNIT"));
         out.put("fields", jdbc.sql("select id, concat(name, ' (', area_ha, ' ha)') name, area_ha areaHa from agr_field where company_id = ? and tenant_id = ? and active order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("products", jdbc.sql("select id, name from product where company_id = ? and tenant_id = ? and active and track_stock and not is_deleted order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("customers", jdbc.sql("select id, name from party where company_id = ? and tenant_id = ? and kind = 'CUSTOMER' and active and not is_deleted order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
+        out.put("taxes", jdbc.sql("select id, name from tax_code where company_id = ? and tenant_id = ? and active order by name").params(c.companyId(), c.tenantId()).query().listOfRows());
         out.put("accounts", jdbc.sql("select id, concat(code, ' ', name) name from account where company_id = ? and tenant_id = ? and account_type = 'ASSET' and postable and active and (code like '11%' or code like '10%') order by code").params(c.companyId(), c.tenantId()).query().listOfRows());
         return out;
     }
@@ -147,6 +163,10 @@ class FarmController {
         crop.put("spentOther", other);
         crop.put("spent", total);
         crop.put("budget", budget);
+        crop.put("sold", num("select coalesce(sum(l.base_credit - l.base_debit), 0) from journal_line l join journal j on j.id = l.journal_id join account a on a.id = l.account_id "
+                + "where l.cost_centre_id = ? and j.status in ('POSTED', 'REVERSED') and a.account_type = 'INCOME' and a.code <> '4170'", centre));
+        crop.put("tasksOpen", num("select count(*) from agr_task where crop_id = ? and done_on is null", id));
+        crop.put("tasksLate", num("select count(*) from agr_task where crop_id = ? and done_on is null and due_on < curdate()", id));
         crop.put("harvested", harvested);
         crop.put("harvestValue", harvestValue);
         crop.put("expectedTotal", expectedTotal);
@@ -184,6 +204,10 @@ class FarmController {
                           left join transport_list l on l.company_id = ? and l.list_key = 'AGR_ACTIVITY' and l.code = a.kind_code
                         where a.crop_id = ? order by a.activity_date desc, a.id desc""").params(RequestContext.get().companyId(), id).query().listOfRows());
         out.put("harvests", jdbc.sql("select h.id, cast(h.harvest_date as char) harvestDate, h.quantity, h.grade_code grade, h.unit_value unitValue, h.value, p.name product, h.notes from agr_harvest h left join product p on p.id = h.product_id where h.crop_id = ? order by h.harvest_date desc, h.id desc").param(id).query().listOfRows());
+        out.put("tasks", jdbc.sql("""
+                        select t.id, cast(t.due_on as char) dueOn, t.kind_code kindCode, coalesce(l.name, t.kind_code) kind, t.note, cast(t.done_on as char) doneOn, t.done_by doneBy
+                        from agr_task t left join transport_list l on l.company_id = ? and l.list_key = 'AGR_ACTIVITY' and l.code = t.kind_code
+                        where t.crop_id = ? order by (t.done_on is not null), t.due_on, t.id""").params(RequestContext.get().companyId(), id).query().listOfRows());
         return out;
     }
 
@@ -209,6 +233,9 @@ class FarmController {
                         zero(r.expectedPrice()), r.unit() == null || r.unit().isBlank() ? "kg" : r.unit(), r.status() == null ? "PLANNED" : r.status(), zero(r.budgetInputs()), zero(r.budgetLabour()),
                         zero(r.budgetOther()), blank(r.notes()))).update();
         long id = jdbc.sql("select id from agr_crop where company_id = ? and code = ?").params(c.companyId(), code).query(Long.class).single();
+        if (r.copyFromId() != null) {
+            copyPlan(r.copyFromId(), id, r.plantedOn());
+        }
         logs.audit("CREATE", "FarmCrop", code, null, r);
         return Map.of("id", id);
     }
@@ -226,6 +253,80 @@ class FarmController {
                         r.unit() == null || r.unit().isBlank() ? "kg" : r.unit(), r.status() == null ? "PLANNED" : r.status(), zero(r.budgetInputs()), zero(r.budgetLabour()), zero(r.budgetOther()), blank(r.notes()),
                         id, c.companyId(), c.tenantId())).update();
         logs.audit("UPDATE", "FarmCrop", id, null, r);
+    }
+
+    /** A new season starts from an old one: its budget, expected yield and price when none were given, and its planned work moved to the new planting date. */
+    private void copyPlan(long from, long to, LocalDate plantedOn) {
+        Map<String, Object> old = header(from);
+        jdbc.sql("""
+                        update agr_crop set expected_yield = if(expected_yield = 0, ?, expected_yield), expected_price = if(expected_price = 0, ?, expected_price),
+                          budget_inputs = if(budget_inputs + budget_labour + budget_other = 0, ?, budget_inputs), budget_labour = if(budget_inputs + budget_labour + budget_other = 0, ?, budget_labour),
+                          budget_other = if(budget_inputs + budget_labour + budget_other = 0, ?, budget_other) where id = ?""")
+                .params(old.get("expectedYield"), old.get("expectedPrice"), old.get("budgetInputs"), old.get("budgetLabour"), old.get("budgetOther"), to).update();
+        String oldPlanted = (String) old.get("plantedOn");
+        if (plantedOn == null || oldPlanted == null) {
+            return;
+        }
+        long shift = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(oldPlanted), plantedOn);
+        jdbc.sql("insert into agr_task (crop_id, due_on, kind_code, note) select ?, date_add(due_on, interval ? day), kind_code, note from agr_task where crop_id = ?").params(to, shift, from).update();
+    }
+
+    // ---- planned work
+
+    @PostMapping("/{id}/tasks")
+    @PreAuthorize("hasAuthority('AGR.CROP.EDIT')")
+    void addTask(@PathVariable long id, @Valid @RequestBody Task r) {
+        header(id);
+        lists.require("AGR_ACTIVITY", r.kindCode());
+        jdbc.sql("insert into agr_task (crop_id, due_on, kind_code, note) values (?, ?, ?, ?)").params(id, r.dueOn(), r.kindCode(), blank(r.note())).update();
+    }
+
+    @PostMapping("/tasks/{task}/done")
+    @PreAuthorize("hasAuthority('AGR.CROP.EDIT')")
+    void done(@PathVariable long task, @RequestBody(required = false) Done r) {
+        RequestContext c = RequestContext.get();
+        if (jdbc.sql("update agr_task t join agr_crop k on k.id = t.crop_id set t.done_on = ?, t.done_by = ? where t.id = ? and k.company_id = ? and k.tenant_id = ? and t.done_on is null")
+                .params(r == null || r.date() == null ? LocalDate.now() : r.date(), c.actor(), task, c.companyId(), c.tenantId()).update() == 0) {
+            throw ApiException.notFound();
+        }
+    }
+
+    @DeleteMapping("/tasks/{task}")
+    @PreAuthorize("hasAuthority('AGR.CROP.EDIT')")
+    void removeTask(@PathVariable long task) {
+        RequestContext c = RequestContext.get();
+        if (jdbc.sql("delete t from agr_task t join agr_crop k on k.id = t.crop_id where t.id = ? and k.company_id = ? and k.tenant_id = ? and t.done_on is null").params(task, c.companyId(), c.tenantId()).update() == 0) {
+            throw ApiException.notFound();
+        }
+    }
+
+    /** Work that is late or due in the next two weeks, across all crops. */
+    @GetMapping("/tasks/coming")
+    @PreAuthorize("hasAuthority('AGR.CROP.VIEW')")
+    List<Map<String, Object>> coming() {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select t.id, k.id cropId, k.code, coalesce(l.name, t.kind_code) kind, t.note, cast(t.due_on as char) dueOn, datediff(t.due_on, curdate()) days
+                        from agr_task t join agr_crop k on k.id = t.crop_id left join transport_list l on l.company_id = k.company_id and l.list_key = 'AGR_ACTIVITY' and l.code = t.kind_code
+                        where k.company_id = ? and k.tenant_id = ? and t.done_on is null and k.status in ('PLANNED', 'GROWING') and t.due_on <= curdate() + interval 14 day order by t.due_on limit 100""")
+                .params(c.companyId(), c.tenantId()).query().listOfRows();
+    }
+
+    /** Selling from stock against this crop: the customer's draft invoice, with the crop as its cost centre so income and cost belong to it. */
+    @PostMapping("/{id}/sell")
+    @PreAuthorize("hasAuthority('AGR.CROP.EDIT')")
+    Map<String, Object> sell(@PathVariable long id, @Valid @RequestBody Sale r) {
+        RequestContext c = RequestContext.get();
+        Map<String, Object> crop = header(id);
+        if (jdbc.sql("select count(*) from party where id = ? and company_id = ? and tenant_id = ? and kind = 'CUSTOMER'").params(r.customerId(), c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            throw ApiException.bad("Choose a customer");
+        }
+        String name = jdbc.sql("select name from product where id = ? and company_id = ? and tenant_id = ?").params(r.productId(), c.companyId(), c.tenantId()).query(String.class).optional().orElseThrow(() -> ApiException.bad("Choose the product"));
+        TradeDocument invoice = trade.create(Kind.INVOICE, new TradeService.Draft(r.customerId(), r.date(), null, baseCurrency(), null, false, String.valueOf(crop.get("code")), "Sale of " + crop.get("code"), null,
+                List.of(new TradeService.Line(r.productId(), null, name, r.quantity(), r.price(), null, r.taxCodeId(), ((Number) crop.get("costCentreId")).longValue()))));
+        entities.flush();
+        logs.audit("SELL", "FarmCrop", id, null, r);
+        return Map.of("invoiceId", invoice.getId());
     }
 
     // ---- what was done

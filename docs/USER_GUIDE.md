@@ -1751,12 +1751,33 @@ For crop and livestock farmers. Choose the **Farming** module for the organisati
 
 On a crop:
 
-- **Overview:** budget against actual by kind of cost, cost per hectare, yield per hectare, the expected income and the margin so far.
+- **Overview:** budget against actual by kind of cost, cost per hectare, yield per hectare, what has been sold, the expected income and the margin so far.
+- **Planned work:** plan the top dressing, spraying and harvest with due dates. Late and coming work shows at the top of Crops and Costs. **Mark done** keeps the record. **Start from an earlier crop** when adding a new one copies its budget, expected yield and price, and its plan moved to the new planting date.
 - **Work and costs:** record what was done. Choose **Seed, fertiliser or chemical from stock** to take it out of stock at cost, with the **waiting days before harvest** for a chemical. Choose **Labour paid** or **Other cost paid** with the bank or cash account it was paid from. A supplier's bill can also be charged to the crop by choosing the crop as the cost centre on the line.
-- **Harvests:** record the quantity, grade and value per unit. Harvesting inside a waiting period is stopped until you confirm. A harvest put into stock is valued at the price you give and counted as the value of the crop. Sell it from stock on an invoice as usual.
+- **Harvests:** **Sell from stock** makes the customer a draft invoice with this crop as its cost centre, so what it earned and what it cost belong to it. Record the quantity, grade and value per unit. Harvesting inside a waiting period is stopped until you confirm. A harvest put into stock is valued at the price you give and counted as the value of the crop. Sell it from stock on an invoice as usual. **Print spray and chemical record** (under Work and costs) prints what was applied, when, how much and when it is safe to harvest.
 
-**Livestock** keeps animals by tag, or a flock or herd as a group with a count. **Open** a record to weigh, vaccinate, treat, record births and deaths, with drugs and feed taken from stock and charged to the livestock cost centre. Give a **next due** date and it appears under *Coming up*. **Make the invoice** sells some or all of a record to a customer as a draft invoice. Buying an animal, and losing one, are not posted to the accounts.
+**Farm Labour** records casual workers by the day or by the piece on the crop they worked. **Approve and charge to the crops** puts the week's wages on the crops and owes them to the workers; **Record wages paid** settles them from a bank or cash account. Set up each worker's day and piece rates under **Farm Workers**. For workers marked **Employee: deduct PAYE and NSSA**, **Record wages paid** holds back NSSA, PAYE and the AIDS levy from your payroll tax table (Payroll > Tax Tables, which must be checked and confirmed first), worked on everything paid to the worker that month, and charges the employer's NSSA and levy to the crops. The month's figures per worker download to Excel for the returns. Untick the box for anyone who is not an employee. Tax credits and benefits are not applied: staff who have them belong on the payroll.
+
+**Farm Reports** compares the season's crops: cost by kind, cost per hectare, yield, value harvested, sales and margin, with totals and an Excel download.
+
+**Livestock** keeps animals by tag, or a flock or herd as a group with a count. **Open** a record to weigh, vaccinate, treat, record births and deaths, eggs and milk, with drugs and feed taken from stock and charged to the livestock cost centre. A *Birth* on a single animal can give the calf its own record, linked to its dam. Each record shows losses, weight gain, laying rate, milk and the feed and health cost, worked out from what has been recorded. For *Served (breeding)* the screen suggests the expected birth date from the usual length of pregnancy, which you can change. Give a **next due** date and it appears under *Coming up*. **Make the invoice** sells some or all of a record to a customer as a draft invoice. Buying an animal, and losing one, are not posted to the accounts.
 
 **Farm Lists** holds your crops, activities, grades, units of produce, kinds of livestock, livestock events and kinds of land tenure.
 
-Births and deaths are handled by the events named *Birth* and *Death*; keep those two in the list.
+Births, deaths, eggs and milk are handled by the events named *Birth*, *Death*, *Eggs collected* and *Milk collected*; keep those in the list.
+
+## 125. Bill payments
+
+For a shop, agent or bureau that sells ZESA tokens, airtime, DStv, Nyaradzo and other bills. Choose the **Bill Payments** module for the organisation, and choose a branch at the top before selling.
+
+**Provider Settings** holds the vending provider's address, user name, password and vendor number. Keep **Demonstration mode** ticked until the provider has switched you to live. The password is stored encrypted and is never shown again. **Test the connection** checks that the provider accepts the login. Akery does not supply a provider: the business signs up with one.
+
+**Bill Services and Fees** lists what is sold. Each service has the provider's merchant and product names, the commission the provider gives (percent), the fee the business charges (a fixed amount and a percent of the sale), the smallest and largest amount, and whether it is switched on. Add your own services, or switch some off.
+
+**Provider Float** is the money held with the provider to sell from. **Add to the float** when you send them money: it moves from the bank to the float. Each sale takes from the float, and a sale is refused if the float is too low.
+
+**Sell Bills and Tokens** is the till. Choose the service, type the meter, smartcard, policy or phone number, and **Check account** where the service allows it. Enter the amount, who it is paid into, and the customer's phone if the token should be sent by SMS. The screen shows what to collect. **Sell** shows the token and offers **Print receipt**.
+
+**Bill Transactions** lists every attempt: sold, not sold (the provider declined) or **no answer**. A sale with no answer is not guessed at: its float stays held and it cannot be sold again until you have asked the provider whether it went through and recorded what they said (it needs the Edit right on Bill Transactions). A sale that went through but could not be posted to the books says so on its line.
+
+For each sale that goes through, the cash or bank account goes up by what the customer paid (amount plus fee), the float goes down by the amount less commission, and the fee plus commission is bill payment income.

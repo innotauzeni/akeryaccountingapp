@@ -57,6 +57,26 @@ await act(maize, -2, 'SPRAYING', 'INPUT', { productId: product('Dimethoate 1 lit
 await act(soya, -45, 'PLANTING', 'INPUT', { productId: product('Soya seed 25kg'), quantity: 10 });
 await act(soya, -45, 'BASAL', 'INPUT', { productId: product('Compound D 50kg'), quantity: 24 });
 await act(soya, -20, 'WEEDING', 'LABOUR', { amount: 520, accountId: bank });
+// planned work: one late, so the list has something to show
+const plan = (id, d, kindCode, note) => call('POST', `/api/farm/${id}/tasks`, { dueOn: day(d), kindCode, note });
+await plan(maize, -1, 'SPRAYING', 'Scout the lower leaves and spray if armyworm is found');
+await plan(maize, 4, 'TOP_DRESSING', 'AN, 3 bags a hectare');
+await plan(maize, 95, 'HARVESTING', 'Start when moisture is below 14%');
+await plan(soya, 9, 'WEEDING', 'Second weeding before flowering');
+// casual labour: last week approved and paid, this week still to approve
+for (const [name, dayRate, pieceUnit, pieceRate] of [['Tendai Moyo', 10, null, 0], ['Chipo Ncube', 10, null, 0], ['Farai Dube', 8, 'kg', 0.04]]) await call('POST', '/api/farm/labour/workers', { name, phone: '0772 000 ' + name.length, dayRate, pieceUnit, pieceRate });
+// the demonstration accepts the suggested tax table; a real farm checks it first
+const taxTemplate = (await call('GET', '/api/payroll/setup'))?.templates?.find(x => x.currencyCode === 'USD');
+if (taxTemplate) await call('PUT', '/api/payroll/tables', { ...taxTemplate, source: undefined, confirmed: true });
+const lopt = await call('GET', '/api/farm/labour/options');
+const crew = [lopt.workers.find(w => w.name === 'Tendai Moyo'), lopt.workers.find(w => w.name === 'Chipo Ncube'), lopt.workers.find(w => w.name === 'Farai Dube')];
+const monday = new Date(Date.now() - ((new Date().getDay() + 6) % 7) * 86400000);
+const at = n => new Date(monday.getTime() + n * 86400000).toLocaleDateString('en-CA');
+for (const w of crew.slice(0, 2)) for (const n of [-7, -6, -5, -4]) await call('POST', '/api/farm/labour', { cropId: maize, workerId: w.id, workDate: at(n), kindCode: 'WEEDING', days: 1 });
+await call('POST', '/api/farm/labour', { cropId: soya, workerId: crew[2].id, workDate: at(-3), kindCode: 'WEEDING', pieces: 400 });
+await call('POST', '/api/farm/labour/approve', { from: at(-7), to: at(-1) });
+await call('POST', '/api/farm/labour/pay', { from: at(-7), to: at(-1), accountId: bank });
+for (const w of crew.slice(0, 2)) for (const n of [0, 1]) await call('POST', '/api/farm/labour', { cropId: soya, workerId: w.id, workDate: at(n), kindCode: 'WEEDING', days: 1 });
 const last = (await crop('M-2526-B', 'MAIZE', 'PAN53', 6, 'Top', -330, -200, 5500, 0.28, 'kg', 'PLANNED', 3000, 700, 500, '2025/26')).id;
 await act(last, -330, 'PLANTING', 'INPUT', { productId: product('Maize seed SC727 10kg'), quantity: 15 });
 await act(last, -300, 'WEEDING', 'LABOUR', { amount: 300, accountId: bank });
@@ -79,5 +99,14 @@ await ev(cow, -2, 'WEIGHT', { weightKg: 418 });
 await ev(cow, -60, 'SERVICE', { notes: 'Served by ZW-0007' });
 await ev(cow, -5, 'PREGNANCY', { nextDue: day(21), notes: 'Confirmed in calf' });
 await ev(bull, -40, 'WEIGHT', { weightKg: 640 });
+const calfDam = await herd('ZW-0150', 'CATTLE', { quantity: 1, breed: 'Brahman', sex: 'FEMALE', bornOn: day(-1700), fieldId: field('Paddock') });
+await ev(calfDam, -12, 'BIRTH', { offspringTag: 'ZW-0188', offspringSex: 'MALE', notes: 'Easy birth' });
+for (let n = 7; n >= 1; n--) await ev(layers, -n, 'EGGS', { quantity: 560 + n * 4 });
+await ev(layers, -60, 'WEIGHT', { weightKg: 1.4 });
+await ev(layers, -2, 'WEIGHT', { weightKg: 1.95 });
+// last season's maize was sold from stock against that crop
+const buyer = (await call('GET', '/api/customers?size=50')).items.find(c => c.name === 'Grain Marketing Co').id;
+const grain = await call('POST', `/api/farm/${last}/sell`, { date: day(-190), customerId: buyer, productId: product('Maize grain (kg)'), quantity: 24000, price: 0.32 });
+if (grain?.invoiceId) await call('POST', `/api/trade/invoices/${grain.invoiceId}/post`);
 if (failures.length) { console.error('Problems:\n' + failures.join('\n')); process.exitCode = 1; }
 console.log(`Demonstration farm "Chigumba Farm" is ready.\n  sign in with: ${EMAIL}\n  password:     ${PASSWORD}`);
