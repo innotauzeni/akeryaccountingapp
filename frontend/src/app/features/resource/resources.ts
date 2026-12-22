@@ -301,6 +301,8 @@ export const RESOURCES: Resource[] = [
       { key: 'earlyFeePct', label: 'Charge on a payment ahead of time beyond the next instalment (%)', type: 'number', default: 0 },
       { key: 'requireAgreement', label: 'The agreement must be signed before the money is paid out', type: 'checkbox', default: true },
       { key: 'requireCreditReview', label: 'A credit officer must review and recommend it before it can be approved', type: 'checkbox', default: true },
+      { key: 'requireBureauCheck', label: 'A recent credit bureau check showing no other loans is needed before it goes to credit or is approved', type: 'checkbox', default: false },
+      { key: 'maxOtherLoans', label: 'Loans a client may already have with other lenders (0 = none)', type: 'number', default: 0 },
       { key: 'reminderDays', label: 'Text the client this many days before an instalment is due (0 = no early reminder)', type: 'number', default: 3 },
       active,
     ],
@@ -336,6 +338,17 @@ export const RESOURCES: Resource[] = [
     key: 'loan-activity-types', code: 'LON.ACTTYPE', title: 'Activity types', subtitle: 'What a loan officer records doing: calls, visits and the like', url: '/api/lending/lists/activity', create: true, edit: true, search: 'Search',
     columns: [col('name', 'Name'), col('sortOrder', 'Order'), activeColumn],
     fields: [{ key: 'name', label: 'Name', required: true }, { key: 'sortOrder', label: 'Order in the list', type: 'number', default: 100 }, active],
+  },
+  {
+    key: 'loan-bureaus', code: 'LON.BUREAU', title: 'Credit bureaus', subtitle: 'FCB, XDS, Ndasenda and any other. PORTAL: the officer looks the client up on the bureau\'s site and records the answer. WEB SERVICE: the system asks it by ID, using the address and key your agreement gives you.',
+    url: '/api/lending/bureaus', create: true, edit: true, search: 'Search bureaus',
+    columns: [col('name', 'Bureau'), col('kind', 'How it is checked'), col('url', 'Web service address'), activeColumn],
+    fields: [
+      { key: 'name', label: 'Name', required: true }, { key: 'kind', label: 'How it is checked', type: 'select', options: ['MANUAL', 'HTTP'], required: true, default: 'MANUAL' },
+      { key: 'url', label: 'Web service address (https://…; use {nationalId} in it for a GET)' }, { key: 'httpMethod', label: 'POST or GET', type: 'select', options: ['POST', 'GET'], default: 'POST' },
+      { key: 'authHeader', label: 'Name of the key header (for example X-Api-Key or Authorization)' }, { key: 'authValue', label: 'The key (kept hidden; leave empty to keep the one saved)', type: 'password' },
+      { key: 'bodyTemplate', label: 'What to send (use {{nationalId}} and {{fullName}})' },
+      { key: 'mapJson', label: 'Where each answer is in the reply, e.g. {"activeLoans":"/result/loans","outstanding":"/result/owing","arrears":"/result/behind","worstStatus":"/result/status","reference":"/result/ref"}' }, active],
   },
   {
     key: 'loan-criteria', code: 'LON.CRITERIA', title: 'Appraisal criteria', subtitle: 'What each of the five Cs is rated on, 1 to 5. The weights inside a C should add up to 100. A rule rates the criterion from the figures; leave it empty for the officer to rate.',

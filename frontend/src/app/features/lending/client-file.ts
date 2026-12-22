@@ -10,6 +10,7 @@ import { FormHead } from '../../shared/form-page';
 import { Icon } from '../../shared/icon';
 import { Toast } from '../../shared/toast';
 import { BADGE } from './common';
+import { BureauChecks, IdCheck } from './loan-bureau';
 
 interface File_ {
   client: Record<string, any>;
@@ -22,7 +23,7 @@ interface File_ {
 
 /** One borrower: identity and KYC, documents, guarantors, collateral and their loans. */
 @Component({
-  imports: [FormsModule, FormHead, Icon, DecimalPipe, RouterLink],
+  imports: [FormsModule, FormHead, Icon, DecimalPipe, RouterLink, IdCheck, BureauChecks],
   template: `
     <div class="mx-auto max-w-5xl space-y-4">
       <app-form-head icon="user" [title]="id ? form['fullName'] + (form['nickname'] ? ' (' + form['nickname'] + ')' : '') : 'New loan client'" subtitle="Create the borrower record, then capture KYC documents, guarantors and collateral"
@@ -59,6 +60,7 @@ interface File_ {
           <label class="md:col-span-2"><span class="label">Employer or business</span><input class="input" name="employer" [(ngModel)]="form['employer']" maxlength="150" /></label>
           <label><span class="label">Monthly income</span><input type="number" min="0" step="any" class="input" name="monthlyIncome" [(ngModel)]="form['monthlyIncome']" /></label>
         </fieldset>
+        <app-id-check [nationalId]="form['nationalId']" [clientId]="id" />
         @if (canSave) { <button class="btn mt-4" [disabled]="busy()">{{ id ? 'Save changes' : 'Start onboarding' }}</button> }
       </form>
 
@@ -164,6 +166,8 @@ interface File_ {
             </form>
           }
         </section>
+
+        <app-bureau-checks [clientId]="id" [nationalId]="form['nationalId']" />
 
         @if (f.loans.length) {
           <section class="section">

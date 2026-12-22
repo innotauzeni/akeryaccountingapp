@@ -142,10 +142,12 @@ public class LoanAccountController {
     private final ObjectMapper json;
     private final com.telaccount.accounting.sms.SmsService sms;
     private final com.telaccount.accounting.setup.SystemAccounts systemAccounts;
+    private final LoanBureauController bureaus;
 
     LoanAccountController(JdbcClient jdbc, JournalService journals, PostingService posting, NumberingService numbering,
                           ApprovalService approvals, BankAccounts banks, Lending lending, LoanLimits limits, LogService logs, EntityManager entities,
-                          ObjectMapper json, com.telaccount.accounting.sms.SmsService sms, com.telaccount.accounting.setup.SystemAccounts systemAccounts) {
+                          ObjectMapper json, com.telaccount.accounting.sms.SmsService sms, com.telaccount.accounting.setup.SystemAccounts systemAccounts, LoanBureauController bureaus) {
+        this.bureaus = bureaus;
         this.sms = sms;
         this.systemAccounts = systemAccounts;
         this.jdbc = jdbc;
@@ -951,6 +953,10 @@ public class LoanAccountController {
 
     /** Where the product asks for it, a loan cannot be approved until a credit officer has been through it. */
     void requireCreditReview(Application a) {
+        List<String> bureau = bureaus.blocks(a.id());
+        if (!bureau.isEmpty()) {
+            throw ApiException.bad("Credit bureau check: " + String.join("; ", bureau));
+        }
         if (!jdbc.sql("select require_credit_review from loan_product where id = ?").param(a.productId()).query(Boolean.class).optional().orElse(false)) {
             return;
         }

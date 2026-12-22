@@ -79,8 +79,10 @@ class LoanWorkflowController {
     private final LogService logs;
     private final StorageService storage;
     private final SmsService sms;
+    private final LoanBureauController bureaus;
 
-    LoanWorkflowController(JdbcClient jdbc, LoanAccountController accounts, LoanCreditController credit, LogService logs, StorageService storage, SmsService sms) {
+    LoanWorkflowController(JdbcClient jdbc, LoanAccountController accounts, LoanCreditController credit, LogService logs, StorageService storage, SmsService sms, LoanBureauController bureaus) {
+        this.bureaus = bureaus;
         this.jdbc = jdbc;
         this.accounts = accounts;
         this.credit = credit;
@@ -268,6 +270,10 @@ class LoanWorkflowController {
         if (jdbc.sql("select submitted_on is not null and coalesce(credit_status, '') <> 'RETURNED' from loan_application where id = ?").param(id).query(Boolean.class).single()) {
             throw ApiException.bad("This loan has already been sent to credit");
         }
+        List<String> bureauBlocks = bureaus.blocks(id);
+        if (!bureauBlocks.isEmpty()) {
+            throw ApiException.bad("Before sending to credit: " + String.join("; ", bureauBlocks));
+        }
         boolean review = jdbc.sql("select require_credit_review from loan_product where id = ?").param(a.productId()).query(Boolean.class).optional().orElse(false);
         if (review) {
             Map<String, Object> ap = credit.appraisal(id);
@@ -425,6 +431,7 @@ class LoanWorkflowController {
         if (photos == 0) {
             issues.add(Map.of("level", "WARN", "text", "No photographs from the field visit"));
         }
+        issues.addAll(bureaus.issues(id));
         out.put("issues", issues);
         out.put("clear", issues.stream().noneMatch(i -> "BLOCK".equals(i.get("level"))));
         out.put("loan", Map.of("number", a.number(), "client", a.client(), "amount", a.amount(), "currency", a.currencyCode()));

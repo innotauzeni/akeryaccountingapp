@@ -26,7 +26,7 @@ class LoanSetupController {
     record Product(long id, String name, String currencyCode, BigDecimal minAmount, BigDecimal maxAmount, String feeType,
                    BigDecimal feeValue, BigDecimal interestRate, String rateFrequency, String method, String repaymentFrequency,
                    int instalments, String penaltyType, BigDecimal penaltyRate, String penaltyBase, String penaltyFrequency,
-                   int graceDays, boolean active, BigDecimal insurancePercent, BigDecimal minCoverPct, String advancePolicy, BigDecimal earlyFeePct, boolean requireAgreement, boolean requireCreditReview, int reminderDays) {
+                   int graceDays, boolean active, BigDecimal insurancePercent, BigDecimal minCoverPct, String advancePolicy, BigDecimal earlyFeePct, boolean requireAgreement, boolean requireCreditReview, int reminderDays, boolean requireBureauCheck, int maxOtherLoans) {
     }
 
     record ProductRequest(@NotBlank @Size(max = 100) String name, @NotBlank String currencyCode, @PositiveOrZero BigDecimal minAmount,
@@ -34,7 +34,7 @@ class LoanSetupController {
                           String rateFrequency, String method, String repaymentFrequency, Integer instalments, String penaltyType,
                           BigDecimal penaltyRate, String penaltyBase, String penaltyFrequency, Integer graceDays, Boolean active,
                           @PositiveOrZero @Max(100) BigDecimal insurancePercent, @PositiveOrZero @Max(1000) BigDecimal minCoverPct, @Pattern(regexp = "APPLY|HOLD") String advancePolicy,
-                          @PositiveOrZero @Max(100) BigDecimal earlyFeePct, Boolean requireAgreement, Boolean requireCreditReview, @Min(0) @Max(60) Integer reminderDays) {
+                          @PositiveOrZero @Max(100) BigDecimal earlyFeePct, Boolean requireAgreement, Boolean requireCreditReview, @Min(0) @Max(60) Integer reminderDays, Boolean requireBureauCheck, @Min(0) @Max(50) Integer maxOtherLoans) {
         Terms terms() {
             return new Terms(feeType, feeValue, interestRate, rateFrequency, method, repaymentFrequency, instalments, penaltyType,
                     penaltyRate, penaltyBase, penaltyFrequency, graceDays);
@@ -65,7 +65,7 @@ class LoanSetupController {
         RequestContext c = RequestContext.get();
         List<Product> rows = jdbc.sql("""
                         select id, name, currency_code, min_amount, max_amount, fee_type, fee_value, interest_rate, rate_frequency, method,
-                               repayment_frequency, instalments, penalty_type, penalty_rate, penalty_base, penalty_frequency, grace_days, active, insurance_percent, min_cover_pct, advance_policy, early_fee_pct, require_agreement, require_credit_review, reminder_days
+                               repayment_frequency, instalments, penalty_type, penalty_rate, penalty_base, penalty_frequency, grace_days, active, insurance_percent, min_cover_pct, advance_policy, early_fee_pct, require_agreement, require_credit_review, reminder_days, require_bureau_check, max_other_loans
                         from loan_product where company_id = ? and tenant_id = ? order by name""")
                 .params(c.companyId(), c.tenantId()).query(Product.class).list();
         return Listing.inMemory(rows, params, Product::name);
@@ -97,7 +97,7 @@ class LoanSetupController {
         List<Object> values = new ArrayList<>(Arrays.asList(r.name(), r.currencyCode(), r.minAmount(), r.maxAmount(), t.feeType(), t.feeValue(),
                 t.interestRate(), t.rateFrequency(), t.method(), t.repaymentFrequency(), t.instalments(), t.penaltyType(), t.penaltyRate(),
                 t.penaltyBase(), t.penaltyFrequency(), t.graceDays(), !Boolean.FALSE.equals(r.active()), r.insurancePercent() == null ? BigDecimal.ZERO : r.insurancePercent(),
-                r.minCoverPct() == null ? BigDecimal.ZERO : r.minCoverPct(), r.advancePolicy() == null ? "APPLY" : r.advancePolicy(), r.earlyFeePct() == null ? BigDecimal.ZERO : r.earlyFeePct(), Boolean.TRUE.equals(r.requireAgreement()), Boolean.TRUE.equals(r.requireCreditReview()), r.reminderDays() == null ? 3 : r.reminderDays()));
+                r.minCoverPct() == null ? BigDecimal.ZERO : r.minCoverPct(), r.advancePolicy() == null ? "APPLY" : r.advancePolicy(), r.earlyFeePct() == null ? BigDecimal.ZERO : r.earlyFeePct(), Boolean.TRUE.equals(r.requireAgreement()), Boolean.TRUE.equals(r.requireCreditReview()), r.reminderDays() == null ? 3 : r.reminderDays(), Boolean.TRUE.equals(r.requireBureauCheck()), r.maxOtherLoans() == null ? 0 : r.maxOtherLoans()));
         try {
             if (id == null) {
                 values.add(c.tenantId());
@@ -105,8 +105,8 @@ class LoanSetupController {
                 jdbc.sql("""
                                 insert into loan_product (name, currency_code, min_amount, max_amount, fee_type, fee_value, interest_rate,
                                   rate_frequency, method, repayment_frequency, instalments, penalty_type, penalty_rate, penalty_base,
-                                  penalty_frequency, grace_days, active, insurance_percent, min_cover_pct, advance_policy, early_fee_pct, require_agreement, require_credit_review, reminder_days, tenant_id, company_id)
-                                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""").params(values).update();
+                                  penalty_frequency, grace_days, active, insurance_percent, min_cover_pct, advance_policy, early_fee_pct, require_agreement, require_credit_review, reminder_days, require_bureau_check, max_other_loans, tenant_id, company_id)
+                                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""").params(values).update();
             } else {
                 values.add(id);
                 values.add(c.companyId());
@@ -115,7 +115,7 @@ class LoanSetupController {
                                 update loan_product set name = ?, currency_code = ?, min_amount = ?, max_amount = ?, fee_type = ?, fee_value = ?,
                                   interest_rate = ?, rate_frequency = ?, method = ?, repayment_frequency = ?, instalments = ?, penalty_type = ?,
                                   penalty_rate = ?, penalty_base = ?, penalty_frequency = ?, grace_days = ?, active = ?, insurance_percent = ?,
-                                  min_cover_pct = ?, advance_policy = ?, early_fee_pct = ?, require_agreement = ?, require_credit_review = ?, reminder_days = ?
+                                  min_cover_pct = ?, advance_policy = ?, early_fee_pct = ?, require_agreement = ?, require_credit_review = ?, reminder_days = ?, require_bureau_check = ?, max_other_loans = ?
                                 where id = ? and company_id = ? and tenant_id = ?""").params(values).update() == 0) {
                     throw ApiException.notFound();
                 }
