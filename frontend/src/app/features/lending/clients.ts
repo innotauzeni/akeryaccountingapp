@@ -11,9 +11,9 @@ import { Toast } from '../../shared/toast';
 import { csvRecords, downloadCsv } from '../../shared/csv';
 import { BADGE } from './common';
 
-const HEADINGS = ['FullName', 'NationalId', 'DateOfBirth', 'Phone', 'Email', 'Address', 'City', 'Country', 'Employer', 'MonthlyIncome', 'NextOfKin'];
+const HEADINGS = ['FirstName', 'MiddleName', 'LastName', 'Nickname', 'NationalId', 'DateOfBirth', 'Phone', 'Email', 'Address', 'City', 'Country', 'Employer', 'MonthlyIncome'];
 
-interface Client { id: number; code: string; fullName: string; phone: string | null; email: string | null; nationalId: string | null; city: string | null; status: string }
+interface Client { id: number; code: string; fullName: string; nickname: string | null; phone: string | null; email: string | null; nationalId: string | null; city: string | null; status: string }
 
 @Component({
   imports: [FormsModule, FormHead, Icon, Pager, RouterLink],
@@ -45,7 +45,7 @@ interface Client { id: number; code: string; fullName: string; phone: string | n
             <tbody>
               @for (c of rows(); track c.id) {
                 <tr class="cursor-pointer border-b border-slate-100 dark:border-slate-800" (click)="open(c.id)">
-                  <td class="p-3">{{ c.code }}</td><td class="p-3 font-medium">{{ c.fullName }}</td><td class="p-3">{{ c.nationalId }}</td><td class="p-3">{{ c.phone }}</td><td class="p-3">{{ c.city }}</td>
+                  <td class="p-3">{{ c.code }}</td><td class="p-3 font-medium">{{ c.fullName }}@if (c.nickname) { <span class="text-slate-500"> ({{ c.nickname }})</span> }</td><td class="p-3">{{ c.nationalId }}</td><td class="p-3">{{ c.phone }}</td><td class="p-3">{{ c.city }}</td>
                   <td class="p-3"><span class="badge" [class]="badge[c.status]">{{ c.status }}</span></td>
                   <td class="p-3 text-right"><button class="action" aria-label="View"><app-icon name="eye" /></button></td>
                 </tr>
@@ -90,9 +90,9 @@ export class LoanClients implements OnInit {
       const records = csvRecords(await file.text());
       if (!records.length) throw new Error('The file has headings but no rows');
       const rows = records.map(v => ({
-        fullName: v('FullName'), nationalId: v('NationalId') || null, dateOfBirth: v('DateOfBirth') || null, phone: v('Phone') || null, email: v('Email') || null,
+        firstName: v('FirstName') || null, middleName: v('MiddleName') || null, lastName: v('LastName') || null, nickname: v('Nickname') || null, fullName: v('FullName') || null, nationalId: v('NationalId') || null, dateOfBirth: v('DateOfBirth') || null, phone: v('Phone') || null, email: v('Email') || null,
         address: v('Address') || null, city: v('City') || null, country: v('Country') || null, employer: v('Employer') || null,
-        monthlyIncome: v('MonthlyIncome') ? Number(v('MonthlyIncome')!.replace(/,/g, '')) : null, nextOfKin: v('NextOfKin') || null,
+        monthlyIncome: v('MonthlyIncome') ? Number(v('MonthlyIncome')!.replace(/,/g, '')) : null,
       }));
       if (rows.some(r => Number.isNaN(r.monthlyIncome))) throw new Error('A monthly income is not a number');
       const r = await firstValueFrom(this.http.post<{ created: number }>('/api/lending/clients/import', rows));

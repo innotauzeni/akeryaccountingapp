@@ -43,6 +43,24 @@ class NotificationController {
                 "select count(*) from (select p.id from product p left join stock_balance b on b.product_id = p.id %s "
                         + "where p.tenant_id = :tenant and p.company_id = :company and p.track_stock and p.active and not p.is_deleted "
                         + "and p.reorder_level is not null group by p.id, p.reorder_level having coalesce(sum(b.quantity), 0) <= p.reorder_level) x", "b.branch_id");
+        String own = "a.tenant_id = :tenant and a.company_id = :company and a.officer_id = :user";
+        String unpaid = "s.principal + s.interest > s.principal_paid + s.interest_paid + s.interest_waived";
+        addUser(notices, "LON.ACTIVITY.VIEW", "Your follow-up tasks due today or late", "/lending/my-work", "red",
+                "select count(*) from loan_task where tenant_id = :tenant and company_id = :company and officer_id = :user and status = 'OPEN' and due_on <= curdate()");
+        addUser(notices, "LON.ACTIVITY.VIEW", "Instalments due today on your loans", "/lending/my-work", "amber",
+                "select count(*) from loan_schedule s join loan_application a on a.id = s.application_id where a.status = 'DISBURSED' and s.due_date = curdate() and " + unpaid + " and " + own);
+        addUser(notices, "LON.ACTIVITY.VIEW", "Your loans with instalments overdue", "/lending/my-work", "red",
+                "select count(distinct a.id) from loan_schedule s join loan_application a on a.id = s.application_id where a.status = 'DISBURSED' and s.due_date < curdate() and " + unpaid + " and " + own);
+        addUser(notices, "LON.APPLICATION.EDIT", "Loans credit sent back to you", "/lending/pipeline", "red",
+                "select count(*) from loan_application a where a.status = 'PENDING' and a.credit_status = 'RETURNED' and a.submitted_on is null and " + own);
+        addUser(notices, "LON.CREDIT.VIEW", "Loans waiting for credit review", "/lending/credit-queue", "amber",
+                "select count(*) from loan_application a join loan_product p on p.id = a.product_id where a.status = 'PENDING' and a.submitted_on is not null and p.require_credit_review and coalesce(a.credit_status, '') <> 'RECOMMENDED' and a.tenant_id = :tenant and a.company_id = :company");
+        addUser(notices, "LON.APPLICATION.APPROVE", "Loans waiting for approval", "/lending/pipeline", "amber",
+                "select count(*) from loan_application a join loan_product p on p.id = a.product_id where a.tenant_id = :tenant and a.company_id = :company and (a.status = 'SUBMITTED' or (a.status = 'PENDING' and a.submitted_on is not null and (not p.require_credit_review or a.credit_status = 'RECOMMENDED')))");
+        addUser(notices, "LON.APPLICATION.VIEW", "Agreements waiting for the client's signature", "/lending/disbursements", "amber",
+                "select count(*) from loan_agreement g join loan_application a on a.id = g.application_id where g.status <> 'SIGNED' and a.status = 'APPROVED' and a.tenant_id = :tenant and a.company_id = :company");
+        addUser(notices, "LON.DISBURSE.POST", "Signed loans ready to pay out", "/lending/disbursements", "amber",
+                "select count(*) from loan_agreement g join loan_application a on a.id = g.application_id where g.status = 'SIGNED' and a.status = 'APPROVED' and a.tenant_id = :tenant and a.company_id = :company");
         add(notices, "LON.PORTFOLIO.VIEW", "Client loans with instalments overdue", "/lending/portfolio", "red",
                 "select count(distinct a.id) from loan_application a join loan_schedule s on s.application_id = a.id "
                         + "where a.status = 'DISBURSED' and s.due_date < curdate() and s.principal + s.interest > s.principal_paid + s.interest_paid + s.interest_waived "
@@ -95,6 +113,17 @@ class NotificationController {
             }
         }
         return notices;
+    }
+
+    private void addUser(List<Notice> notices, String permission, String title, String route, String tone, String sql) {
+        RequestContext c = RequestContext.get();
+        if (!c.permissions().contains(permission) || c.userId() == null) {
+            return;
+        }
+        long count = jdbc.sql(sql).param("tenant", c.tenantId()).param("company", c.companyId()).param("user", c.userId()).query(Long.class).single();
+        if (count > 0) {
+            notices.add(new Notice(title, count, route, tone));
+        }
     }
 
     private void add(List<Notice> notices, String permission, String title, String route, String tone, String sql, String branchColumn) {

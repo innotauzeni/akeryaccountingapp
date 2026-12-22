@@ -141,11 +141,13 @@ public class LoanAccountController {
     private final EntityManager entities;
     private final ObjectMapper json;
     private final com.telaccount.accounting.sms.SmsService sms;
+    private final com.telaccount.accounting.setup.SystemAccounts systemAccounts;
 
     LoanAccountController(JdbcClient jdbc, JournalService journals, PostingService posting, NumberingService numbering,
                           ApprovalService approvals, BankAccounts banks, Lending lending, LoanLimits limits, LogService logs, EntityManager entities,
-                          ObjectMapper json, com.telaccount.accounting.sms.SmsService sms) {
+                          ObjectMapper json, com.telaccount.accounting.sms.SmsService sms, com.telaccount.accounting.setup.SystemAccounts systemAccounts) {
         this.sms = sms;
+        this.systemAccounts = systemAccounts;
         this.jdbc = jdbc;
         this.journals = journals;
         this.posting = posting;
@@ -198,6 +200,10 @@ public class LoanAccountController {
         view.put("repayments", receipts(id));
         view.put("payout", jdbc.sql("select payment_method paymentMethod, disbursement_reference reference, disbursed_to paidTo from loan_application where id = ?").param(id).query().singleRow());
         view.put("needsApproval", a.status().equals("PENDING") && rule(a).isPresent());
+        view.put("advanceHeld", heldFor(id));
+        view.put("policy", jdbc.sql("select advance_policy advancePolicy, early_fee_pct earlyFeePct, require_agreement requireAgreement from loan_product where id = ?").param(a.productId()).query().singleRow());
+        view.put("agreementStatus", jdbc.sql("select status from loan_agreement where application_id = ?").param(id).query(String.class).optional().orElse(null));
+        view.put("officers", jdbc.sql("select officer_id officerId, field_officer_id fieldOfficerId, payout_method_id payoutMethodId, payout_details payoutDetails from loan_application where id = ?").param(id).query().singleRow());
         view.put("reschedules", jdbc.sql("select count(*) from loan_reschedule where application_id = ? and not undone").param(id).query(Long.class).single());
         view.put("groupId", jdbc.sql("select group_id from loan_application where id = ?").param(id).query((rs, i) -> rs.getObject(1, Long.class)).list().getFirst());
         view.put("referral", a.status().equals("REFERRED") ? a.decisionNote() : null);
@@ -232,7 +238,7 @@ public class LoanAccountController {
         require(lock(id), "PENDING", "REJECTED");
         check(r);
         fill(id, r);
-        jdbc.sql("update loan_application set ho_approved = 0, ho_by = null, ho_note = null where id = ?").param(id).update();
+        jdbc.sql("update loan_application set ho_approved = 0, ho_by = null, ho_note = null, submitted_on = null, credit_status = null where id = ?").param(id).update();
         status(id, "PENDING", null);
         logs.audit("UPDATE", TYPE, id, null, r);
     }
@@ -256,6 +262,7 @@ public class LoanAccountController {
         Application a = lock(id);
         require(a, "PENDING", "REJECTED");
         ApprovalRule rule = rule(a).orElseThrow(() -> ApiException.bad("No approval rule applies, so approve it directly"));
+        requireCreditReview(a);
         approvals.submit(rule, id, a.branchId(), a.number() + " - " + a.client(), base(a.amount(), rate(a.currencyCode(), null, LocalDate.now())));
         status(id, "SUBMITTED", null);
         logs.audit("SUBMIT", TYPE, id, null, null);
@@ -271,6 +278,7 @@ public class LoanAccountController {
             throw ApiException.bad("This amount goes through the approval matrix: submit it");
         }
         if (decision.equals("approve")) {
+            requireCreditReview(a);
             String breach = limits.breach(a.branchId(), a.clientId(), baseOf(a));
             if (breach != null) {
                 throw ApiException.bad(breach + ". Refer it to head office");
@@ -292,10 +300,19 @@ public class LoanAccountController {
 
     @PostMapping("/applications/{id}/disburse")
     @PreAuthorize("hasAuthority('LON.DISBURSE.POST')")
-    public void disburse(@PathVariable long id, @Valid @RequestBody Disburse d) {
+    public void disburse(@PathVariable long id, @Valid @RequestBody Disburse request) {
         Application a = lock(id);
         require(a, "APPROVED");
         requireApprovedClient(a.clientId());
+        Map<String, Object> gate = jdbc.sql("""
+                        select p.require_agreement ra, x.payout_method_id pm, x.payout_details pd, (select g.status from loan_agreement g where g.application_id = x.id) ag
+                        from loan_application x join loan_product p on p.id = x.product_id where x.id = ?""").param(id).query().singleRow();
+        if (Boolean.TRUE.equals(gate.get("ra")) && !"SIGNED".equals(gate.get("ag"))) {
+            throw ApiException.bad("The loan agreement must be signed before the money is paid out. Send it to the client and record the signing first");
+        }
+        // with no channel given, the one the client asked for is used
+        Disburse d = request.paymentMethodId() == null && request.accountId() == null && gate.get("pm") != null
+                ? new Disburse(null, ((Number) gate.get("pm")).longValue(), request.date(), request.exchangeRate(), request.reference(), request.paidTo() == null ? (String) gate.get("pd") : request.paidTo()) : request;
         if (!jdbc.sql("select ho_approved from loan_application where id = ?").param(id).query(Boolean.class).single()) {
             String breach = limits.breach(a.branchId(), a.clientId(), baseOf(a));
             if (breach != null) {
@@ -353,17 +370,127 @@ public class LoanAccountController {
 
     @PostMapping("/applications/{id}/repayments")
     @PreAuthorize("hasAuthority('LON.REPAYMENT.CREATE')")
-    public Map<String, String> repay(@PathVariable long id, @Valid @RequestBody Repay r) {
+    public Map<String, String> repay(@PathVariable long id, @Valid @RequestBody Repay req) {
         Application a = lock(id);
         require(a, "DISBURSED");
-        Method way = method(r.paymentMethodId(), r.accountId());
+        Method way = method(req.paymentMethodId(), req.accountId());
         long bank = money(way.accountId());
         LocalDate last = jdbc.sql("select max(paid_date) from loan_repayment where application_id = ? and status = 'POSTED'")
                 .param(id).query((rs, i) -> rs.getObject(1, LocalDate.class)).list().stream().filter(Objects::nonNull).findFirst().orElse(null);
         // Penalties are worked out in date order, so repayments must be too.
-        if (r.date().isBefore(last != null ? last : LocalDate.parse(a.disbursedDate())) || r.date().isAfter(LocalDate.now())) {
+        if (req.date().isBefore(last != null ? last : LocalDate.parse(a.disbursedDate())) || req.date().isAfter(LocalDate.now())) {
             throw ApiException.bad("The date cannot be in the future or before " + (last != null ? "the last repayment" : "the money was paid out"));
         }
+        Repay r = req;
+        Map<String, Object> policy = jdbc.sql("select advance_policy, early_fee_pct from loan_product where id = ?").param(a.productId()).query().singleRow();
+        Map<String, String> advance = null;
+        if ("HOLD".equals(policy.get("advance_policy")) && !Boolean.TRUE.equals(req.settle())) {
+            // money for instalments that have not fallen due is kept aside until they do; only what is due now goes onto the loan
+            List<Row> accrued = accrue(a, rows(id), req.date(), lending.calendar());
+            BigDecimal dueNow = accrued.stream().filter(x -> !x.due().isAfter(req.date())).map(x -> x.principalDue().add(x.interestDue()).add(x.penaltyDue())).reduce(ZERO, BigDecimal::add);
+            BigDecimal totalOwed = accrued.stream().map(x -> x.principalDue().add(x.interestDue()).add(x.penaltyDue())).reduce(ZERO, BigDecimal::add);
+            BigDecimal room = totalOwed.subtract(heldFor(id)).max(ZERO);
+            if (req.amount().compareTo(room) > 0) {
+                throw ApiException.bad("Only " + room.setScale(2, RoundingMode.HALF_UP) + " can still be taken: " + totalOwed.setScale(2, RoundingMode.HALF_UP) + " is owed and "
+                        + heldFor(id).setScale(2, RoundingMode.HALF_UP) + " is already held for it");
+            }
+            BigDecimal applyNow = req.amount().min(dueNow), ahead = req.amount().subtract(applyNow);
+            if (ahead.signum() > 0) {
+                BigDecimal nextInstalment = accrued.stream().filter(x -> x.due().isAfter(req.date()) && x.principalDue().add(x.interestDue()).signum() > 0).findFirst()
+                        .map(x -> x.principalDue().add(x.interestDue())).orElse(ZERO);
+                // paying one instalment early costs nothing; a lump sum beyond that breaks the repayment plan and carries the charge
+                BigDecimal fee = ahead.subtract(nextInstalment).max(ZERO).multiply((BigDecimal) policy.get("early_fee_pct")).movePointLeft(2).setScale(posting.decimals(a.currencyCode()), RoundingMode.HALF_UP);
+                advance = holdAdvance(a, req.date(), ahead, fee, way, bank, req.reference(), req.exchangeRate());
+            }
+            if (applyNow.signum() == 0) {
+                return advance;
+            }
+            r = new Repay(req.accountId(), req.paymentMethodId(), req.date(), applyNow, req.exchangeRate(), req.reference(), false);
+        }
+        Map<String, String> done = applyPayment(a, r, bank, way.name());
+        if (advance != null) {
+            Map<String, String> both = new LinkedHashMap<>(done);
+            both.put("held", advance.get("held"));
+            both.put("fee", advance.get("fee"));
+            both.put("advanceReceipt", advance.get("receipt"));
+            return both;
+        }
+        return done;
+    }
+
+    /** Money received before it is due: it goes into a holding account, not onto the loan, and a charge may be taken from it. */
+    private Map<String, String> holdAdvance(Application a, LocalDate date, BigDecimal received, BigDecimal fee, Method way, long bank, String reference, BigDecimal exchangeRate) {
+        systemAccounts.ensureFor("LENDING_ADVANCES");
+        systemAccounts.ensureFor("LENDING_EARLY_FEES");
+        BigDecimal rate = rate(a.currencyCode(), exchangeRate, date);
+        BigDecimal held = received.subtract(fee), cash = base(received, rate), feeBase = base(fee, rate);
+        String number = numbering.next(numbering.sequence(RequestContext.get().companyId(), a.branchId(), "LOAN_RECEIPT"), a.branchId(), date);
+        String text = number + " " + a.number() + " " + a.client() + " (paid ahead of time)";
+        List<SystemLine> lines = new ArrayList<>();
+        lines.add(line(bank, text, true, received, cash));
+        lines.add(line(posting.account("LENDING_ADVANCES"), text, false, held, cash.subtract(feeBase)));
+        if (fee.signum() > 0) {
+            lines.add(line(posting.account("LENDING_EARLY_FEES"), text, false, fee, feeBase));
+        }
+        Long journal = journals.postSystem("LOAN", a.branchId(), date, a.currencyCode(), rate, text, number, lines).getId();
+        entities.flush();
+        RequestContext c = RequestContext.get();
+        jdbc.sql("""
+                        insert into loan_advance (tenant_id, application_id, received_on, received, fee, held, released, status, receipt_number, reference, source_account_id, payment_method, journal_id, rate, created_by, created_at)
+                        values (?, ?, ?, ?, ?, ?, 0, 'HELD', ?, ?, ?, ?, ?, ?, ?, utc_timestamp(6))""")
+                .params(Arrays.asList(c.tenantId(), a.id(), date, received, fee, held, number, reference, bank, way.name(), journal, rate, c.actor())).update();
+        logs.audit("ADVANCE", TYPE, a.id(), null, Map.of("received", received, "fee", fee));
+        sms.afterRepayment(a.id(), number, received, date);
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put("receipt", number);
+        int scale = posting.decimals(a.currencyCode());
+        out.put("held", held.setScale(scale, RoundingMode.HALF_UP).toPlainString());
+        out.put("fee", fee.setScale(scale, RoundingMode.HALF_UP).toPlainString());
+        return out;
+    }
+
+    /** What is held for a loan, waiting for instalments to fall due. */
+    BigDecimal heldFor(long application) {
+        return jdbc.sql("select coalesce(sum(held - released), 0) from loan_advance where application_id = ? and status = 'HELD'").param(application).query(BigDecimal.class).single();
+    }
+
+    /**
+     * Moves held money onto the loan for instalments that have fallen due, oldest money first. Safe to run again and again: it moves only what is due and held.
+     * Returns what was moved.
+     */
+    public BigDecimal releaseDue(long id, LocalDate asOf) {
+        Application a = lock(id);
+        if (!a.status().equals("DISBURSED")) {
+            return ZERO;
+        }
+        BigDecimal held = heldFor(id);
+        if (held.signum() <= 0) {
+            return ZERO;
+        }
+        List<Row> accrued = accrue(a, rows(id), asOf, lending.calendar());
+        BigDecimal dueNow = accrued.stream().filter(x -> !x.due().isAfter(asOf)).map(x -> x.principalDue().add(x.interestDue()).add(x.penaltyDue())).reduce(ZERO, BigDecimal::add);
+        BigDecimal move = held.min(dueNow);
+        if (move.signum() <= 0) {
+            return ZERO;
+        }
+        LocalDate last = jdbc.sql("select max(paid_date) from loan_repayment where application_id = ? and status = 'POSTED'").param(id).query((rs, i) -> rs.getObject(1, LocalDate.class)).list().stream().filter(Objects::nonNull).findFirst().orElse(null);
+        LocalDate on = last != null && last.isAfter(asOf) ? last : asOf;
+        applyPayment(a, new Repay(null, null, on, move, null, "From money held in advance", false), posting.account("LENDING_ADVANCES"), "ADVANCE");
+        BigDecimal left = move;
+        for (Map<String, Object> adv : jdbc.sql("select id, held - released remaining from loan_advance where application_id = ? and status = 'HELD' order by id for update").param(id).query().listOfRows()) {
+            BigDecimal take = left.min((BigDecimal) adv.get("remaining"));
+            if (take.signum() <= 0) {
+                break;
+            }
+            jdbc.sql("update loan_advance set released = released + ?, status = if(released + ? >= held, 'RELEASED', status) where id = ?").params(take, take, adv.get("id")).update();
+            left = left.subtract(take);
+        }
+        return move;
+    }
+
+    /** Puts the money on the loan: the schedule, the books and the receipt. The money comes from the account given (a bank or cash account, or the holding account for advances). */
+    private Map<String, String> applyPayment(Application a, Repay r, long bank, String methodName) {
+        long id = a.id();
         List<Row> before = rows(id);
         boolean settle = Boolean.TRUE.equals(r.settle());
         List<Row> rows = accrue(a, before, r.date(), lending.calendar());
@@ -443,7 +570,7 @@ public class LoanAccountController {
                           accrual_cleared, accrual_cleared_base, accrual_written_back, accrual_written_back_base, payment_method)
                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'POSTED', ?, ?, ?, utc_timestamp(6), ?, ?, ?, ?, ?)""")
                 .params(Arrays.asList(c.tenantId(), id, number, r.date(), r.amount(), principal, interest, penalty, carried, bank,
-                        r.reference(), journal, json.writeValueAsString(before), c.actor(), clearing, clearingBase, writeBack, writeBackBase, way.name()))
+                        r.reference(), journal, json.writeValueAsString(before), c.actor(), clearing, clearingBase, writeBack, writeBackBase, methodName))
                 .update();
         jdbc.sql("""
                         update loan_application set base_outstanding = base_outstanding - ?, status = ?, interest_receivable = interest_receivable - ?,
@@ -453,6 +580,7 @@ public class LoanAccountController {
         sms.afterRepayment(id, number, r.amount(), r.date());
         return Map.of("receipt", number);
     }
+
 
     /** Interest earned and not yet received on a loan, in the loan's currency and in the company's. */
     BigDecimal[] accrued(long application) {
@@ -466,6 +594,10 @@ public class LoanAccountController {
     public void reverse(@PathVariable long id, @Valid @RequestBody OnDate body) {
         Application a = lock(id);
         require(a, "DISBURSED", "CLOSED");
+        String lastMethod = jdbc.sql("select payment_method from loan_repayment where application_id = ? and status = 'POSTED' order by id desc limit 1").param(id).query(String.class).list().stream().filter(Objects::nonNull).findFirst().orElse("");
+        if (lastMethod.equals("ADVANCE")) {
+            throw ApiException.bad("The latest payment was taken from money held in advance. Refund the advance instead of reversing this payment");
+        }
         record Last(long id, long journalId, BigDecimal basePrincipal, String beforeState, BigDecimal interest, BigDecimal accrualCleared,
                     BigDecimal accrualClearedBase, BigDecimal accrualWrittenBack, BigDecimal accrualWrittenBackBase) {
         }
@@ -503,6 +635,63 @@ public class LoanAccountController {
     @PreAuthorize("hasAuthority('LON.REPAYMENT.VIEW')")
     public PageResult<Receipt> repayments(@RequestParam Map<String, String> params) {
         return Listing.inMemory(receipts(null), params, r -> r.receipt() + " " + r.number() + " " + r.client());
+    }
+
+    // ---- money received ahead of its due date
+
+    @GetMapping("/advances")
+    @PreAuthorize("hasAuthority('LON.ADVANCE.VIEW')")
+    public List<Map<String, Object>> advances() {
+        RequestContext c = RequestContext.get();
+        return jdbc.sql("""
+                        select v.id, v.application_id applicationId, a.number, cl.full_name client, a.currency_code currencyCode, cast(v.received_on as char) receivedOn, v.received, v.fee, v.held, v.released,
+                          v.held - v.released remaining, v.status, v.receipt_number receipt, v.payment_method paymentMethod,
+                          (select cast(min(s.due_date) as char) from loan_schedule s where s.application_id = a.id and s.principal + s.interest - s.principal_paid - s.interest_paid - s.interest_waived > 0 and s.due_date >= curdate()) nextDue
+                        from loan_advance v join loan_application a on a.id = v.application_id join loan_client cl on cl.id = a.client_id
+                        where a.company_id = ? and a.tenant_id = ? order by (v.status = 'HELD') desc, v.id desc limit 1000""").params(c.companyId(), c.tenantId()).query().listOfRows();
+    }
+
+    /** Moves held money onto loans whose instalments have fallen due. This also runs by itself every hour. */
+    @PostMapping("/advances/release")
+    @PreAuthorize("hasAuthority('LON.ADVANCE.CREATE')")
+    public Map<String, Object> releaseAll() {
+        RequestContext c = RequestContext.get();
+        return releaseCompany(c.companyId(), c.tenantId(), LocalDate.now());
+    }
+
+    public Map<String, Object> releaseCompany(long company, long tenant, LocalDate asOf) {
+        BigDecimal moved = ZERO;
+        int loans = 0;
+        for (Long id : jdbc.sql("select distinct a.id from loan_advance v join loan_application a on a.id = v.application_id where v.status = 'HELD' and a.company_id = ? and a.tenant_id = ?").params(company, tenant).query(Long.class).list()) {
+            BigDecimal m = releaseDue(id, asOf);
+            if (m.signum() > 0) {
+                moved = moved.add(m);
+                loans++;
+            }
+        }
+        return Map.of("loans", loans, "moved", moved);
+    }
+
+    /** Gives back what is still held, for a client who changed their mind. The charge taken is not returned. */
+    @PostMapping("/applications/{id}/advances/{advanceId}/refund")
+    @PreAuthorize("hasAuthority('LON.ADVANCE.CREATE')")
+    public void refundAdvance(@PathVariable long id, @PathVariable long advanceId, @Valid @RequestBody Repay r) {
+        Application a = lock(id);
+        Map<String, Object> adv = jdbc.sql("select held - released remaining, status, rate from loan_advance where id = ? and application_id = ? for update").params(advanceId, id).query().listOfRows().stream().findFirst().orElseThrow(ApiException::notFound);
+        BigDecimal remaining = (BigDecimal) adv.get("remaining");
+        if (!"HELD".equals(adv.get("status")) || remaining.signum() <= 0) {
+            throw ApiException.bad("There is nothing left to refund");
+        }
+        Method way = method(r.paymentMethodId(), r.accountId());
+        long bank = money(way.accountId());
+        BigDecimal rate = (BigDecimal) adv.get("rate");
+        BigDecimal base = base(remaining, rate);
+        String text = "Refund of money held in advance, " + a.number() + " " + a.client();
+        List<SystemLine> lines = List.of(line(posting.account("LENDING_ADVANCES"), text, true, remaining, base), line(bank, text, false, remaining, base));
+        journals.postSystem("LOAN", a.branchId(), r.date(), a.currencyCode(), rate, text, a.number(), lines);
+        entities.flush();
+        jdbc.sql("update loan_advance set released = held, status = 'REFUNDED' where id = ?").param(advanceId).update();
+        logs.audit("REFUND_ADVANCE", TYPE, id, null, Map.of("amount", remaining));
     }
 
     // ---- portfolio
@@ -758,6 +947,17 @@ public class LoanAccountController {
 
     static SystemLine line(long account, String text, boolean debit, BigDecimal amount, BigDecimal base) {
         return debit ? new SystemLine(account, text, amount, ZERO, base, ZERO) : new SystemLine(account, text, ZERO, amount, ZERO, base);
+    }
+
+    /** Where the product asks for it, a loan cannot be approved until a credit officer has been through it. */
+    void requireCreditReview(Application a) {
+        if (!jdbc.sql("select require_credit_review from loan_product where id = ?").param(a.productId()).query(Boolean.class).optional().orElse(false)) {
+            return;
+        }
+        Object credit = jdbc.sql("select credit_status from loan_application where id = ?").param(a.id()).query().singleRow().get("credit_status");
+        if (!"RECOMMENDED".equals(credit)) {
+            throw ApiException.bad("This loan has not been through credit review. The loan officer sends it to credit, and a credit officer recommends it, before it can be approved");
+        }
     }
 
     static void require(Application a, String... statuses) {

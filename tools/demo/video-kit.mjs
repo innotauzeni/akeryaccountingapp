@@ -2,9 +2,13 @@
 // the mouse is, helpers that move to a thing and click it like a person would, and the subtitle and narration files written at the end.
 // Used by record-demo-video.mjs and record-loan-video.mjs. Run from a folder where playwright-core is installed.
 import { createRequire } from 'node:module';
-import { writeFileSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { writeFileSync, readFileSync, mkdirSync, renameSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 
+/** --voice: the captions are also spoken (with the Windows voice) and the video is written with sound as an .mp4. */
+const VOICE = process.argv.includes('--voice');
 export const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 
 export async function startKit({ app, out }) {
@@ -57,7 +61,7 @@ export async function startKit({ app, out }) {
 
   /** Shows a caption for as long as it takes to read it (or longer if asked); the next caption replaces it. */
   async function say(text, minMs = 0) {
-    const ms = Math.max(minMs, 2600, text.split(/\s+/).length * 330);
+    const ms = Math.max(minMs, 2600, text.split(/\s+/).length * (VOICE ? 460 : 330));
     const from = Date.now() - t0;
     captions.push({ from, to: from + ms, text });
     await page.evaluate(t => window.__cap(t), text);
@@ -127,8 +131,49 @@ export async function startKit({ app, out }) {
     rmSync(work, { recursive: true, force: true });
     writeFileSync(OUT + '.srt', captions.map((c, i) => `${i + 1}\n${stamp(c.from)} --> ${stamp(c.to)}\n${c.text}\n`).join('\n'));
     writeFileSync(OUT + '-narration.txt', 'Narration for the video, in order. Read each line at a natural pace while its caption is on screen.\n\n' + captions.map((c, i) => `${i + 1}. ${c.text}`).join('\n\n') + '\n');
+    if (VOICE) await addVoice(OUT, captions, target);
     console.log(`Wrote ${target}, ${OUT}.srt and ${OUT}-narration.txt (${Math.round((Date.now() - t0) / 1000)} seconds)`);
   }
 
   return { page, wait, say, quiet, card, point, click, type, date, pick, menu, scroll, signIn, signOut, chooseBranch, finish, app, dialogAnswer };
+}
+
+/** Speaks every caption at the moment it appears, and joins the sound to the video. Needs ffmpeg with H.264 and AAC (set FFMPEG, or one is looked for in the editor extensions). */
+async function addVoice(OUT, captions, webm) {
+  const folder = OUT + '-voice';
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'captions.json'), JSON.stringify(captions.map(c => ({ text: c.text }))));
+  const script = new URL('./voice.ps1', import.meta.url);
+  const run = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(script), join(folder, 'captions.json'), folder, arg('voice', 'Microsoft Zira Desktop')], { encoding: 'utf8' });
+  if (run.status !== 0) { console.log('The voice could not be made:', run.stderr); return; }
+  const RATE = 22050;
+  const total = Math.ceil((captions.at(-1).to / 1000 + 3) * RATE);
+  const mix = Buffer.alloc(total * 2);
+  captions.forEach((c, i) => {
+    const wav = readFileSync(join(folder, String(i + 1).padStart(4, '0') + '.wav'));
+    let at = 12;
+    while (at < wav.length - 8 && wav.toString('ascii', at, at + 4) !== 'data') at += 8 + wav.readUInt32LE(at + 4);
+    const pcm = wav.subarray(at + 8, at + 8 + wav.readUInt32LE(at + 4));
+    const start = Math.floor((c.from / 1000 + 0.25) * RATE) * 2;
+    for (let k = 0; k + 1 < pcm.length && start + k + 1 < mix.length; k += 2) mix.writeInt16LE(Math.max(-32768, Math.min(32767, mix.readInt16LE(start + k) + pcm.readInt16LE(k))), start + k);
+  });
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + mix.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(RATE, 24); head.writeUInt32LE(RATE * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(mix.length, 40);
+  const track = join(folder, 'voice.wav');
+  writeFileSync(track, Buffer.concat([head, mix]));
+  const ffmpeg = process.env.FFMPEG || findFfmpeg();
+  if (!ffmpeg) { console.log('No ffmpeg with H.264 and AAC was found: the voice is in ' + track + ' (set FFMPEG to join it to the video)'); return; }
+  const out = OUT + '.mp4';
+  const done = spawnSync(ffmpeg, ['-y', '-i', webm, '-i', track, '-c:v', 'libx264', '-preset', 'medium', '-crf', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-shortest', out], { encoding: 'utf8' });
+  if (done.status !== 0) { console.log('ffmpeg failed:', (done.stderr || '').slice(-400)); return; }
+  console.log('Wrote ' + out + ' (with the voice)');
+}
+
+function findFfmpeg() {
+  const root = join(process.env.USERPROFILE ?? '', '.vscode', 'extensions');
+  if (!existsSync(root)) return null;
+  for (const d of readdirSync(root)) { const f = join(root, d, 'bin', 'ffmpeg.exe'); if (existsSync(f)) return f; }
+  return null;
 }

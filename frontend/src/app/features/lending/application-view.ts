@@ -10,24 +10,27 @@ import { Toast } from '../../shared/toast';
 import { Sheet, SheetData, money } from '../inventory/sheet';
 import { today } from '../inventory/stock-documents';
 import { BADGE, LendingOptions } from './common';
+import { LoanCredit } from './loan-credit';
+import { LoanJourney } from './loan-journey';
 import { Compare, Effective, LoanWorkings, WorkRow, WorkStep } from './loan-workings';
 
 interface Row { id: number; no: number; due: string; principal: number; interest: number; principalPaid: number; interestPaid: number; interestWaived: number; penaltyCharged: number; penaltyPaid: number }
 interface Receipt { id: number; receipt: string; date: string; amount: number; principal: number; interest: number; penalty: number; reference: string | null; status: string; paymentMethod: string | null }
 interface View {
-  application: any; payout: { paymentMethod: string | null; reference: string | null; paidTo: string | null }; schedule: Row[]; repayments: Receipt[]; needsApproval: boolean; reschedules: number; groupId: number | null; referral: string | null;
+  application: any; advanceHeld: number; agreementStatus: string | null; policy: { advancePolicy: string; earlyFeePct: number; requireAgreement: boolean }; officers: { payoutMethodId: number | null; payoutDetails: string | null };
+  payout: { paymentMethod: string | null; reference: string | null; paidTo: string | null }; schedule: Row[]; repayments: Receipt[]; needsApproval: boolean; reschedules: number; groupId: number | null; referral: string | null;
   position: { principal: number; interest: number; penalty: number; arrears: number; daysInArrears: number; settlement: number; nextDue: string | null } | null;
 }
 
 /** A loan from application to the last repayment. */
 @Component({
-  imports: [FormsModule, FormHead, DecimalPipe, RouterLink, Sheet, LoanWorkings],
+  imports: [FormsModule, FormHead, DecimalPipe, RouterLink, Sheet, LoanWorkings, LoanCredit, LoanJourney],
   template: `
     @if (view(); as v) {
       <div class="mx-auto max-w-5xl space-y-4">
         <app-form-head icon="cash" [title]="v.application.number" [subtitle]="v.application.client + ' · ' + v.application.product" back="/lending/applications" backLabel="Back to applications" />
         <section class="section flex flex-wrap items-center gap-3">
-          <span class="badge" [class]="badge[v.application.status]">{{ v.application.status }}</span>
+          <span class="badge" [class]="badge[v.application.status]">{{ v.application.status === 'APPROVED' && v.policy.requireAgreement ? (v.agreementStatus === 'SIGNED' ? 'APPROVED: SIGNED, READY TO PAY' : v.agreementStatus ? 'DISBURSEMENT PENDING: AWAITING SIGNATURE' : 'APPROVED: AGREEMENT TO SEND') : v.application.status }}</span>
           @if (v.payout?.paymentMethod) { <span class="text-sm text-slate-500">Paid out by {{ v.payout.paymentMethod }}{{ v.payout.reference ? ', reference ' + v.payout.reference : '' }}{{ v.payout.paidTo ? ', to ' + v.payout.paidTo : '' }}</span> }
           <span class="mr-auto font-semibold">{{ v.application.currencyCode }} {{ v.application.amount | number: '1.2-2' }} · fee {{ v.application.feeAmount | number: '1.2-2' }} ·
             {{ v.application.interestRate }}% {{ words(v.application.rateFrequency) }}, {{ words(v.application.method) }}</span>
@@ -45,7 +48,7 @@ interface View {
           }
           @if (v.application.status === 'APPROVED' && can('LON.DISBURSE.POST')) { <button class="btn" (click)="begin('disburse', v)">Disburse</button> }
           @if (v.application.status === 'DISBURSED' && can('LON.REPAYMENT.CREATE')) {
-            <button class="btn-light" (click)="begin('settle', v)">Settle early</button>
+            @if (v.policy.advancePolicy !== 'HOLD') { <button class="btn-light" (click)="begin('settle', v)">Settle early</button> }
             <button class="btn" (click)="begin('repay', v)">Record repayment</button>
           }
           @if (v.application.status === 'DISBURSED' && can('LON.RISK.POST')) {
@@ -66,6 +69,8 @@ interface View {
           @if (['PENDING', 'SUBMITTED', 'REFERRED', 'APPROVED', 'DISBURSED'].includes(v.application.status) && can('LON.LIMIT.APPROVE')) { <button class="btn-light" (click)="openPanel('transfer')">Move to another branch</button> }
         </section>
         @if (v.referral) { <p class="section text-amber-800">Waiting for head office: {{ v.referral }}</p> }
+        <app-loan-journey [id]="v.application.id" [status]="v.application.status" [stamp]="v" (changed)="reload()" />
+        <app-loan-credit [id]="v.application.id" [clientId]="v.application.clientId" [status]="v.application.status" (changed)="reload()" />
         @if (can('LON.GROUP.VIEW') && groups().length && can('LON.APPLICATION.EDIT')) {
           <section class="section flex flex-wrap items-center gap-2">
             <span class="label !mb-0">Borrower group</span>
@@ -155,6 +160,7 @@ interface View {
             </div>
             <p class="hint">
               @if (a === 'disburse') { The client receives {{ v.application.currencyCode }} {{ v.application.amount - v.application.feeAmount | number: '1.2-2' }} after the processing fee. }
+              @else if (a === 'repay' && v.policy.advancePolicy === 'HOLD') { What is due now is applied to the oldest instalment first: penalty, then interest, then principal. Money paid before an instalment is due is kept in a holding account and moved onto the loan on its due date@if (v.policy.earlyFeePct > 0) { ; a charge of {{ v.policy.earlyFeePct }}% is taken on the part that is more than the next instalment }. }
               @else if (a === 'repay') { Pays the oldest instalment first: penalty, then interest, then principal. Part payments are fine. }
               @else if (a === 'recover') { Money received from the client after the loan was written off. It is recorded as income, not as a repayment. }
               @else { Today's settlement figure. Interest not yet due is forgiven. }
@@ -163,6 +169,7 @@ interface View {
           </section>
         }
 
+        @if (v.advanceHeld > 0) { <p class="section text-sky-800">{{ v.application.currencyCode }} {{ v.advanceHeld | number: '1.2-2' }} paid ahead of time is held for this loan. It is moved onto the instalments as they fall due.</p> }
         @if (v.position; as p) {
           <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
             <div class="card"><div class="text-xl font-bold">{{ p.principal | number: '1.2-2' }}</div><div class="text-slate-500">Principal owed</div></div>
@@ -349,6 +356,11 @@ export class ApplicationView implements OnInit {
     const next = v.schedule.find(r => this.owing(r) > 0);
     this.move = { date: today(), accountId: null, paymentMethodId: null, paidTo: '', exchangeRate: null, reference: '',
       amount: action === 'settle' ? v.position!.settlement : action === 'repay' && next ? this.owing(next) : null };
+    if (action === 'disburse' && v.officers.payoutMethodId) {
+      // the channel the client asked for
+      this.chooseMethod(v.officers.payoutMethodId);
+      this.move.paidTo = v.officers.payoutDetails ?? '';
+    }
     if (action === 'recover') this.move.amount = null;
     this.action.set(action);
   }
@@ -363,7 +375,23 @@ export class ApplicationView implements OnInit {
   confirmMove(): Promise<void> {
     const a = this.action()!;
     if (a === 'recover') return this.post('recovery', this.move, 'Recovery recorded');
-    return a === 'disburse' ? this.post('disburse', this.move, 'Loan paid out') : this.post('repayments', { ...this.move, settle: a === 'settle' }, 'Repayment recorded');
+    if (a === 'disburse') return this.post('disburse', this.move, 'Loan paid out');
+    if (a === 'repay') return this.repay();
+    return this.post('repayments', { ...this.move, settle: true }, 'Repayment recorded');
+  }
+
+  /** A payment can be applied now, held until it falls due, or both: say which. */
+  private repay(): Promise<void> {
+    return this.run(async () => {
+      const out = await firstValueFrom(this.http.post<Record<string, string>>(`/api/lending/applications/${this.id}/repayments`, { ...this.move, settle: false }));
+      this.action.set(null);
+      const held = Number(out['held'] ?? 0), fee = Number(out['fee'] ?? 0);
+      this.toast.success(held > 0 ? `Recorded. ${held.toFixed(2)} paid ahead of time is held until it falls due${fee > 0 ? `; a charge of ${fee.toFixed(2)} was taken` : ''}` : 'Repayment recorded');
+    });
+  }
+
+  reload(): Promise<void> {
+    return this.load();
   }
 
   writeOff(): Promise<void> | void {

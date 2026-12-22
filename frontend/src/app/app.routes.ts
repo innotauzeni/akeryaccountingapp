@@ -256,6 +256,11 @@ export const routes: Routes = [
         data: { permission: 'FIN.LOAN.VIEW' },
         loadComponent: () => import('./features/loan/loans').then(m => m.Loans),
       },
+      { path: 'lending/pipeline', canActivate: [permitted], data: { permission: 'LON.PIPELINE.VIEW' }, loadComponent: () => import('./features/lending/pipeline').then(m => m.LoanPipeline) },
+      { path: 'lending/credit-queue', canActivate: [permitted], data: { permission: 'LON.CREDIT.VIEW', only: ['CREDIT'] }, loadComponent: () => import('./features/lending/pipeline').then(m => m.LoanPipeline) },
+      { path: 'lending/my-work', canActivate: [permitted], data: { permission: 'LON.ACTIVITY.VIEW' }, loadComponent: () => import('./features/lending/my-work').then(m => m.MyWork) },
+      { path: 'lending/advances', canActivate: [permitted], data: { permission: 'LON.ADVANCE.VIEW' }, loadComponent: () => import('./features/lending/advances').then(m => m.Advances) },
+      { path: 'lending/agreement-wording', canActivate: [permitted], data: { permission: 'LON.WORDING.VIEW' }, loadComponent: () => import('./features/lending/agreement-wording').then(m => m.AgreementWording) },
       {
         path: 'lending/clients',
         canActivate: [permitted],

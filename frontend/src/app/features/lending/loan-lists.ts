@@ -43,7 +43,7 @@ const SCREENS = {
               @if (kind !== 'repayments') { <th class="p-3">Product</th> }
               <th class="p-3 text-right">Amount</th>
               @if (kind === 'repayments') { <th class="p-3 text-right">Principal</th><th class="p-3 text-right">Interest</th><th class="p-3 text-right">Penalty</th> }
-              @if (kind === 'disbursements') { <th class="p-3">Paid out</th> }
+              @if (kind === 'disbursements') { <th class="p-3">Paid out</th><th class="p-3">Stage</th> }
               <th class="p-3">Status</th><th class="p-3"></th></tr></thead>
             <tbody>
               @for (r of rows(); track r.id) {
@@ -53,7 +53,7 @@ const SCREENS = {
                   @if (kind !== 'repayments') { <td class="p-3">{{ r.product }}</td> }
                   <td class="p-3 text-right">{{ r.currencyCode }} {{ r.amount | number: '1.2-2' }}</td>
                   @if (kind === 'repayments') { <td class="p-3 text-right">{{ r.principal | number: '1.2-2' }}</td><td class="p-3 text-right">{{ r.interest | number: '1.2-2' }}</td><td class="p-3 text-right">{{ r.penalty | number: '1.2-2' }}</td> }
-                  @if (kind === 'disbursements') { <td class="p-3">{{ r.disbursedDate }}</td> }
+                  @if (kind === 'disbursements') { <td class="p-3">{{ r.disbursedDate }}</td><td class="p-3">@if (r.status === 'APPROVED') { <span class="badge" [class.badge-green]="stages()[r.id] === 'READY_TO_PAY'" [class.badge-amber]="stages()[r.id] !== 'READY_TO_PAY'">{{ stageText(stages()[r.id]) }}</span> }</td> }
                   <td class="p-3"><span class="badge" [class]="badge[r.status]">{{ r.status }}</span></td>
                   <td class="p-3 text-right"><button class="action" aria-label="View"><app-icon name="eye" /></button></td>
                 </tr>
@@ -76,6 +76,11 @@ export class LoanLists implements OnInit {
   readonly canCreate = inject(Session).can('LON.APPLICATION.CREATE');
   readonly badge = BADGE;
   readonly rows = signal<any[]>([]);
+  readonly stages = signal<Record<number, string>>({});
+
+  stageText(s: string | undefined): string {
+    return s === 'READY_TO_PAY' ? 'Signed: ready to pay out' : s === 'AWAITING_SIGNATURE' ? 'Disbursement pending: awaiting signature' : 'Agreement to send';
+  }
   readonly total = signal(0);
   readonly page = signal(0);
   readonly size = signal(20);
@@ -96,6 +101,7 @@ export class LoanLists implements OnInit {
       const result = await firstValueFrom(this.http.get<{ items: any[]; total: number }>(this.screen.url, { params }));
       this.rows.set(result.items);
       this.total.set(result.total);
+      if (this.kind === 'disbursements') this.stages.set(await firstValueFrom(this.http.get<Record<number, string>>('/api/lending/agreements/stages')));
     } catch (e) {
       this.toast.error(message(e));
     }
