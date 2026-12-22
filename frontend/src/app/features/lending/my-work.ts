@@ -99,7 +99,7 @@ export class MyWork implements OnInit {
     try {
       this.kinds.set(await firstValueFrom(this.http.get<any[]>('/api/lending/lists/activity/options')));
       this.act.kind = this.kinds()[0]?.name ?? '';
-      this.loans.set((await firstValueFrom(this.http.get<any>('/api/lending/applications?size=200&f_status=DISBURSED,APPROVED,PENDING,SUBMITTED'))).items);
+      this.loans.set((await firstValueFrom(this.http.get<any>('/api/lending/applications?size=200'))).items.filter((l: any) => ['DISBURSED', 'APPROVED', 'PENDING', 'SUBMITTED'].includes(l.status)));
       await this.loadAll();
     } catch (e) {
       this.toast.error(message(e));

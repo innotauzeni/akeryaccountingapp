@@ -51,6 +51,7 @@ await say('She says she has a car as security, a business, and her brother will 
 
 // ================= the loan officer: registration
 await signIn(OFFICER);
+await chooseBranch(1);
 await menu('Loan', 'Client Onboarding');
 await click('text=New loan client'); await wait(1000);
 await say('Every borrower is registered first, with first name, middle name, last name and what people call her.', 6000);
@@ -168,7 +169,7 @@ await scroll(1500);
 await scroll(1500);
 await say('Each C becomes a percentage, the five are weighted thirty, twenty five, fifteen, twenty and ten, and the result is a grade. Below the lowest grade the lender considers, the system will not let the loan go forward.', 9400);
 await top();
-await say('Tariro scores in the seventies: a good grade. Now the evidence. The officer photographs the business, the stock, the home, and the receipts that show she pays her bills.', 8200);
+await say('Tariro scores about eighty percent: grade B, low risk. Now the evidence. The officer photographs the business, the stock, the home, and the receipts that show she pays her bills.', 8200);
 await tab('Field photos');
 await pick('select[name=cat]', /Business premises/);
 await type('input[name=cap]', 'Her shop on Chikanga Road', 25);
@@ -208,8 +209,8 @@ await say('Everything she needs on one page: the score and grade, when it was se
 await say('Is she a good debtor? Her record shows here: loans she has had before, whether they are in arrears, how many days late, and penalties she was charged. Tariro is a first-time borrower. Any other open application would show here too.', 10400);
 await scroll(380);
 await say('One thing blocks her: the documents are not ticked. The list of documents the lender wants is its own, and she ticks each one she has seen.', 7400);
-const boxes = page.locator('input[type=checkbox][name^=d]');
-for (let i = 0; i < await boxes.count(); i++) { await click(`input[type=checkbox][name^=d] >> nth=${i}`); await wait(250); }
+const boxes = page.locator('div.space-y-1 input[type=checkbox]');
+for (let i = 0; i < await boxes.count(); i++) { await click(`div.space-y-1 input[type=checkbox] >> nth=${i}`); await wait(250); }
 await click('button:text-is("Save the checklist")'); await wait(1800);
 await say('With the documents in, nothing stands in the way. She writes her recommendation. It has to be someone other than the officer who prepared the loan: the same person cannot prepare and review.', 9000);
 await type('input[name=note]', 'Teacher with a steady salary, shop trading well, car and guarantor cover the loan. Recommend.', 18);
@@ -220,7 +221,8 @@ await say('Recommended. If something was missing she could instead send it back 
 await signOut();
 await card('<h1><span>Approval</span>, agreement and pay out</h1><p>The approver decides; the client signs before any money moves</p>', 4400);
 await signIn(OFFICER);
-await menu('Loan', 'Applications');
+await chooseBranch(1);
+await menu('Loan', 'Loan Pipeline');
 await click('a:has-text("Tariro")'); await wait(2400);
 await say('Back with the approver. The loan can only be approved because credit recommended it.', 5000);
 await click('button:text-is("Approve")'); await wait(2400);
@@ -247,7 +249,7 @@ await say('Signed. Only now can finance release the money.', 4600);
 await top();
 await click('button:text-is("Disburse")'); await wait(1400);
 await say('Finance pays out through the channel she asked for, EcoCash. The fee is kept from the money paid out.', 6400);
-await click('.modal button:text-is("Post")'); await wait(3000);
+await click('button.btn:text-is("Post")'); await wait(3000);
 await say('Paid out. The loan is now running, the books are updated, and the system starts tracking the loan from the day the money went out.', 7000);
 
 // ================= following the loan

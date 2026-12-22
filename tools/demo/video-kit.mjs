@@ -9,6 +9,8 @@ import { dirname, join, resolve } from 'node:path';
 
 /** --voice: the captions are also spoken (with the Windows voice) and the video is written with sound as an .mp4. */
 const VOICE = process.argv.includes('--voice');
+/** --fast: a rehearsal that does not wait for the captions to be read. */
+const FAST = process.argv.includes('--fast');
 export const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 
 export async function startKit({ app, out }) {
@@ -65,7 +67,7 @@ export async function startKit({ app, out }) {
     const from = Date.now() - t0;
     captions.push({ from, to: from + ms, text });
     await page.evaluate(t => window.__cap(t), text);
-    await wait(ms);
+    await wait(FAST ? 200 : ms);
   }
   const quiet = () => page.evaluate(() => window.__cap(''));
   async function card(html, ms) { await page.evaluate(h => window.__card(h), html); await wait(ms); await page.evaluate(() => window.__card('')); await wait(600); }
@@ -91,9 +93,10 @@ export async function startKit({ app, out }) {
     await wait(600);
   }
   async function menu(group, item) {
-    const link = page.locator(`a:text-is("${item}")`).first();
+    const link = page.locator(`a.nav-main:has(span:text-is("${item}"))`).first();
+    await link.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
     if (!(await link.isVisible().catch(() => false))) await click(`button.nav-main:has-text("${group}")`);
-    await click(`a:text-is("${item}")`);
+    await click(`a.nav-main:has(span:text-is("${item}"))`);
     await wait(1700);
     // a new page starts at the top, whatever the last one was scrolled to
     await page.evaluate(() => { scrollTo(0, 0); document.querySelectorAll('*').forEach(e => { if (e.scrollTop > 0 && !e.closest('aside, nav')) e.scrollTop = 0; }); });
@@ -101,6 +104,7 @@ export async function startKit({ app, out }) {
   }
   /** Scrolls the page itself, not the menu beside it: the mouse has to be over the page. */
   async function scroll(dy) {
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     await page.mouse.move(820, 420, { steps: 12 });
     for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, dy / 8); await wait(110); }
     await wait(500);
