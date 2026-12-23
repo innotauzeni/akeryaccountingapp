@@ -122,7 +122,7 @@ class LoanBureauController {
             if (blank(b.url()) == null) {
                 throw ApiException.bad("Give the address of the bureau's web service");
             }
-            requireAllowed(b.url());
+            requireAllowed(b.url().replace("{nationalId}", "x"));
             if (blank(b.mapJson()) != null) {
                 try {
                     json.readValue(b.mapJson(), Map.class);
@@ -302,7 +302,7 @@ class LoanBureauController {
             throw ApiException.bad("This bureau is consulted on its own portal: record what it said instead");
         }
         String url = String.valueOf(b.get("url"));
-        requireAllowed(url);
+        requireAllowed(url.replace("{nationalId}", "x"));
         String nationalId = String.valueOf(client.get("national_id")).trim();
         String template = b.get("body_template") == null ? "{\"nationalId\": \"{{nationalId}}\"}" : String.valueOf(b.get("body_template"));
         String body = template.replace("{{nationalId}}", jsonText(nationalId)).replace("{{fullName}}", jsonText(String.valueOf(client.get("full_name"))));

@@ -78,6 +78,8 @@ check('a later clean check clears it', (await call('POST', `/api/lending/clients
 check('and the loan goes on to credit', (await call('POST', `/api/lending/applications/${loan2}/submit-to-credit`)).status === 200);
 
 // ---- a bureau asked over its web service
+const getBureau = await call('POST', '/api/lending/bureaus', { name: 'GET bureau', kind: 'HTTP', url: 'http://localhost:9291/lookup/{nationalId}', httpMethod: 'GET', mapJson: '{}' });
+check('a GET bureau may carry the ID in its address', getBureau.status === 200, getBureau.body);
 const bad = await call('POST', '/api/lending/bureaus', { name: 'Bad bureau', kind: 'HTTP', url: 'ftp://nowhere.example/x', httpMethod: 'POST' });
 check('a web-service bureau needs an https address', bad.status === 400, bad.body);
 const mapJson = JSON.stringify({ activeLoans: '/result/loans', outstanding: '/result/owing', arrears: '/result/behind', worstStatus: '/result/status', reference: '/result/ref' });

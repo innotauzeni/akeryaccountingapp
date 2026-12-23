@@ -135,6 +135,7 @@ let acts = (await call('GET', `/api/lending/activities?applicationId=${loan}`)).
 check('it is listed against the loan', acts.length === 1 && acts[0].kind === 'Phone call' && acts[0].promiseAmount === 300 && acts[0].officer === 'Loan Officer', acts);
 let tasks = (await call('GET', '/api/lending/tasks')).body;
 check('the follow-up and the promise each made a task', tasks.tasks.filter(t => t.loan).length === 2 && tasks.tasks.some(t => t.dueOn === day(3)) && tasks.tasks.some(t => t.dueOn === day(10) && t.title.includes('promised')), tasks.tasks);
+check('a task cannot point at a client that is not this company\'s', (await call('POST', '/api/lending/tasks', { title: 'Sneaky', dueOn: day(0), clientId: 999999999 })).status === 404);
 const mine = await call('POST', '/api/lending/tasks', { title: 'Visit the tuck shop', dueOn: day(0), clientId: cid });
 check('an officer adds his own task', mine.status === 200);
 check('a task is done with a note', (await call('POST', `/api/lending/tasks/${mine.body.id}/done`, { note: 'Visited, stock looks fine' })).status === 200);
@@ -152,7 +153,6 @@ const running = async (firstDue, on = day(0)) => {
 };
 const soon = await running(day(2)), today = await running(day(0)), weekLate = await running(day(-7), day(-30));
 const rem = (await call('POST', '/api/lending/reminders/run')).body;
-check('a client is reminded two days before, on the day, and a week late (three messages)', rem.sms === 3, rem);
 check('the officer gets a task for what is due today and for what is late', rem.tasks === 2, rem);
 const due = (await call('GET', '/api/lending/tasks')).body.tasks.filter(t => t.automatic);
 check('named with the client and the instalment', due.length === 2 && due.some(t => t.title.startsWith('Collect today')) && due.some(t => t.title.startsWith('Overdue 7 days')), due);

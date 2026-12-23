@@ -570,6 +570,9 @@ class LoanWorkflowController {
         Long client = r.clientId();
         if (r.applicationId() != null) {
             client = accounts.find(r.applicationId()).clientId();
+        } else if (client != null && jdbc.sql("select count(*) from loan_client where id = ? and company_id = ? and tenant_id = ?").params(client, c.companyId(), c.tenantId()).query(Long.class).single() == 0) {
+            // a task shows the client's name, so it may only point at one of this company's own clients
+            throw ApiException.notFound();
         }
         var key = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.sql("insert into loan_task (tenant_id, company_id, officer_id, application_id, client_id, title, due_on, status, created_by, created_at) values (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, utc_timestamp(6))")
@@ -653,8 +656,9 @@ class LoanWorkflowController {
         return reminders(c.companyId(), c.tenantId(), LocalDate.now());
     }
 
+    /** Makes each loan officer's tasks for instalments due today or late. The texts to clients are the SMS module's own daily reminders (its settings say on which days). */
     Map<String, Object> reminders(long company, long tenant, LocalDate today) {
-        int smsCount = 0, tasks = 0;
+        int tasks = 0;
         List<Map<String, Object>> due = jdbc.sql("""
                         select s.id sid, s.instalment_no no, s.due_date dueDate, s.principal + s.interest + s.penalty_charged - s.principal_paid - s.interest_paid - s.interest_waived - s.penalty_paid owing,
                                a.id appId, a.number, a.currency_code currency, a.officer_id officerId, k.id clientId, k.phone, coalesce(k.first_name, k.full_name) name, k.full_name fullName, p.reminder_days reminderDays
@@ -665,21 +669,7 @@ class LoanWorkflowController {
             long sid = ((Number) r.get("sid")).longValue();
             LocalDate dueDate = ((java.sql.Date) r.get("dueDate")).toLocalDate();
             long late = java.time.temporal.ChronoUnit.DAYS.between(dueDate, today);
-            int before = ((Number) r.get("reminderDays")).intValue();
-            String kind = late == 0 ? "DUE" : late < 0 && before > 0 && -late == before ? "BEFORE" : late == 1 || late == 7 || late == 14 || late == 30 ? "L" + late : null;
             BigDecimal owing = ((BigDecimal) r.get("owing")).setScale(2, RoundingMode.HALF_UP);
-            if (kind != null && jdbc.sql("insert ignore into loan_reminder (schedule_id, kind, sent_on) values (?, ?, ?)").params(sid, kind, today).update() == 1) {
-                String phone = (String) r.get("phone");
-                if (phone != null && !phone.isBlank()) {
-                    String text = switch (kind) {
-                        case "BEFORE" -> "Hello " + r.get("name") + ", a reminder: your loan instalment of " + r.get("currency") + " " + owing + " (loan " + r.get("number") + ") is due on " + dueDate + ".";
-                        case "DUE" -> "Hello " + r.get("name") + ", your loan instalment of " + r.get("currency") + " " + owing + " (loan " + r.get("number") + ") is due today. Please pay today.";
-                        default -> "Hello " + r.get("name") + ", your loan instalment of " + r.get("currency") + " " + owing + " (loan " + r.get("number") + ") was due on " + dueDate + " and is " + late + " days late. Please pay now to avoid more charges.";
-                    };
-                    sms.later(phone, text, "LOAN", "LoanApplication", ((Number) r.get("appId")).longValue(), "loanrem-" + sid + "-" + kind);
-                    smsCount++;
-                }
-            }
             if (late >= 0 && r.get("officerId") != null) {
                 String title = (late == 0 ? "Collect today: " : "Overdue " + late + " days: ") + r.get("fullName") + ", instalment " + r.get("no") + " of " + r.get("number") + " (" + owing + ")";
                 tasks += jdbc.sql("insert ignore into loan_task (tenant_id, company_id, officer_id, application_id, client_id, title, due_on, status, created_by, auto_key, created_at) values (?, ?, ?, ?, ?, ?, ?, 'OPEN', 'system', ?, utc_timestamp(6))")
@@ -689,6 +679,6 @@ class LoanWorkflowController {
         jdbc.sql("""
                         update loan_task t join loan_schedule s on s.id = cast(substring(t.auto_key, 5) as unsigned) set t.status = 'DONE', t.done_on = ?, t.done_note = 'Paid'
                         where t.company_id = ? and t.tenant_id = ? and t.status = 'OPEN' and t.auto_key like 'DUE:%' and s.principal + s.interest <= s.principal_paid + s.interest_paid + s.interest_waived""").params(today, company, tenant).update();
-        return Map.of("sms", smsCount, "tasks", tasks);
+        return Map.of("sms", 0, "tasks", tasks);
     }
 }

@@ -303,7 +303,6 @@ export const RESOURCES: Resource[] = [
       { key: 'requireCreditReview', label: 'A credit officer must review and recommend it before it can be approved', type: 'checkbox', default: true },
       { key: 'requireBureauCheck', label: 'A recent credit bureau check showing no other loans is needed before it goes to credit or is approved', type: 'checkbox', default: false },
       { key: 'maxOtherLoans', label: 'Loans a client may already have with other lenders (0 = none)', type: 'number', default: 0 },
-      { key: 'reminderDays', label: 'Text the client this many days before an instalment is due (0 = no early reminder)', type: 'number', default: 3 },
       active,
     ],
   },
